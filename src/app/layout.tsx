@@ -28,7 +28,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // Extensions inject attributes (password managers, remote-desktop and
+    // form-filling tools add things like __gcruniqueid) into the markup before
+    // React hydrates, which React then reports as a server/client mismatch.
+    // It is not ours and nothing is broken by it.
+    <html lang="en" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
         {/*
           No app-name bar. On a phone the tab bar already says where you are,

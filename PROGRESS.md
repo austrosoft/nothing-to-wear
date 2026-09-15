@@ -400,3 +400,41 @@ Also from that log: identical bytes re-uploaded returned the same image id, so
 the sha256 dedupe is doing its job on real photos; and `cutout: false` on every
 upload was the EXIF bug in section 14, visible in the field before it was
 understood in the repository.
+
+
+## 16. The cutout needs a model, not a heuristic
+
+Measured, on a garment composited onto a synthetic patterned rug with the true
+background share known exactly (73.6%):
+
+| Strategy | Background | Coverage error | Purity of what survived |
+|---|---|---|---|
+| flood fill | plain floor | 0.1pt | 99% |
+| flood fill | patterned rug | 27pt | 49% |
+| colour clusters | patterned rug | 0.1pt | 4.8% |
+
+Two findings, both worth keeping.
+
+**The flood fill is not merely weak on a busy background, it is confidently
+wrong.** On a cream garment over a rug it scored a plausible 74.7% coverage
+while keeping 1.6% garment — it deleted the garment and kept the floor. The
+coverage guard cannot catch that, because the amount removed was right and only
+the choice of pixels was wrong. Any future guard has to measure *which* pixels,
+not how many.
+
+**A colour-cluster approach was tried and reverted.** Judging each colour by how
+much of it sits in the border band identified the background share almost
+exactly (0.1pt) and then removed the wrong pixels anyway, with a purity that
+barely moved across very different inputs — a sign of something structurally
+wrong rather than mistuned. It was not shipped. Unvalidated segmentation in the
+pipeline is worse than a known-limited one, because the fallback at least
+degrades to the original photo.
+
+The conclusion is that this stage wants a real matting model rather than more
+heuristics, which is what the pluggable `CutoutStrategy` interface was for.
+Candidates: `onnxruntime-node` (MIT) with ISNet or U²-Net weights, or
+`@xenova/transformers` (Apache-2.0) running a segmentation model. Both are a
+~100-200MB model download on first use and a few seconds per photo on CPU, and
+model weights carry their own licences — RMBG-1.4 is non-commercial, which is
+fine for a personal wardrobe but is a choice to make deliberately rather than
+by accident. That decision is the user's, not one to take by installing it.
