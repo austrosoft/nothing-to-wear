@@ -6,7 +6,9 @@ import ItemForm, { EMPTY_ITEM, toApiPayload, type ItemFormValues } from "@/compo
 import { PageHeader, Screen } from "@/components/PageHeader";
 import StickyAction from "@/components/StickyAction";
 import { imageUrl } from "@/lib/images/url";
-import { describeFile, formatLog, log, logOnce, PAGE_ID, useDebugLog } from "@/lib/debug";
+import { describeFile, log, logOnce, PAGE_ID } from "@/lib/debug";
+import { VERSION } from "@/lib/version";
+import DiagnosticsCard from "@/components/DiagnosticsCard";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
 import type { Category, Season } from "@/lib/taxonomy";
 
@@ -74,6 +76,7 @@ export default function AddPage() {
     const nav = typeof navigator === "undefined" ? undefined : navigator;
     logOnce("mount", "mount", {
       page: PAGE_ID,
+      version: VERSION,
       standalone:
         typeof window !== "undefined" &&
         (window.matchMedia("(display-mode: standalone)").matches ||
@@ -346,7 +349,7 @@ export default function AddPage() {
           </div>
         )}
 
-        <Diagnostics />
+        <DiagnosticsCard />
 
         {current && (
           <Review
@@ -461,55 +464,6 @@ function Capture({
       </label>
       {inputs}
     </div>
-  );
-}
-
-/**
- * Visible on the phone and mirrored into the dev server's terminal, so a
- * capture failure can be read rather than guessed at. Collapsed by default.
- */
-function Diagnostics() {
-  const entries = useDebugLog();
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const text = formatLog(entries);
-
-  return (
-    <details
-      className="card mt-4 overflow-hidden"
-      open={open}
-      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary className="tap flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-[13px] text-muted">
-        <span className="flex-1">Diagnostics</span>
-        <span className="tabular-nums opacity-70">{entries.length}</span>
-      </summary>
-
-      <div className="border-t border-edge p-3">
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-[11px] leading-relaxed text-muted">
-          {text || "Nothing logged yet."}
-        </pre>
-        <button
-          type="button"
-          className="btn-ghost mt-2 w-full"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(text);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            } catch {
-              setCopied(false);
-            }
-          }}
-        >
-          {copied ? "Copied" : "Copy log"}
-        </button>
-        <p className="mt-2 text-[11px] leading-snug text-muted">
-          Every line is also printed in the terminal running the server, prefixed{" "}
-          <code>[client]</code>.
-        </p>
-      </div>
-    </details>
   );
 }
 

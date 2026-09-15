@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VERSION } from "@/lib/version";
 
 /**
  * The only chrome at the top of a page: one 52px row, under the status bar.
@@ -68,6 +69,13 @@ export function Screen({
       style={{ paddingBottom: "var(--screen-pad-b)" }}
     >
       {children}
+      {/*
+        On every page, deliberately. The cheapest way to know whether the phone
+        is showing the code you just pulled is to read it off the screen.
+      */}
+      <p className="pt-6 text-center text-[10px] tabular-nums text-muted opacity-60">
+        {VERSION}
+      </p>
     </main>
   );
 }

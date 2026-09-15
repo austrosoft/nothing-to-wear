@@ -6,9 +6,28 @@
  * Both devices must be on the same network. If the page doesn't load, the usual
  * culprit is a host firewall blocking the port, not the server.
  */
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import os from "node:os";
 import qrcode from "qrcode-terminal";
+
+/** Same stamp the app prints on every page, so the two can be compared. */
+function version() {
+  try {
+    const sha = execSync("git rev-parse --short HEAD", {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    const dirty = execSync("git status --porcelain", {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    return dirty ? `${sha}+ (uncommitted changes)` : sha;
+  } catch {
+    return "unknown";
+  }
+}
 
 const port = process.env.PORT ?? "3000";
 
@@ -40,6 +59,7 @@ const child = spawn("npx", ["next", "dev", "-H", "0.0.0.0", "-p", port], {
 setTimeout(() => {
   const bar = "─".repeat(52);
   console.log(`\n${bar}`);
+  console.log(`  Build     ${version()}`);
   console.log(`  Local     http://localhost:${port}`);
 
   if (!addresses.length) {
@@ -56,6 +76,9 @@ setTimeout(() => {
   console.log(`${bar}`);
   console.log("  Scan to open on your phone:\n");
   qrcode.generate(primary, { small: true });
+  console.log(`${bar}`);
+  console.log("  The same build stamp prints at the foot of every page —");
+  console.log("  if the phone shows an older one, it is serving a cached page.");
   console.log(`${bar}\n`);
 }, 2500);
 
