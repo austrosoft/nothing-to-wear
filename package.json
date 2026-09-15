@@ -9,7 +9,7 @@
     "start": "next start -H 0.0.0.0",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && eslint && npm run smoke",
+    "check": "tsc --noEmit && eslint && npm run smoke && next build",
     "smoke": "CLOTHER_DATA_DIR=/tmp/clother-smoke tsx scripts/smoke.ts"
   },
   "dependencies": {

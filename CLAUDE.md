@@ -50,6 +50,15 @@ parse JSON out of free text.
 `/api/images/[id]?v=thumb|full`. Never write into `public/` and never put image
 bytes in the database.
 
+**Mind the client/server module boundary.** `src/lib/storage/images.ts`,
+`src/lib/db/`, `src/lib/ai/` and `src/lib/vision/` import `sharp`, `node:fs` and
+the database. A `"use client"` component that imports any of them — directly or
+through a component it renders — fails the build with `Can't resolve 'fs'`.
+Client-safe helpers live in their own module: import `imageUrl` from
+`@/lib/images/url`, not from `@/lib/storage/images`.
+`tsc` and `eslint` both pass on this mistake; only `next build` catches it,
+which is why `npm run check` runs it.
+
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 

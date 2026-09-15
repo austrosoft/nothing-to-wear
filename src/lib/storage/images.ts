@@ -5,11 +5,15 @@ import sharp from "sharp";
 import { nanoid } from "nanoid";
 import { eq } from "drizzle-orm";
 import { DATA_DIR, getDb, schema } from "@/lib/db";
+import { imageUrl, type Variant } from "@/lib/images/url";
+
+// Re-exported so server-side callers can keep importing from one place. Client
+// components must import from "@/lib/images/url" directly — this module pulls
+// in sharp and node:fs and cannot be bundled for the browser.
+export { imageUrl };
+export type { Variant };
 
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
-
-/** Derived renditions we keep on disk next to the original. */
-export type Variant = "full" | "thumb" | "cutout";
 
 const VARIANT_WIDTH: Record<Exclude<Variant, "cutout">, number> = {
   full: 1400,
@@ -113,8 +117,4 @@ export async function toClaudeImageSource(id: string, variant: Variant = "full")
     media_type: variant === "cutout" ? ("image/png" as const) : ("image/webp" as const),
     data: buf.toString("base64"),
   };
-}
-
-export function imageUrl(id: string, variant: Variant = "full") {
-  return `/api/images/${id}?v=${variant}`;
 }

@@ -1,0 +1,78 @@
+import { z } from "zod";
+import { handleError, ok, fail } from "@/lib/api";
+import { suggestOutfits } from "@/lib/ai/stylist";
+import { createOutfit } from "@/lib/outfits/repo";
+import { getItem } from "@/lib/items/repo";
+import { OUTFIT_SLOTS } from "@/lib/taxonomy";
+
+export const runtime = "nodejs";
+// Reasoning over a whole closet takes longer than a vision pass on one photo.
+export const maxDuration = 180;
+
+const SuggestSchema = z.object({
+  action: z.literal("suggest"),
+  request: z.string().trim().min(2).max(500),
+});
+
+const SaveSchema = z.object({
+  action: z.literal("save"),
+  name: z.string().trim().min(1).max(120),
+  /** The vibe this was built for — stored so the outfit remembers its brief. */
+  occasion: z.string().trim().max(500).optional(),
+  rationale: z.string().trim().max(2000).optional(),
+  pieces: z
+    .array(
+      z.object({
+        itemId: z.string().min(1),
+        slot: z.enum([...OUTFIT_SLOTS]),
+        styleNote: z.string().trim().max(200).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(12),
+});
+
+const BodySchema = z.discriminatedUnion("action", [SuggestSchema, SaveSchema]);
+
+/**
+ * The stylist endpoint. `suggest` proposes outfits without persisting
+ * anything; `save` writes one of them to the outfits table.
+ *
+ * Suggestions are deliberately not stored — most of them are looked at once,
+ * and a closet full of unreviewed AI guesses is worse than none.
+ */
+export async function POST(request: Request) {
+  try {
+    const body = BodySchema.parse(await request.json());
+
+    if (body.action === "suggest") {
+      return ok(await suggestOutfits(body.request));
+    }
+
+    // Re-check the ids here too: the client is round-tripping them, and
+    // outfit_items has a foreign key that would turn a stale id into a 500.
+    const resolved = await Promise.all(
+      body.pieces.map(async (piece) => ((await getItem(piece.itemId)) ? piece : null)),
+    );
+    const pieces = resolved.filter((piece) => piece !== null);
+    if (!pieces.length) {
+      return fail("None of those pieces are in your closet any more.", 422);
+    }
+
+    const outfit = await createOutfit({
+      name: body.name,
+      occasion: body.occasion ?? null,
+      rationale: body.rationale ?? null,
+      source: "ai",
+      pieces: pieces.map((piece) => ({
+        itemId: piece.itemId,
+        slot: piece.slot,
+        styleNote: piece.styleNote ?? null,
+      })),
+    });
+
+    return ok(outfit, { status: 201 });
+  } catch (err) {
+    return handleError(err);
+  }
+}

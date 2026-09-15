@@ -1,0 +1,521 @@
+import { z } from "zod";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { getClient, MODEL } from "./client";
+import { listItems, type Item } from "@/lib/items/repo";
+import type { BoardItem } from "@/lib/render/types";
+import {
+  CATEGORIES,
+  CATEGORY_TO_SLOT,
+  FORMALITY_LABELS,
+  MULTI_SLOTS,
+  OUTFIT_SLOTS,
+  SEASONS,
+  WARMTH_LABELS,
+  type Category,
+  type OutfitSlot,
+  type Season,
+} from "@/lib/taxonomy";
+
+/** How many garments we are willing to put in front of the model at once. */
+export const CATALOGUE_LIMIT = 120;
+
+/** Longest closet we will pull out of the database before narrowing. */
+const CLOSET_SCAN_LIMIT = 2000;
+
+/** styleDescription is prose; past this it stops paying for its tokens. */
+const STYLE_DESCRIPTION_CHARS = 260;
+
+/** Head to toe with jewellery and a bag is about eight. Twelve is a runaway. */
+const MAX_PIECES = 12;
+
+/* ------------------------------------------------------------------ *
+ * Structured result
+ * ------------------------------------------------------------------ */
+
+const ProposedPieceSchema = z.object({
+  itemId: z.string().describe("The id of a garment, copied exactly from the catalogue."),
+  slot: z
+    .enum([...OUTFIT_SLOTS])
+    .describe("Where this piece sits in the look. Must match the garment's category."),
+  styleNote: z
+    .string()
+    .nullable()
+    .describe(
+      "Optional short instruction for wearing it — 'sleeves rolled', 'tucked in', " +
+        "'worn open'. Null when the piece needs no styling note.",
+    ),
+});
+
+const ProposedOutfitSchema = z.object({
+  name: z.string().describe("Short evocative name for the look, max 5 words."),
+  pieces: z
+    .array(ProposedPieceSchema)
+    .describe(
+      "The garments that make up the look, head to toe. Either a top and a bottom, " +
+        "or a dress, is required; add outerwear, shoes, bag, jewelry and accessories " +
+        "when the closet has ones that belong.",
+    ),
+  rationale: z
+    .string()
+    .describe(
+      "Two or three sentences on why these pieces answer the request — addressed to " +
+        "the wearer, concrete about colour, silhouette and mood. Not a list of the items.",
+    ),
+  confidence: z
+    .number()
+    .min(0)
+    .max(1)
+    .describe(
+      "How well this closet could actually serve the request. Below 0.5 means you made " +
+        "the best of what was there rather than found the right thing.",
+    ),
+});
+
+export const StylistSuggestionSchema = z.object({
+  outfits: z
+    .array(ProposedOutfitSchema)
+    .describe("Two or three distinct outfits. Never two variations of the same look."),
+});
+
+export type StylistSuggestion = z.infer<typeof StylistSuggestionSchema>;
+
+/**
+ * A piece after validation, carrying just enough of the item to draw it.
+ * Structurally a `BoardItem`, so the UI can hand it straight to a board.
+ */
+/**
+ * Exactly what the board renders, so a proposal can be handed straight to
+ * `OutfitBoard` without a translation step.
+ */
+export type StylistPiece = BoardItem;
+
+export interface StylistOutfit {
+  name: string;
+  rationale: string;
+  confidence: number;
+  pieces: StylistPiece[];
+}
+
+export interface StylistResult {
+  /** Echo of what the user asked for, stored as the outfit's occasion. */
+  request: string;
+  outfits: StylistOutfit[];
+  /** Hallucinated ids, impossible slots, unwearable looks — surfaced, never silent. */
+  warnings: string[];
+  /** How many garments were sent to the model. */
+  consideredCount: number;
+  /** How many owned garments exist in total. */
+  closetSize: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * Candidate retrieval
+ * ------------------------------------------------------------------ */
+
+interface RequestHints {
+  seasons: Season[];
+  formality: number | null;
+  warmth: number | null;
+}
+
+/**
+ * Words that point at part of the taxonomy. The taxonomy's own vocabulary is
+ * matched first (see `deriveHints`); this table only adds the human synonyms
+ * people actually type — "freezing", "job interview", "brunch".
+ */
+const SEASON_WORDS: Record<Season, string[]> = {
+  spring: ["spring"],
+  summer: ["summer", "hot", "heat", "heatwave", "beach", "sunny", "sweltering"],
+  fall: ["fall", "autumn", "autumnal"],
+  winter: ["winter", "cold", "freezing", "snow", "chilly", "frosty", "icy"],
+};
+
+const FORMALITY_WORDS: Record<number, string[]> = {
+  1: ["lounge", "loungewear", "pyjama", "pajama", "sofa", "duvet", "hungover"],
+  2: ["casual", "errand", "errands", "weekend", "relaxed", "chill", "coffee", "walk", "school run"],
+  3: ["smart casual", "dinner", "date", "drinks", "brunch", "party", "birthday", "cute", "pretty"],
+  4: ["work", "office", "business", "interview", "meeting", "presentation", "dressy", "smart"],
+  5: ["formal", "black tie", "gala", "wedding", "ceremony", "opera", "funeral"],
+};
+
+/** Only the two ends — "it's cold" and "it's boiling" are the useful signals. */
+const WARMTH_WORDS: Record<number, string[]> = {
+  1: ["hot", "heatwave", "sweltering", "boiling", "beach"],
+  4: ["cold", "chilly", "freezing", "snow", "icy", "windy", "rain", "rainy"],
+};
+
+function matches(haystack: string, words: string[]) {
+  return words.some((word) => haystack.includes(word));
+}
+
+/**
+ * Reads season/formality/warmth intent out of the user's own words. These are
+ * *weights*, never filters — see `selectCandidates` for why.
+ */
+export function deriveHints(request: string): RequestHints {
+  const text = ` ${request.toLowerCase()} `;
+
+  const seasons = SEASONS.filter(
+    (season) => text.includes(season) || matches(text, SEASON_WORDS[season]),
+  );
+
+  let formality: number | null = null;
+  for (const [level, label] of Object.entries(FORMALITY_LABELS)) {
+    const n = Number(level);
+    if (text.includes(label.toLowerCase()) || matches(text, FORMALITY_WORDS[n] ?? [])) {
+      // Later (dressier) matches win: "casual dinner at a formal venue" is formal.
+      formality = formality === null ? n : Math.max(formality, n);
+    }
+  }
+
+  let warmth: number | null = null;
+  for (const [level, words] of Object.entries(WARMTH_WORDS)) {
+    if (matches(text, words)) warmth = Number(level);
+  }
+
+  return { seasons, formality, warmth };
+}
+
+function relevance(item: Item, hints: RequestHints): number {
+  let score = 0;
+
+  if (hints.seasons.length && item.seasons.length) {
+    score += item.seasons.some((s) => hints.seasons.includes(s)) ? 2 : -1;
+  }
+
+  if (hints.formality !== null) {
+    const distance = Math.abs(item.formality - hints.formality);
+    score += distance === 0 ? 2 : distance === 1 ? 1 : distance === 2 ? -0.5 : -2;
+  }
+
+  if (hints.warmth !== null) {
+    const distance = Math.abs(item.warmth - hints.warmth);
+    score += distance <= 1 ? 1 : distance >= 3 ? -1.5 : 0;
+  }
+
+  // A piece the vision pass described well is a piece the stylist can reason
+  // about; an unlabelled one is close to a blank line in the catalogue.
+  if (item.styleDescription) score += 0.5;
+
+  return score;
+}
+
+/**
+ * Chooses which garments go in front of the model.
+ *
+ * The tradeoff, stated plainly: a hard pre-filter (only winter items, only
+ * formality 4-5) is the obvious way to keep the prompt small, and it is also
+ * the way to guarantee a boring answer — the unexpected pairing is usually the
+ * good one, and a filter deletes exactly those. So nothing here excludes on
+ * attributes. Three mechanisms share a fixed budget instead:
+ *
+ * 1. **Weighting.** Season/formality/warmth intent read out of the request
+ *    ranks items; it never removes them.
+ * 2. **Slot quotas.** Filling by score alone hands the model 120 tops and no
+ *    shoes, so the budget is filled round-robin across outfit slots. Every
+ *    slot the closet can fill is represented before any slot gets seconds.
+ * 3. **A wildcard reserve.** A quarter of the budget is spent on an evenly
+ *    spaced cross-section of everything the ranking rejected, so the summer
+ *    slip dress still reaches a winter request and can be layered.
+ *
+ * Only two things are genuinely excluded: items that aren't `owned` (filtered
+ * in the query — you can't wear a wishlist), and categories with no outfit
+ * slot (underwear).
+ */
+export function selectCandidates(
+  items: Item[],
+  hints: RequestHints,
+  limit = CATALOGUE_LIMIT,
+): Item[] {
+  const wearable = items.filter((item) => CATEGORY_TO_SLOT[item.category as Category]);
+  if (wearable.length <= limit) return wearable;
+
+  const scored = new Map<string, number>(
+    wearable.map((item) => [item.id, relevance(item, hints)]),
+  );
+
+  const bySlot = new Map<OutfitSlot, Item[]>();
+  for (const item of wearable) {
+    const slot = CATEGORY_TO_SLOT[item.category as Category];
+    if (!slot) continue;
+    const bucket = bySlot.get(slot) ?? [];
+    bucket.push(item);
+    bySlot.set(slot, bucket);
+  }
+  for (const bucket of bySlot.values()) {
+    bucket.sort((a, b) => (scored.get(b.id) ?? 0) - (scored.get(a.id) ?? 0));
+  }
+
+  const rankedBudget = Math.floor(limit * 0.75);
+  const chosen: Item[] = [];
+  const taken = new Set<string>();
+
+  // Round-robin: slot by slot, best first, until the ranked budget is spent.
+  const queues = OUTFIT_SLOTS.map((slot) => bySlot.get(slot) ?? []).filter((q) => q.length);
+  for (let depth = 0; chosen.length < rankedBudget; depth++) {
+    const before = chosen.length;
+    for (const queue of queues) {
+      if (chosen.length >= rankedBudget) break;
+      const item = queue[depth];
+      if (!item) continue;
+      chosen.push(item);
+      taken.add(item.id);
+    }
+    if (chosen.length === before) break; // every queue exhausted
+  }
+
+  // Wildcards: an evenly spaced walk through what the ranking passed over,
+  // in catalogue order, so the sample is a cross-section rather than the tail.
+  const leftovers = wearable.filter((item) => !taken.has(item.id));
+  const room = limit - chosen.length;
+  if (room > 0 && leftovers.length) {
+    const stride = Math.max(1, Math.floor(leftovers.length / room));
+    for (let i = 0; i < leftovers.length && chosen.length < limit; i += stride) {
+      chosen.push(leftovers[i]);
+      taken.add(leftovers[i].id);
+    }
+  }
+
+  return chosen;
+}
+
+/* ------------------------------------------------------------------ *
+ * Serialisation
+ * ------------------------------------------------------------------ */
+
+function clip(text: string, max: number) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * One garment, one line. No images: this is a reasoning task over the
+ * catalogue, and a hundred photos would cost more than the whole closet is
+ * worth to describe in words.
+ */
+function serialiseItem(item: Item): string {
+  const colors = item.colors.map((c) => c.name).join("/") || "unspecified";
+  const seasons = item.seasons.length ? item.seasons.join("/") : "any";
+  return [
+    item.id,
+    item.name,
+    item.category,
+    colors,
+    `f${item.formality} ${FORMALITY_LABELS[item.formality]?.toLowerCase() ?? "?"}`,
+    `w${item.warmth} ${WARMTH_LABELS[item.warmth]?.toLowerCase() ?? "?"}`,
+    seasons,
+    item.styleDescription ? clip(item.styleDescription, STYLE_DESCRIPTION_CHARS) : "no description",
+  ].join(" | ");
+}
+
+/* ------------------------------------------------------------------ *
+ * Prompt
+ * ------------------------------------------------------------------ */
+
+const SINGLE_SLOTS = OUTFIT_SLOTS.filter((slot) => !MULTI_SLOTS.has(slot));
+
+/**
+ * Stable byte-for-byte across every request — built from the taxonomy module,
+ * no timestamps, no closet — so it sits in front of the cache breakpoint and a
+ * second question about the same wardrobe only pays for the catalogue.
+ */
+const SYSTEM_PROMPT = `You are the stylist for a personal wardrobe app. Someone tells you a vibe, a mood or an occasion in their own words, and you dress them in clothes they already own.
+
+You will be given a catalogue of their garments, one per line, in this format:
+
+id | name | category | colours | formality | warmth | seasons | how it styles
+
+The last field is written by whoever catalogued the garment and is the most useful thing on the line — it says how the piece actually behaves: silhouette, texture, what its colour does next to other colours.
+
+Vocabularies:
+- category: ${CATEGORIES.join(", ")}
+- slot: ${OUTFIT_SLOTS.join(", ")}
+- seasons: ${SEASONS.join(", ")}
+- formality f1-f5: ${Object.entries(FORMALITY_LABELS)
+  .map(([n, label]) => `f${n} ${label.toLowerCase()}`)
+  .join(", ")}
+- warmth w1-w5: ${Object.entries(WARMTH_LABELS)
+  .map(([n, label]) => `w${n} ${label.toLowerCase()}`)
+  .join(", ")}
+
+Rules:
+- Propose two or three outfits. Three when the closet genuinely supports three different answers; two when it doesn't. Never two versions of the same look with one piece swapped — each should be a different reading of the request.
+- Every itemId must be copied character for character from a line of the catalogue. If nothing in the catalogue fits the request, say so in the rationale of a closer-to-right look rather than inventing a garment. There is no id you can make up that will work.
+- A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when the closet holds ones that earn their place — not for the sake of filling slots.
+- One piece per slot, except ${[...MULTI_SLOTS].join(" and ")}, which may repeat. The single slots are: ${SINGLE_SLOTS.join(", ")}.
+- A piece's slot follows its category. A garment catalogued as a dress goes in the dress slot.
+- Use each garment at most once within an outfit.
+- The catalogue is deliberately broad — it is not pre-filtered down to the obvious answers, and some lines will be wrong for the request. Reading past them is your job, and so is noticing when an unlikely piece is the interesting one. A light dress under a heavy coat is a good winter answer.
+- The request's own words matter more than the numbers. "Cute", "not stuffy", "colourful" are real constraints: honour the feeling, and use formality and warmth as guardrails around it rather than as the goal.
+- styleNote is for how to wear it, not what it is: "sleeves rolled", "half-tucked", "worn open over everything". Null when there is nothing to add.
+- The rationale is written to the wearer, in plain confident language. Say why this answers what they asked for. Do not list the garments back at them — they can see the pieces.
+- Only the clothes in the catalogue exist. Never suggest buying anything.`;
+
+/* ------------------------------------------------------------------ *
+ * Validation
+ * ------------------------------------------------------------------ */
+
+/**
+ * Nothing the model returns is trusted. Ids are checked against the catalogue
+ * that was actually sent, slots are re-derived from the item's own category,
+ * and a look that loses too much to stay wearable is dropped entirely — the
+ * database has foreign keys and a (outfit, item) primary key, so a bad id or a
+ * repeated garment would otherwise become a 500 at save time.
+ */
+export function validateOutfits(
+  suggestion: StylistSuggestion,
+  catalogue: Item[],
+): { outfits: StylistOutfit[]; warnings: string[] } {
+  const byId = new Map(catalogue.map((item) => [item.id, item]));
+  const warnings: string[] = [];
+  const outfits: StylistOutfit[] = [];
+
+  for (const proposal of suggestion.outfits.slice(0, 3)) {
+    const pieces: StylistPiece[] = [];
+    const usedItems = new Set<string>();
+    const usedSlots = new Set<OutfitSlot>();
+
+    for (const piece of proposal.pieces.slice(0, MAX_PIECES)) {
+      const item = byId.get(piece.itemId);
+      if (!item) {
+        warnings.push(
+          `"${proposal.name}": dropped a piece the closet doesn't contain (${piece.itemId}).`,
+        );
+        continue;
+      }
+      if (usedItems.has(item.id)) {
+        warnings.push(`"${proposal.name}": ${item.name} was used twice; kept it once.`);
+        continue;
+      }
+
+      const slot = CATEGORY_TO_SLOT[item.category as Category];
+      if (!slot) {
+        warnings.push(`"${proposal.name}": ${item.name} can't be part of an outfit.`);
+        continue;
+      }
+      if (!MULTI_SLOTS.has(slot) && usedSlots.has(slot)) {
+        warnings.push(`"${proposal.name}": dropped a second ${slot} (${item.name}).`);
+        continue;
+      }
+
+      usedItems.add(item.id);
+      usedSlots.add(slot);
+      pieces.push({
+        itemId: item.id,
+        imageId: item.primaryImageId ?? item.imageIds[0] ?? null,
+        slot,
+        name: item.name,
+        styleNote: piece.styleNote?.trim() || null,
+      });
+    }
+
+    const wearable = usedSlots.has("dress") || (usedSlots.has("top") && usedSlots.has("bottom"));
+    if (!wearable) {
+      warnings.push(`Dropped "${proposal.name}" — what survived wasn't a complete outfit.`);
+      continue;
+    }
+
+    // Head to toe, so the board and the list read in the same order.
+    pieces.sort((a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot));
+
+    outfits.push({
+      name: proposal.name,
+      rationale: proposal.rationale,
+      confidence: proposal.confidence,
+      pieces,
+    });
+  }
+
+  return { outfits, warnings };
+}
+
+/* ------------------------------------------------------------------ *
+ * The call
+ * ------------------------------------------------------------------ */
+
+export interface SuggestOptions {
+  /** Override the catalogue budget, mostly for experiments. */
+  limit?: number;
+}
+
+/**
+ * The stylist: a vibe in, outfits from the user's own closet out.
+ *
+ * Throws `AINotConfiguredError` (503 at the route) when there is no API key.
+ * An empty closet returns an empty result rather than spending a call.
+ */
+export async function suggestOutfits(
+  request: string,
+  options: SuggestOptions = {},
+): Promise<StylistResult> {
+  const trimmed = request.trim();
+  if (!trimmed) throw new Error("Describe the vibe or occasion you want dressing for");
+
+  const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT });
+  const hints = deriveHints(trimmed);
+  const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
+
+  if (!catalogue.length) {
+    return {
+      request: trimmed,
+      outfits: [],
+      warnings: [
+        owned.length
+          ? "Nothing in your closet can be worn as part of an outfit yet."
+          : "Your closet is empty — add a few pieces and the stylist can dress you from them.",
+      ],
+      consideredCount: 0,
+      closetSize: owned.length,
+    };
+  }
+
+  const client = getClient();
+
+  const response = await client.messages.parse({
+    model: MODEL,
+    // Room for three outfits plus the reasoning that gets there. Thinking is
+    // left at the model's default rather than pinned, so overriding
+    // CLOTHER_MODEL doesn't hand an older model a config it rejects.
+    max_tokens: 16000,
+    system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+    output_config: {
+      // Unlike labelling, this is the reasoning half of the app — the whole
+      // point is the pairing nobody obvious would have made.
+      effort: "high",
+      format: zodOutputFormat(StylistSuggestionSchema),
+    },
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            // Volatile content, after the cache breakpoint: the closet changes
+            // as pieces are added, and the request changes every time.
+            type: "text" as const,
+            text: `Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
+              .map(serialiseItem)
+              .join("\n")}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
+          },
+        ],
+      },
+    ],
+  });
+
+  if (!response.parsed_output) {
+    throw new Error("The stylist returned nothing usable — try rephrasing the request");
+  }
+
+  const { outfits, warnings } = validateOutfits(response.parsed_output, catalogue);
+
+  if (!outfits.length && !warnings.length) {
+    warnings.push("The stylist couldn't put a complete outfit together from this closet.");
+  }
+
+  return {
+    request: trimmed,
+    outfits,
+    warnings,
+    consideredCount: catalogue.length,
+    closetSize: owned.length,
+  };
+}

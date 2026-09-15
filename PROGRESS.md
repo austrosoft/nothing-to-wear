@@ -68,8 +68,13 @@ an empty repo), then fan out on independent features.
 - [x] `npm run dev:lan` with QR code
 - [x] UI: capture → review → closet grid → item editor
 - [x] Smoke test of the whole non-AI pipeline (`npm run smoke`)
-- [ ] Shared contracts: outfits repo + renderer interface
-- [ ] **Fan out:** stylist engine · mix & match builder · outfit board
+- [x] Shared contracts: outfits repo + renderer interface
+- [x] Stylist engine (`src/lib/ai/stylist.ts`, `/stylist`)
+- [x] Mix & match builder (`/build`)
+- [x] Outfit board + gallery (`/outfits`)
+- [x] Responsive nav — bottom tabs on a phone, top bar on desktop
+- [ ] Read `profile.style_preferences` into the stylist (schema exists, nothing uses it)
+- [ ] Visual pass over the stylist, builder and board on a real device
 
 ### Verified working
 
@@ -177,3 +182,18 @@ that would change direction gets put to the user first.
 - Cutout quality on real closet photos — unproven, and the board depends on it.
 - Weather integration: worth an API and a location, or is "it's cold today" in
   the prompt enough?
+
+
+## 9. The client/server module boundary
+
+All three parallel agents independently tripped over the same thing, so it is
+worth stating loudly: `src/lib/storage/images.ts` imports `sharp`, `node:fs` and
+the database. A `"use client"` component that imports it — directly, or through
+a component it renders — fails the build with `Can't resolve 'fs'`.
+
+`tsc` and `eslint` both pass on this mistake. Only `next build` catches it, which
+is why `npm run check` now runs the build.
+
+The pure helper lives in `@/lib/images/url` (`imageUrl`, `Variant`). Client
+components import from there. `storage/images.ts` re-exports it so server-side
+imports are unaffected.
