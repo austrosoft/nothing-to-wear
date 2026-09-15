@@ -1,5 +1,41 @@
 import { execSync } from "node:child_process";
+import os from "node:os";
 import type { NextConfig } from "next";
+
+/**
+ * Every private IPv4 address this machine answers on.
+ *
+ * Next blocks cross-origin requests to dev assets, and only allows `localhost`
+ * plus the hostname the server started with. A phone reaching the dev server at
+ * `http://192.168.1.108:3000` is therefore refused the JavaScript bundles: the
+ * page renders from server HTML, the camera still opens because a label and a
+ * file input need no script — and nothing else works, because React never
+ * loaded. It looks exactly like a broken camera.
+ */
+function lanOrigins() {
+  const addresses = Object.values(os.networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === "IPv4" && !a.internal)
+    .map((a) => a!.address);
+
+  return [
+    // Loopback by literal IP: the implicit allowance covers the hostname
+    // "localhost", not 127.0.0.1, and `next dev -H 0.0.0.0` means the start
+    // hostname is neither of them.
+    ...new Set([
+      "localhost",
+      "127.0.0.1",
+      ...addresses,
+      // A safety net for when DHCP hands this machine a new address and the
+      // server has not been restarted. One `*` stands for one label, which is
+      // how these read against a dotted IP. Deliberately only the two
+      // unambiguous private ranges — 172.16/12 cannot be expressed without
+      // also matching public 172 space.
+      "10.*.*.*",
+      "192.168.*.*",
+    ]),
+  ];
+}
 
 /**
  * A build stamp you can read on the device. Chasing a bug that was already
@@ -25,6 +61,9 @@ function buildStamp() {
 }
 
 const nextConfig: NextConfig = {
+  // Without this the phone gets HTML but no JavaScript. See lanOrigins().
+  allowedDevOrigins: lanOrigins(),
+
   env: {
     // Inlined into the client bundle, so the browser reports the build it
     // actually loaded rather than the one the server is running.
