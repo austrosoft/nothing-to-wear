@@ -53,10 +53,14 @@ export async function saveImage(input: Buffer) {
   await fs.mkdir(UPLOADS_DIR, { recursive: true });
   const id = nanoid(16);
 
-  // `rotate()` with no argument applies the EXIF orientation — phone photos
-  // arrive sideways without it.
-  const base = sharp(input, { failOn: "none" }).rotate();
+  // Phone photos arrive sideways without this: the pixels are landscape and an
+  // EXIF tag says how to turn them. `autoOrient()` applies that tag.
+  const base = sharp(input, { failOn: "none" }).autoOrient();
   const meta = await base.metadata();
+  // ...but metadata() still describes the stored pixels, so the dimensions to
+  // record are the ones auto-orientation will actually produce.
+  const width = meta.autoOrient?.width ?? meta.width ?? 0;
+  const height = meta.autoOrient?.height ?? meta.height ?? 0;
 
   let bytes = 0;
   for (const variant of ["full", "thumb"] as const) {
@@ -75,8 +79,8 @@ export async function saveImage(input: Buffer) {
       id,
       filename: `${id}.full.webp`,
       mimeType: "image/webp",
-      width: meta.width ?? 0,
-      height: meta.height ?? 0,
+      width,
+      height,
       bytes,
       sha256,
       createdAt: Math.floor(Date.now() / 1000),

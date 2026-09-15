@@ -40,6 +40,24 @@ function channelDistance(a: string, b: string) {
   return Math.max(Math.abs(ar - br), Math.abs(ag - bg), Math.abs(ab - bb));
 }
 
+/**
+ * The same garment, but stored the way a phone stores a portrait photo:
+ * landscape pixels plus an EXIF tag saying to rotate 90°.
+ */
+async function rotatedGarmentPhoto() {
+  const garment = await sharp({
+    create: { width: 520, height: 420, channels: 4, background: "#8c4a32" },
+  })
+    .png()
+    .toBuffer();
+
+  return sharp({ create: { width: 900, height: 600, channels: 3, background: "#eae6df" } })
+    .composite([{ input: garment, top: 90, left: 190 }])
+    .jpeg()
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+}
+
 async function main() {
   const photo = await fakeGarmentPhoto();
 
@@ -64,6 +82,25 @@ async function main() {
   // Re-ingesting identical bytes must reuse the row rather than duplicate it.
   const again = await ingestPhoto(photo, "image/jpeg");
   assert.equal(again.image.id, ingested.image.id, "identical photo should dedupe");
+
+  // ---- EXIF-rotated photos, i.e. every portrait shot from a phone ---------
+  // Regression: metadata() reports the stored pixels, not what auto-orientation
+  // produces, so the mask was built at the pre-rotation size and sharp rejected
+  // the composite. Every portrait photo silently kept its background.
+  const rotated = await ingestPhoto(await rotatedGarmentPhoto(), "image/jpeg");
+  assert.ok(rotated.hasCutout, "a portrait (EXIF-rotated) photo must still get a cutout");
+  const rotatedFull = await readVariant(rotated.image.id, "full");
+  const rotatedMeta = await sharp(rotatedFull!).metadata();
+  assert.ok(
+    rotatedMeta.width! < rotatedMeta.height!,
+    `auto-orientation failed: stored ${rotatedMeta.width}x${rotatedMeta.height}, expected portrait`,
+  );
+  assert.equal(rotated.image.width, rotatedMeta.width, "row width must be the post-rotation width");
+  assert.equal(rotated.image.height, rotatedMeta.height, "row height must be the post-rotation height");
+  console.log(
+    `exif rotation: ${rotatedMeta.width}x${rotatedMeta.height} portrait, ` +
+      `cutout coverage ${(rotated.cutoutCoverage! * 100).toFixed(1)}%`,
+  );
 
   // ---- palette, measured off the cutout so it reads fabric not floor ------
   const cut = await readVariant(ingested.image.id, "cutout");

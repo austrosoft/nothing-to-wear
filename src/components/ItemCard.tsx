@@ -18,7 +18,7 @@ export default function ItemCard({ item }: { item: Item }) {
           // the Next optimizer refuses local IPs — which is how the phone connects.
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={imageUrl(imageId, "thumb")}
+            src={imageUrl(imageId, "cutout")}
             alt=""
             loading="lazy"
             className="size-full object-contain p-1.5"

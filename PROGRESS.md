@@ -79,7 +79,8 @@ an empty repo), then fan out on independent features.
 - [x] Every page verified at 430x932 and 440x956, plus both iPad orientations,
       light and dark — 40 combinations, no horizontal overflow anywhere
 - [x] Multi-angle capture — front by default, up to two extra views per garment
-- [ ] Visual pass with real garment photos rather than test rectangles
+- [x] Visual pass with real garment photos — found the cutout never ran on them
+- [ ] Cutout quality on busy backgrounds (a patterned rug is the hard case)
 - [ ] A `maxHeight` the board renderer honours — callers can only cap width today
 - [ ] Storage interface behind `storage/images.ts` (local disk vs object store)
       before any cloud move; the database already ports to Turso by URL
@@ -338,3 +339,36 @@ Two fixes, both needed:
 
 Verified with 30 concurrent processes migrating a fresh database across five
 runs: zero failures, and each migration applied exactly once per run.
+
+
+## 14. The cutout never ran on a single real photo
+
+First real wardrobe photos went in and every one showed its background. The
+cause was not the flood fill, which works; it was three lines upstream.
+
+`sharp.metadata()` describes the **stored pixels**, not what auto-orientation
+will produce. A portrait phone photo is stored landscape with an EXIF tag
+saying to rotate it. The cutout stage built its alpha mask at
+`meta.width x meta.height` — 900x600 — and composited it onto the auto-oriented
+600x900 image, which sharp rejects outright: *"Image to composite must have
+same dimensions or smaller"*. The failure was caught and treated as "no clean
+cut found", so every portrait photo fell back to the original, silently and by
+design. Landscape test images were unaffected, which is why nothing caught it.
+
+`metadata().autoOrient` carries the post-rotation dimensions, and
+`.autoOrient()` states the intent more plainly than a bare `.rotate()`. Both
+the cutout stage and `saveImage` now use them, so stored row dimensions are no
+longer transposed either.
+
+Two things follow from this:
+
+- The smoke test now ingests an EXIF-rotated photo and asserts it comes out
+  portrait, gets a cutout, and records untransposed dimensions. The original
+  fixture was landscape, so the whole class of bug was invisible to it.
+- The closet grid was showing `thumb`, so even a working cutout would never
+  have reached the screen. It now shows `cutout`, which is the point of having
+  one — the route falls back to the full photo where no clean cut exists.
+
+`npm run recut` regenerates cutouts for photos already in the closet, so a
+wardrobe does not have to be re-photographed after a fix to this stage. It
+works from the `full` rendition, since the original upload is not retained.

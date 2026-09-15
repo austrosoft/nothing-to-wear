@@ -89,9 +89,19 @@ export const floodFillStrategy: CutoutStrategy = {
   isAvailable: () => true,
 
   async run(input: Buffer): Promise<CutoutResult | null> {
-    const source = sharp(input, { failOn: "none" }).rotate();
+    const source = sharp(input, { failOn: "none" }).autoOrient();
     const meta = await source.metadata();
-    if (!meta.width || !meta.height) return null;
+
+    // metadata() describes the STORED pixels, not what auto-orientation will
+    // produce: a portrait iPhone photo is stored landscape with an EXIF tag
+    // saying "rotate me". Building the mask from meta.width/height therefore
+    // sized it 900x600 for a 600x900 image, and sharp rejected the composite
+    // with "Image to composite must have same dimensions or smaller" — so the
+    // cutout failed on every portrait photo ever taken, silently, and the
+    // original photo was shown instead, background and all.
+    const width = meta.autoOrient?.width ?? meta.width;
+    const height = meta.autoOrient?.height ?? meta.height;
+    if (!width || !height) return null;
 
     const small = await source
       .clone()
@@ -123,7 +133,7 @@ export const floodFillStrategy: CutoutStrategy = {
     // resize, so stride by the channel count it reports rather than assuming 1.
     const scaled = await sharp(mask, { raw: { width: sw, height: sh, channels: 1 } })
       .blur(1.2)
-      .resize(meta.width, meta.height, { kernel: "cubic" })
+      .resize(width, height, { kernel: "cubic" })
       .raw()
       .toBuffer({ resolveWithObject: true });
     const stride = scaled.info.channels;
@@ -132,11 +142,11 @@ export const floodFillStrategy: CutoutStrategy = {
     // like the obvious call here but does NOT mark the joined band as alpha —
     // it yields a 3-channel, fully opaque image — whereas `dest-in` multiplies
     // the destination's alpha by the mask's, which is what we want.
-    const pixels = meta.width * meta.height;
+    const pixels = width * height;
     const maskRgba = Buffer.alloc(pixels * 4);
     for (let i = 0; i < pixels; i++) maskRgba[i * 4 + 3] = scaled.data[i * stride];
     const maskPng = await sharp(maskRgba, {
-      raw: { width: meta.width, height: meta.height, channels: 4 },
+      raw: { width, height, channels: 4 },
     })
       .png()
       .toBuffer();

@@ -10,7 +10,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && eslint && npm run smoke && next build",
-    "smoke": "CLOTHER_DATA_DIR=/tmp/clother-smoke tsx scripts/smoke.ts"
+    "smoke": "CLOTHER_DATA_DIR=/tmp/clother-smoke tsx scripts/smoke.ts",
+    "recut": "tsx scripts/recut.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.126.0",
