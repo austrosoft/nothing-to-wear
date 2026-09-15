@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Clother
 
-## Getting Started
+Your closet, catalogued — and an AI that dresses you from it.
 
-First, run the development server:
+Photograph what you own. Clother cuts each garment off its background, labels it,
+and files it. Then ask for an outfit in your own words, or build one by hand from
+what's actually in your wardrobe.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Capture ──▶ Clean up ──▶ AI labelling ──▶ Wardrobe ──┐
+(photo)     (cut out      (category,       (closet)  │
+             garment)      colour, …)                │
+                                                     ▼
+              Your photo ──────────────────▶ Try-on engine ──▶ Result
+              (full body)                    (garment + body)   (preview)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Everything runs on your own machine. Your photos stay on disk; the only thing
+that leaves is the garment image sent to the Claude API for labelling.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Getting started
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm install
+echo "ANTHROPIC_API_KEY=sk-ant-..." > .env.local
+npm run dev:lan
+```
 
-## Learn More
+`dev:lan` binds to every interface and prints a QR code. Scan it with your phone,
+and you can photograph your wardrobe straight into the app. Both devices need to
+be on the same network — if the page won't load, it's almost always a firewall on
+the computer rather than the server.
 
-To learn more about Next.js, take a look at the following resources:
+Plain `npm run dev` serves localhost only.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Without an API key everything still runs; the labelling and stylist features
+return a clear error instead of failing silently.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Using it
 
-## Deploy on Vercel
+**Add pieces.** One garment per photo, laid flat on a plain surface. Clother cuts
+it out, reads it, and fills in the form — category, colours, fabric, formality,
+which seasons it actually works in, and a short note on how it styles. Correct
+anything it got wrong and save. Pieces it's unsure about are flagged.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**Closet.** Everything you own, filterable by category and searchable in plain
+language — "blue blouse", "linen", "wool coat". Search covers colour names,
+fabrics and the styling notes, not just titles.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**Stylist.** Describe the situation — "I want to feel cute", "formal but not
+stuffy", "cold and colourful" — and get complete outfits assembled from your own
+wardrobe, with the reasoning for each.
+
+**Build.** Search, drop pieces into slots, and watch the outfit come together.
+
+## Configuration
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | Enables labelling and the stylist. |
+| `CLOTHER_MODEL` | `claude-opus-5` | Set to `claude-sonnet-5` to cut the cost of bulk closet imports. |
+| `CLOTHER_CUTOUT` | `auto` | `none` disables background removal. |
+| `CLOTHER_RENDERER` | `collage` | Which outfit renderer to use. |
+| `CLOTHER_DATA_DIR` | `./data` | Where the database and photos live. |
+| `PORT` | `3000` | Dev server port. |
+
+## Development
+
+```bash
+npm run check   # types, lint, and the pipeline smoke test
+npm run smoke   # end-to-end pipeline test — needs no API key, costs nothing
+npm run build
+```
+
+`npm run smoke` drives capture → cutout → dedupe → palette → save → search →
+update → delete against a throwaway database. Run it after touching anything in
+`src/lib/`.
+
+Architecture, decisions and their rationale are in [`PROGRESS.md`](PROGRESS.md);
+conventions for anyone (or anything) writing code here are in
+[`CLAUDE.md`](CLAUDE.md).
+
+## Data
+
+Everything lives under `data/` — `clother.db` and the photo renditions in
+`data/uploads/`. It's gitignored. Back it up by copying that one directory;
+delete it to start over.
