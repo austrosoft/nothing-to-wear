@@ -61,17 +61,22 @@ body {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
+/*
+ * Tailwind v4 only lets @apply reference real utilities, not other custom
+ * classes, so each variant spells out its own base rather than composing .btn.
+ */
+@utility btn-base {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2
+         text-sm font-medium transition-colors
+         disabled:pointer-events-none disabled:opacity-50;
+}
+
 @layer components {
-  .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2
-           text-sm font-medium transition-colors disabled:opacity-50
-           disabled:pointer-events-none;
-  }
   .btn-primary {
-    @apply btn bg-accent text-accent-ink hover:opacity-90;
+    @apply btn-base bg-accent text-accent-ink hover:opacity-90;
   }
   .btn-ghost {
-    @apply btn border border-edge bg-surface text-ink hover:bg-sunk;
+    @apply btn-base border border-edge bg-surface text-ink hover:bg-sunk;
   }
   .field {
     @apply w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm

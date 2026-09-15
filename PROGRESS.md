@@ -66,8 +66,24 @@ an empty repo), then fan out on independent features.
 - [x] Items repository + FTS sync (`src/lib/items/`)
 - [x] API routes: images, items, analyze
 - [x] `npm run dev:lan` with QR code
-- [ ] UI: capture → review → closet grid *(in progress)*
-- [ ] **Fan out:** stylist engine · mix & match builder · search · board renderer
+- [x] UI: capture → review → closet grid → item editor
+- [x] Smoke test of the whole non-AI pipeline (`npm run smoke`)
+- [ ] Shared contracts: outfits repo + renderer interface
+- [ ] **Fan out:** stylist engine · mix & match builder · outfit board
+
+### Verified working
+
+`npm run check` (types, lint, smoke) is green, and the full path has been
+exercised over HTTP: photo uploaded -> cut out (65.8% of the frame removed) ->
+stored -> item created -> found by search on colour, fabric and name -> cutout
+served as a transparent PNG -> rendered in the closet grid.
+
+One real bug the smoke test caught, worth knowing if you touch masking:
+`sharp.joinChannel()` looks like the way to attach an alpha mask but does **not**
+mark the joined band as alpha — it yields a 3-channel, fully opaque image. Use
+`composite([{ input: mask, blend: "dest-in" }])`. A second trap in the same
+stage: resizing a 1-channel mask can promote it to 3-channel sRGB, so stride by
+the channel count sharp reports rather than assuming 1.
 
 ## 4. Data model
 

@@ -23,7 +23,7 @@ export async function ingestPhoto(
     throw new Error(`Unsupported image type: ${mimeType}`);
   }
 
-  const image = await saveImage(buffer, mimeType);
+  const image = await saveImage(buffer);
 
   const cut = await cutout(buffer);
   if (!cut) return { image, hasCutout: false };

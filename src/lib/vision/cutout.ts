@@ -119,17 +119,32 @@ export const floodFillStrategy: CutoutStrategy = {
     if (coverage < MIN_COVERAGE || coverage > MAX_COVERAGE) return null;
 
     // Blur the mask before upscaling so edges feather instead of stair-stepping.
-    const alpha = await sharp(mask, { raw: { width: sw, height: sh, channels: 1 } })
+    // sharp may promote the single-channel mask to 3-channel sRGB during the
+    // resize, so stride by the channel count it reports rather than assuming 1.
+    const scaled = await sharp(mask, { raw: { width: sw, height: sh, channels: 1 } })
       .blur(1.2)
       .resize(meta.width, meta.height, { kernel: "cubic" })
       .raw()
+      .toBuffer({ resolveWithObject: true });
+    const stride = scaled.info.channels;
+
+    // Apply the mask by compositing it as an alpha layer. joinChannel() looks
+    // like the obvious call here but does NOT mark the joined band as alpha —
+    // it yields a 3-channel, fully opaque image — whereas `dest-in` multiplies
+    // the destination's alpha by the mask's, which is what we want.
+    const pixels = meta.width * meta.height;
+    const maskRgba = Buffer.alloc(pixels * 4);
+    for (let i = 0; i < pixels; i++) maskRgba[i * 4 + 3] = scaled.data[i * stride];
+    const maskPng = await sharp(maskRgba, {
+      raw: { width: meta.width, height: meta.height, channels: 4 },
+    })
+      .png()
       .toBuffer();
 
     const png = await source
       .clone()
-      .removeAlpha()
       .ensureAlpha()
-      .joinChannel(alpha, { raw: { width: meta.width, height: meta.height, channels: 1 } })
+      .composite([{ input: maskPng, blend: "dest-in" }])
       .png({ compressionLevel: 9 })
       .toBuffer();
 

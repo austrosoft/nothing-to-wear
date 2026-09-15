@@ -35,7 +35,7 @@ function variantPath(id: string, variant: Variant) {
  * renditions, and records the row. Identical bytes reuse the existing row so
  * re-uploading the same photo doesn't duplicate the closet.
  */
-export async function saveImage(input: Buffer, mimeType: string) {
+export async function saveImage(input: Buffer) {
   const db = await getDb();
   const sha256 = crypto.createHash("sha256").update(input).digest("hex");
 

@@ -13,7 +13,7 @@ import {
   type Category,
   type Season,
 } from "@/lib/taxonomy";
-import type { ItemColor } from "@/lib/items/repo";
+import type { Item, ItemColor } from "@/lib/items/repo";
 
 export interface ItemFormValues {
   name: string;
@@ -339,4 +339,47 @@ function Select({
       </select>
     </div>
   );
+}
+
+/** Empty strings mean "not known" to the API, which wants null. */
+export function toApiPayload(v: ItemFormValues) {
+  const blank = (s: string) => (s.trim() ? s.trim() : null);
+  return {
+    name: v.name.trim(),
+    category: v.category,
+    subcategory: blank(v.subcategory),
+    brand: blank(v.brand),
+    colors: v.colors,
+    pattern: blank(v.pattern),
+    material: blank(v.material),
+    formality: v.formality,
+    warmth: v.warmth,
+    seasons: v.seasons,
+    fit: blank(v.fit),
+    size: blank(v.size),
+    status: v.status,
+    notes: blank(v.notes),
+    styleDescription: blank(v.styleDescription),
+  };
+}
+
+/** Stored item -> form state. */
+export function itemToFormValues(item: Item): ItemFormValues {
+  return {
+    name: item.name,
+    category: item.category as Category,
+    subcategory: item.subcategory ?? "",
+    brand: item.brand ?? "",
+    colors: item.colors,
+    pattern: item.pattern ?? "solid",
+    material: item.material ?? "",
+    formality: item.formality,
+    warmth: item.warmth,
+    seasons: item.seasons,
+    fit: item.fit ?? "",
+    size: item.size ?? "",
+    status: item.status,
+    notes: item.notes ?? "",
+    styleDescription: item.styleDescription ?? "",
+  };
 }
