@@ -6,6 +6,7 @@ import ItemForm, { EMPTY_ITEM, toApiPayload, type ItemFormValues } from "@/compo
 import { PageHeader, Screen } from "@/components/PageHeader";
 import StickyAction from "@/components/StickyAction";
 import { imageUrl } from "@/lib/images/url";
+import { describeFile, formatLog, log, logOnce, PAGE_ID, useDebugLog } from "@/lib/debug";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
 import type { Category, Season } from "@/lib/taxonomy";
 
@@ -64,6 +65,36 @@ export default function AddPage() {
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, []);
 
+  /*
+   * Lifecycle tracing. A capture that produces a fresh `mount` and no `change`
+   * means the tab was discarded while the camera was open: the page that asked
+   * for the photo no longer exists to receive it.
+   */
+  useEffect(() => {
+    const nav = typeof navigator === "undefined" ? undefined : navigator;
+    logOnce("mount", "mount", {
+      page: PAGE_ID,
+      standalone:
+        typeof window !== "undefined" &&
+        (window.matchMedia("(display-mode: standalone)").matches ||
+          ("standalone" in nav! && Boolean((nav as { standalone?: boolean }).standalone))),
+      ua: nav?.userAgent.slice(0, 120),
+    });
+
+    const onShow = (e: PageTransitionEvent) => log("pageshow", { restoredFromCache: e.persisted });
+    const onHide = (e: PageTransitionEvent) => log("pagehide", { mayBeCached: e.persisted });
+    const onVis = () => log("visibility", { state: document.visibilityState });
+
+    window.addEventListener("pageshow", onShow);
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+
   const patch = (key: string, changes: Partial<Draft>) =>
     setDrafts((current) => current.map((d) => (d.key === key ? { ...d, ...changes } : d)));
 
@@ -71,6 +102,7 @@ export default function AddPage() {
     // The change event fired but carried nothing. On iOS this is usually the
     // camera path: the tab was discarded while the camera had the screen, and
     // the page came back fresh. Say so — silence reads as a broken app.
+    log("change event", { files: list?.length ?? 0 });
     if (!list?.length) {
       setUploadError(
         "No photo came back from the camera. iOS sometimes drops it when the " +
@@ -96,6 +128,8 @@ export default function AddPage() {
       };
     });
 
+    for (const { file } of staged) log("file received", describeFile(file));
+
     setDrafts((current) => [...current, ...staged.map((s) => s.draft)]);
     setSelected((current) => current ?? staged[0].draft.key);
     if (fileInput.current) fileInput.current.value = "";
@@ -106,12 +140,15 @@ export default function AddPage() {
     const uploaded: { key: string; imageId: string }[] = [];
     for (const { file, draft } of staged) {
       try {
+        log("upload start", { name: file.name, size: file.size });
         const form = new FormData();
         form.append("files", file);
         const [image] = await postJson<{ id: string; hasCutout: boolean }[]>("/api/images", form);
+        log("upload ok", { imageId: image.id, cutout: image.hasCutout });
         patch(draft.key, { imageId: image.id, hasCutout: image.hasCutout, phase: "labelling" });
         uploaded.push({ key: draft.key, imageId: image.id });
       } catch (err) {
+        log("upload FAILED", { error: message(err) });
         patch(draft.key, { phase: "failed", error: message(err) });
         setUploadError(message(err));
       }
@@ -119,7 +156,9 @@ export default function AddPage() {
 
     for (const { key, imageId } of uploaded) {
       try {
+        log("analyze start", { imageId });
         const analysis = await postJson<GarmentAnalysis>("/api/analyze", { imageIds: [imageId] });
+        log("analyze ok", { name: analysis.name, confidence: analysis.confidence });
         patch(key, {
           phase: "ready",
           values: toFormValues(analysis),
@@ -129,6 +168,7 @@ export default function AddPage() {
       } catch (err) {
         // A missing API key (503) or a refused photo is not a dead end: the
         // photo is stored, so hand the user an empty form instead of a wall.
+        log("analyze FAILED", { error: message(err) });
         patch(key, { phase: "ready", error: message(err) });
       }
     }
@@ -306,6 +346,8 @@ export default function AddPage() {
           </div>
         )}
 
+        <Diagnostics />
+
         {current && (
           <Review
             key={current.key}
@@ -367,6 +409,7 @@ function Capture({
         // contradictory enough that some iOS versions return nothing at all.
         capture="environment"
         className="sr-only"
+        onClick={() => log("camera input activated")}
         onChange={handle}
       />
       <input
@@ -375,6 +418,7 @@ function Capture({
         accept="image/*"
         multiple
         className="sr-only"
+        onClick={() => log("library input activated")}
         onChange={handle}
       />
     </>
@@ -417,6 +461,55 @@ function Capture({
       </label>
       {inputs}
     </div>
+  );
+}
+
+/**
+ * Visible on the phone and mirrored into the dev server's terminal, so a
+ * capture failure can be read rather than guessed at. Collapsed by default.
+ */
+function Diagnostics() {
+  const entries = useDebugLog();
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const text = formatLog(entries);
+
+  return (
+    <details
+      className="card mt-4 overflow-hidden"
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="tap flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-[13px] text-muted">
+        <span className="flex-1">Diagnostics</span>
+        <span className="tabular-nums opacity-70">{entries.length}</span>
+      </summary>
+
+      <div className="border-t border-edge p-3">
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-[11px] leading-relaxed text-muted">
+          {text || "Nothing logged yet."}
+        </pre>
+        <button
+          type="button"
+          className="btn-ghost mt-2 w-full"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            } catch {
+              setCopied(false);
+            }
+          }}
+        >
+          {copied ? "Copied" : "Copy log"}
+        </button>
+        <p className="mt-2 text-[11px] leading-snug text-muted">
+          Every line is also printed in the terminal running the server, prefixed{" "}
+          <code>[client]</code>.
+        </p>
+      </div>
+    </details>
   );
 }
 
