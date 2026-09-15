@@ -15,9 +15,22 @@ import type { Category, Season } from "@/lib/taxonomy";
  * with a thumbnail strip showing what is still labelling, ready or saved.
  * Everything but name, category, colours and seasons is folded away — those
  * four are what Claude gets wrong; the rest it gets right or leaves blank.
+ *
+ * One photo is one garment, because that is the fast path and most pieces do
+ * not need more. A garment that does — a brand tag, a care label, a printed
+ * back — takes extra angles, which are attached to the same draft and sent to
+ * the vision pass together. That matters because brand, size and care are only
+ * ever filled from text the model can actually read; it is forbidden to guess
+ * them, so those fields stay blank until a photo shows them.
  */
 
 type Phase = "uploading" | "labelling" | "ready" | "saving" | "saved" | "failed";
+
+/** An extra view of the same garment: the back, a brand tag, a care label. */
+interface Angle {
+  preview: string;
+  imageId?: string;
+}
 
 interface Draft {
   key: string;
@@ -25,8 +38,12 @@ interface Draft {
   preview: string;
   imageId?: string;
   hasCutout?: boolean;
+  /** Additional photos of this same garment, beyond the front. */
+  angles: Angle[];
   phase: Phase;
   values: ItemFormValues;
+  /** Set once the user types. Re-labelling must not overwrite their work. */
+  edited?: boolean;
   /** Labelling or saving went wrong; the photo is still fine to fill in by hand. */
   error?: string;
   confidence?: number;
@@ -62,6 +79,7 @@ export default function AddPage() {
         draft: {
           key: `${Date.now()}-${i}`,
           preview,
+          angles: [],
           phase: "uploading" as Phase,
           values: EMPTY_ITEM,
         } satisfies Draft,
@@ -106,13 +124,92 @@ export default function AddPage() {
     }
   }
 
+  /**
+   * Attaches more photos of the garment already being reviewed, then re-reads
+   * all of them together — the vision pass is told they are one garment from
+   * different angles, so a care label in shot three fills the care field.
+   */
+  async function addAngles(key: string, list: FileList | null) {
+    const draft = drafts.find((d) => d.key === key);
+    if (!list?.length || !draft?.imageId) return;
+
+    // Three total is the ceiling the analysis accepts; the front is one of them.
+    const room = Math.max(0, 3 - 1 - draft.angles.length);
+    const files = Array.from(list).slice(0, room);
+    if (!files.length) return;
+
+    const staged: Angle[] = files.map((file) => {
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      return { preview };
+    });
+
+    setDrafts((current) =>
+      current.map((d) =>
+        d.key === key ? { ...d, angles: [...d.angles, ...staged], phase: "labelling" } : d,
+      ),
+    );
+
+    const ids: string[] = [];
+    for (let i = 0; i < files.length; i++) {
+      try {
+        const form = new FormData();
+        form.append("files", files[i]);
+        const [image] = await postJson<{ id: string; hasCutout: boolean }[]>("/api/images", form);
+        ids.push(image.id);
+        const angleIndex = draft.angles.length + i;
+        setDrafts((current) =>
+          current.map((d) =>
+            d.key === key
+              ? {
+                  ...d,
+                  angles: d.angles.map((a, j) =>
+                    j === angleIndex ? { ...a, imageId: image.id } : a,
+                  ),
+                }
+              : d,
+          ),
+        );
+      } catch (err) {
+        patch(key, { phase: "ready", error: message(err) });
+        return;
+      }
+    }
+
+    try {
+      const analysis = await postJson<GarmentAnalysis>("/api/analyze", {
+        imageIds: [draft.imageId, ...draft.angles.flatMap((a) => (a.imageId ? [a.imageId] : [])), ...ids],
+      });
+      setDrafts((current) =>
+        current.map((d) =>
+          d.key === key
+            ? {
+                ...d,
+                phase: "ready",
+                confidence: analysis.confidence,
+                error: undefined,
+                // Never clobber what the user typed. On an untouched draft the
+                // richer read replaces the old one; once they have edited it,
+                // the extra photos may only fill fields still blank.
+                values: d.edited
+                  ? fillBlanks(d.values, toFormValues(analysis))
+                  : toFormValues(analysis),
+              }
+            : d,
+        ),
+      );
+    } catch (err) {
+      patch(key, { phase: "ready", error: message(err) });
+    }
+  }
+
   async function save(draft: Draft): Promise<boolean> {
     if (!draft.imageId || !draft.values.name.trim()) return false;
     patch(draft.key, { phase: "saving", error: undefined });
     try {
       const item = await postJson<{ id: string }>("/api/items", {
         ...toApiPayload(draft.values),
-        imageIds: [draft.imageId],
+        imageIds: [draft.imageId, ...draft.angles.flatMap((a) => (a.imageId ? [a.imageId] : []))],
         aiGenerated: 0,
       });
       patch(draft.key, { phase: "saved", savedId: item.id });
@@ -203,7 +300,8 @@ export default function AddPage() {
           <Review
             key={current.key}
             draft={current}
-            onChange={(values) => patch(current.key, { values })}
+            onChange={(values) => patch(current.key, { values, edited: true })}
+            onAngles={(files) => addAngles(current.key, files)}
             onSave={() => saveAndAdvance(current)}
           />
         )}
@@ -327,13 +425,16 @@ const STATE_LABEL: Record<Phase, string> = {
 function Review({
   draft,
   onChange,
+  onAngles,
   onSave,
 }: {
   draft: Draft;
   onChange: (values: ItemFormValues) => void;
+  onAngles: (files: FileList | null) => void;
   onSave: () => void;
 }) {
   const lowConfidence = draft.confidence !== undefined && draft.confidence < 0.5;
+  const canAddAngle = draft.phase === "ready" && draft.angles.length < 2;
 
   return (
     <div className="mt-3">
@@ -344,6 +445,50 @@ function Review({
           {STATE_LABEL[draft.phase]}
         </span>
       </div>
+
+      {(draft.angles.length > 0 || canAddAngle) && (
+        <>
+          <div className="scroll-row mt-2 py-0.5">
+            <PhotoTile src={src(draft, "thumb")} label="Front" />
+            {draft.angles.map((angle, i) => (
+              <PhotoTile
+                key={angle.imageId ?? angle.preview}
+                src={angle.imageId ? imageUrl(angle.imageId, "thumb") : angle.preview}
+                label={`Angle ${i + 2}`}
+              />
+            ))}
+            {canAddAngle && (
+              <label
+                htmlFor={`angle-${draft.key}`}
+                className="tap flex size-16 shrink-0 cursor-pointer flex-col items-center justify-center
+                           gap-0.5 rounded-xl border-2 border-dashed border-edge text-muted active:bg-sunk"
+              >
+                <span className="text-[19px] leading-none">+</span>
+                <span className="text-[10px] font-medium">Angle</span>
+                <input
+                  id={`angle-${draft.key}`}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  multiple
+                  className="sr-only"
+                  onChange={(e) => {
+                    onAngles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          {canAddAngle && draft.angles.length === 0 && (
+            <p className="mt-1.5 text-[12px] leading-snug text-muted">
+              Most pieces need one photo. Add the back, a brand tag or a care
+              label and Clother re-reads them together — brand, size and care
+              are only ever filled from text it can actually see.
+            </p>
+          )}
+        </>
+      )}
 
       {draft.phase === "uploading" || draft.phase === "labelling" ? (
         <p className="mt-4 flex items-center justify-center gap-2 py-6 text-[14px] text-muted">
@@ -391,6 +536,37 @@ function Review({
       )}
     </div>
   );
+}
+
+function PhotoTile({ src, label }: { src: string; label: string }) {
+  return (
+    <figure className="w-16 shrink-0">
+      <div className="cutout-bg size-16 overflow-hidden rounded-xl border border-edge">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={label} className="size-full object-contain p-0.5" />
+      </div>
+      <figcaption className="mt-0.5 text-center text-[10px] text-muted">{label}</figcaption>
+    </figure>
+  );
+}
+
+/**
+ * Takes only the fields the user left blank from a fresher read. Used when
+ * extra angles are added to a draft that has already been edited by hand —
+ * the new photos may add a brand or a care label, never rewrite a typed name.
+ */
+function fillBlanks(current: ItemFormValues, fresh: ItemFormValues): ItemFormValues {
+  const merged = { ...current };
+  for (const key of Object.keys(fresh) as (keyof ItemFormValues)[]) {
+    const mine = current[key];
+    const theirs = fresh[key];
+    const blank = mine === "" || mine === null || (Array.isArray(mine) && mine.length === 0);
+    if (blank && theirs !== "" && theirs !== null) {
+      // Safe: both sides are the same key of the same type.
+      (merged[key] as unknown) = theirs;
+    }
+  }
+  return merged;
 }
 
 function Notice({ tone, children }: { tone: "warn" | "danger"; children: React.ReactNode }) {

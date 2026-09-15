@@ -78,6 +78,7 @@ an empty repo), then fan out on independent features.
 - [x] Trim `/build` on a phone — 2.1 screens down to 0.56, all eight slots reachable
 - [x] Every page verified at 430x932 and 440x956, plus both iPad orientations,
       light and dark — 40 combinations, no horizontal overflow anywhere
+- [x] Multi-angle capture — front by default, up to two extra views per garment
 - [ ] Visual pass with real garment photos rather than test rectangles
 - [ ] A `maxHeight` the board renderer honours — callers can only cap width today
 - [ ] Storage interface behind `storage/images.ts` (local disk vs object store)
@@ -301,3 +302,39 @@ One deliberate exception to the 44px tap minimum: `.chip` is 36px. These are
 dense filter and navigation rows where a mis-tap costs one more tap and nothing
 else, and 44px chips push `/build`'s filled state past a single screen. Any chip
 that edits data adds the `tap` utility to reach 44px.
+
+
+## 13. Multi-angle capture, and a concurrency bug it uncovered
+
+**Capture.** One photo is one garment — that is the fast path, and cataloguing a
+wardrobe means doing it forty times in a row. A garment that needs more takes up
+to two extra angles attached to the same draft, sent to the vision pass together
+with the instruction that they are one garment from different views.
+
+This exists because of a rule in the labelling prompt: brand, size and care are
+only ever filled from text the model can actually read, never guessed. A
+front-only photo therefore leaves them blank by design. A second shot of the
+care label is what fills them.
+
+Re-labelling after adding an angle never overwrites typing. An untouched draft
+takes the richer read wholesale; an edited one only has its still-blank fields
+filled.
+
+**The bug.** Adding this surfaced `SQLITE_BUSY: database is locked` during
+`next build`. libsql's own docs say it plainly: for local `file:` databases,
+"operations fail immediately" when another connection holds a lock, unless a
+`timeout` is configured. `next build` fans out across three workers, they all
+open the database, and the losers died instantly.
+
+Two fixes, both needed:
+
+- `timeout: 10_000` on the client, so a blocked writer waits instead of failing.
+- The migration's "what is pending" check and the applying of it are now one
+  `transaction("write")` — `BEGIN IMMEDIATE`. The timeout alone is not enough:
+  two processes would both read the same empty `_migrations`, both decide to run
+  `001_init`, and the loser would die on "table already exists" rather than
+  SQLITE_BUSY. Taking the write lock before the check makes the second process
+  wait and then see finished work.
+
+Verified with 30 concurrent processes migrating a fresh database across five
+runs: zero failures, and each migration applied exactly once per run.

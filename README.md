@@ -43,6 +43,13 @@ it out, reads it, and fills in the form — category, colours, fabric, formality
 which seasons it actually works in, and a short note on how it styles. Correct
 anything it got wrong and save. Pieces it's unsure about are flagged.
 
+One photo is enough for most things. For a garment that needs more — a brand
+tag, a care label, a printed back — tap **+ Angle** to attach up to two more
+photos of the same piece; they're read together rather than as separate items.
+This is worth doing when you want brand, size or care filled in: those fields
+are only ever taken from text the model can actually read in a photo, never
+guessed, so they stay blank until something shows them.
+
 **Closet.** Everything you own, filterable by category and searchable in plain
 language — "blue blouse", "linen", "wool coat". Search covers colour names,
 fabrics and the styling notes, not just titles.

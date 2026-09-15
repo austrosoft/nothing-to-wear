@@ -14,6 +14,15 @@ const MIGRATIONS_DIR = path.join(process.cwd(), "migrations");
 /**
  * Applies every `migrations/*.sql` file that has not run yet, in filename order.
  * Migration files are never edited once applied — add a new one instead.
+ *
+ * Safe to run from several processes at once, which is not hypothetical: a
+ * `next build` fans out across workers and they all open the database, and in
+ * dev two concurrent cold requests do the same. Two things make that work —
+ * the `timeout` on the client, so a blocked writer waits rather than failing,
+ * and the write transaction below, so the "what is still pending" check and
+ * the applying of it are one atomic step. Without the transaction both
+ * processes read the same empty `_migrations` and both run `001_init`; the
+ * loser dies on "table already exists".
  */
 async function migrate(client: Client) {
   await client.execute(
@@ -22,26 +31,45 @@ async function migrate(client: Client) {
        applied_at INTEGER NOT NULL
      )`,
   );
-  const applied = new Set(
-    (await client.execute("SELECT name FROM _migrations")).rows.map((r) => String(r.name)),
-  );
 
   const files = fs
     .readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
     .sort();
 
-  for (const file of files) {
-    if (applied.has(file)) continue;
-    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
-    // executeMultiple runs the whole file; libsql wraps it in an implicit
-    // transaction so a failing migration leaves nothing half-applied.
-    await client.executeMultiple(sql);
-    await client.execute({
-      sql: "INSERT INTO _migrations (name, applied_at) VALUES (?, ?)",
-      args: [file, Math.floor(Date.now() / 1000)],
-    });
-    console.log(`[db] applied migration ${file}`);
+  const applied = new Set(
+    (await client.execute("SELECT name FROM _migrations")).rows.map((r) => String(r.name)),
+  );
+  // The common case is nothing to do. Check before taking a write lock, so
+  // every boot of an up-to-date database stays read-only.
+  if (files.every((f) => applied.has(f))) return;
+
+  // "write" is BEGIN IMMEDIATE: it takes the write lock now rather than on
+  // first write, so a second process blocks here and then sees the finished
+  // work instead of racing into it.
+  const tx = await client.transaction("write");
+  try {
+    const current = new Set(
+      (await tx.execute("SELECT name FROM _migrations")).rows.map((r) => String(r.name)),
+    );
+
+    for (const file of files) {
+      if (current.has(file)) continue;
+      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
+      await tx.executeMultiple(sql);
+      await tx.execute({
+        sql: "INSERT INTO _migrations (name, applied_at) VALUES (?, ?)",
+        args: [file, Math.floor(Date.now() / 1000)],
+      });
+      console.log(`[db] applied migration ${file}`);
+    }
+
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  } finally {
+    tx.close();
   }
 }
 
@@ -55,7 +83,12 @@ const globalRef = globalThis as unknown as {
 
 function init() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const client = createClient({ url: `file:${DB_FILE}` });
+  const client = createClient({
+    url: `file:${DB_FILE}`,
+    // Local file databases fail a locked operation immediately unless this is
+    // set. Concurrent workers and requests are normal here, so wait instead.
+    timeout: 10_000,
+  });
   const db = drizzle(client, { schema });
   const ready = (async () => {
     await client.execute("PRAGMA foreign_keys = ON");
