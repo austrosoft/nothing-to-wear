@@ -15,10 +15,16 @@ import path from "node:path";
 const BASE = process.argv[2] ?? "http://127.0.0.1:3500";
 const OUT = process.argv[3] ?? "/tmp/shots";
 
-/** iPhone 15/16 Pro Max. The 15 is narrower, so it is the one to design to. */
+/**
+ * The phone sizes are the design target — the 15 Pro Max is narrower, so it is
+ * the one to design to. The iPad sizes are there because the app is also used
+ * as a client on a tablet; they are checked, not designed to.
+ */
 export const DEVICES = {
   "15promax": { width: 430, height: 932 },
   "16promax": { width: 440, height: 956 },
+  "ipad-portrait": { width: 820, height: 1180 },
+  "ipad-landscape": { width: 1180, height: 820 },
 };
 
 const PAGES = [
@@ -75,9 +81,17 @@ for (const [deviceName, viewport] of Object.entries(DEVICES)) {
       const file = path.join(OUT, `${name}-${deviceName}-${scheme}.png`);
       await page.screenshot({ path: file });
 
-      const scrollHeight = await page.evaluate(() => document.body.scrollHeight);
+      const { scrollHeight, overflows } = await page.evaluate(() => ({
+        scrollHeight: document.body.scrollHeight,
+        // A page that scrolls sideways on a phone is always a bug.
+        overflows: document.documentElement.scrollWidth > window.innerWidth,
+      }));
       const screens = (scrollHeight / viewport.height).toFixed(1);
-      console.log(`${name.padEnd(9)} ${deviceName} ${scheme.padEnd(5)} ${screens} screens tall`);
+      console.log(
+        `${name.padEnd(9)} ${deviceName.padEnd(15)} ${scheme.padEnd(5)} ` +
+          `${screens} screens${overflows ? "  ** HORIZONTAL OVERFLOW **" : ""}`,
+      );
+      if (overflows) process.exitCode = 1;
       await page.close();
     }
     await context.close();

@@ -26,6 +26,9 @@
   /* Chrome heights, in one place so pages can reserve exactly the right space. */
   --header-h: 52px;
   --tabs-h: 56px;
+  /* What <Screen> reserves at the bottom. Reference this rather than
+     re-deriving it, or a change to Screen silently desyncs callers. */
+  --screen-pad-b: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 1.5rem);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -94,14 +97,27 @@ select {
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
 
-/* Horizontal chip rows: one line that scrolls, never a wrapping block. */
+/*
+ * Horizontal chip rows: one line that scrolls, never a wrapping block.
+ *
+ * The row bleeds to its container's edges so it reads as scrollable. The bleed
+ * defaults to the Screen gutter; inside a container with different padding,
+ * override it on the element — `style={{ "--row-bleed": "0.875rem" }}` — or the
+ * row over-bleeds and a parent with overflow-hidden clips the first chip.
+ */
 .scroll-row {
+  --row-bleed: 1rem;
   @apply flex gap-2 overflow-x-auto;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
-  /* Bleed to the screen edges so the row reads as scrollable. */
-  margin-inline: -1rem;
-  padding-inline: 1rem;
+  /*
+   * Without this, snapping aligns the first chip to the padding box and the
+   * browser parks the row at scrollLeft = --row-bleed, so the leading inset is
+   * never actually visible. scroll-padding puts it back.
+   */
+  scroll-padding-inline: var(--row-bleed);
+  margin-inline: calc(var(--row-bleed) * -1);
+  padding-inline: var(--row-bleed);
 }
 .scroll-row::-webkit-scrollbar {
   display: none;
@@ -129,6 +145,9 @@ select {
   .btn-ghost {
     @apply btn-base border border-edge bg-surface text-ink;
   }
+  .btn-danger {
+    @apply btn-base w-full bg-danger text-white;
+  }
   /* Full-width primary action — the default shape for a phone.
      Spelled out rather than @apply btn-primary: Tailwind v4 can only @apply
      real utilities, and btn-primary is itself a component class. */
@@ -145,7 +164,15 @@ select {
   .card {
     @apply rounded-2xl border border-edge bg-surface;
   }
-  /* A tappable pill in a .scroll-row. */
+  /*
+   * A tappable pill in a .scroll-row.
+   *
+   * 36px, deliberately under the 44px minimum: these are dense filter and
+   * navigation rows where a mis-tap costs one more tap and nothing else, and
+   * 44px chips push /build's filled state past a single screen. Any chip that
+   * *edits data* — a form control — must add the `tap` utility to reach 44px.
+   * `min-h-11` wins over `h-9`, so `class="chip tap"` is all it takes.
+   */
   .chip {
     @apply inline-flex h-9 items-center rounded-full border border-edge bg-surface
            px-3.5 text-[14px] font-medium whitespace-nowrap text-muted;

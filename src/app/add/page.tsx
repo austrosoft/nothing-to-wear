@@ -251,7 +251,7 @@ function Capture({
   return (
     <label
       htmlFor="capture"
-      className="card flex min-h-[calc(100dvh-var(--header-h)-var(--tabs-h)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-5.5rem)]
+      className="card flex min-h-[calc(100dvh-var(--header-h)-var(--tabs-h)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2.5rem)]
                  cursor-pointer flex-col items-center justify-center gap-3 border-dashed px-6 py-10
                  text-center active:bg-sunk"
     >

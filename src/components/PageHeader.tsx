@@ -5,6 +5,11 @@ import Link from "next/link";
  *
  * Deliberately not a 30px hero title. On a 932px screen every 40px of heading
  * is a garment you can't see, and the tab bar already tells you where you are.
+ *
+ * NOTE: `backdrop-blur` makes this element a containing block for any
+ * `position: fixed` descendant, so a modal or sheet passed in via `action`
+ * renders trapped inside the 52px header instead of over the page. Portal such
+ * things to `document.body`.
  */
 export function PageHeader({
   title,
@@ -60,7 +65,7 @@ export function Screen({
   return (
     <main
       className={`mx-auto max-w-3xl px-4 pt-3 ${className}`}
-      style={{ paddingBottom: "calc(var(--tabs-h) + env(safe-area-inset-bottom) + 1.5rem)" }}
+      style={{ paddingBottom: "var(--screen-pad-b)" }}
     >
       {children}
     </main>

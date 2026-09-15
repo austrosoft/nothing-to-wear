@@ -75,8 +75,13 @@ an empty repo), then fan out on independent features.
 - [x] Outfit board + gallery (`/outfits`)
 - [x] Responsive nav — bottom tabs on a phone, top bar on desktop
 - [ ] Read `profile.style_preferences` into the stylist (schema exists, nothing uses it)
-- [ ] Trim `/build` on a phone — the empty board eats a screen before you reach the slots
+- [x] Trim `/build` on a phone — 2.1 screens down to 0.56, all eight slots reachable
+- [x] Every page verified at 430x932 and 440x956, plus both iPad orientations,
+      light and dark — 40 combinations, no horizontal overflow anywhere
 - [ ] Visual pass with real garment photos rather than test rectangles
+- [ ] A `maxHeight` the board renderer honours — callers can only cap width today
+- [ ] Storage interface behind `storage/images.ts` (local disk vs object store)
+      before any cloud move; the database already ports to Turso by URL
 
 ### Verified working
 
@@ -264,3 +269,35 @@ without scrolling.
 Playwright is deliberately **not** a dependency: its postinstall downloads
 several hundred megabytes of browsers that the app never needs. Install it only
 when reviewing the UI.
+
+
+## 12. Numbers from the mobile rebuild
+
+Measured at 430x932 with `scripts/shots.mjs`.
+
+| Page | Before | After |
+|---|---|---|
+| Closet | 570px of chrome, 1.5 garments visible | 173px, six garments |
+| Build | 2.1 screens; a screen-high empty board before the first slot | 0.56 screens; all eight slots reachable, board only once something is on it |
+| Add | desktop drop-zone, stack of tall always-open forms | 65px of chrome, capture control owns the remaining 811px |
+| Stylist | example chips wrapped to three rows | one scrolling row; composer collapses to 44px once an answer exists |
+| Outfits | 2-up grid | one-up full-width, because at 191px a shoe is 61x48px and every look reads as a smudge |
+
+The dev indicator is now off entirely rather than repositioned. On a phone every
+corner has a control under it — the tab bar owns both bottom corners, the header
+owns top-left (title or back chevron) and top-right (its action) — so the
+floating badge always covered something tappable. It was sitting on `/build`'s
+Save. Compile and runtime errors still surface.
+
+Design-system gaps the parallel agents found, all now fixed in `globals.css`:
+a scrim built from a transparent `--ink` inverts in dark mode and washes the
+page out; `.scroll-row`'s edge bleed hard-coded the gutter so it clipped inside
+a card with different padding; `scroll-snap-align: start` parked every chip row
+at `scrollLeft: 16`, so the leading inset was never actually visible. There is
+now a `--scrim` token, a `--row-bleed` variable, `scroll-padding-inline`, a
+`--screen-pad-b` token, and a `.btn-danger` variant.
+
+One deliberate exception to the 44px tap minimum: `.chip` is 36px. These are
+dense filter and navigation rows where a mis-tap costs one more tap and nothing
+else, and 44px chips push `/build`'s filled state past a single screen. Any chip
+that edits data adds the `tap` utility to reach 44px.
