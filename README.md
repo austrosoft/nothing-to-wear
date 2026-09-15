@@ -96,13 +96,14 @@ wardrobe is actually photographed on: rugs, beds, wooden floors. The previous
 flood-fill approach only worked against a plain wall, and on a patterned rug it
 would confidently remove the wrong half of the picture.
 
-**That package is AGPL-3.0.** For personal use — on your own machine, or a
-server only you use — that is fine. But serving Clother to other people over a
-network would oblige you to offer them this whole application's source under
-the AGPL. If you ever host it publicly, replace `src/lib/vision/model-cutout.ts`
-with an MIT/Apache stack (`onnxruntime-node` with U²-Net or ISNet weights)
-before you do. It is the only file that touches the model, and the
-`CutoutStrategy` interface exists for exactly this swap.
+> **That package is AGPL-3.0, and Clother is therefore personal-use-only right
+> now.** Running it on your own machine, or a server only you use, owes nobody
+> anything. Letting other people reach it — even a few friends — would oblige
+> you to offer them this entire application's source under the AGPL.
+>
+> This was a deliberate "deal with it later" call, not an oversight. The swap
+> is a single file and the replacement is genuinely better.
+> **See [LICENSING.md](LICENSING.md) before you host this anywhere.**
 
 `npm run recut` re-cuts photos already in your closet — useful after changing
 strategy, and it prints how much of each frame it removed.

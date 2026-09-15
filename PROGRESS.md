@@ -84,6 +84,7 @@ an empty repo), then fan out on independent features.
 - [ ] A `maxHeight` the board renderer honours — callers can only cap width today
 - [ ] Storage interface behind `storage/images.ts` (local disk vs object store)
       before any cloud move; the database already ports to Turso by URL
+- [ ] **Blocks hosting:** swap the AGPL cutout dependency — see `LICENSING.md`
 
 ### Verified working
 

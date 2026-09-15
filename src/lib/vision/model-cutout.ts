@@ -34,8 +34,22 @@ type RemoveBackground = (
 
 let loader: Promise<RemoveBackground | null> | undefined;
 
+let warned = false;
+
 /** Resolves the optional dependency once; null when it is not installed. */
 function load(): Promise<RemoveBackground | null> {
+  // Fires when the licence question becomes live rather than in a document
+  // nobody rereads. Development is silent; a production build is not.
+  if (!warned && process.env.NODE_ENV === "production") {
+    warned = true;
+    console.warn(
+      "[cutout] @imgly/background-removal-node is AGPL-3.0 and this is a " +
+        "production build. Serving Clother to anyone but yourself obliges you " +
+        "to offer them this whole app's source under the AGPL. See LICENSING.md " +
+        "— swapping it is a one-file change.",
+    );
+  }
+
   loader ??= import("@imgly/background-removal-node")
     .then((m) => m.removeBackground as RemoveBackground)
     .catch(() => null);

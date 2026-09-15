@@ -62,6 +62,11 @@ which is why `npm run check` runs it.
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 
+**Clother is personal-use-only until the cutout dependency is swapped.** It is
+AGPL-3.0; hosting this for anyone but its owner requires replacing it first.
+Read `LICENSING.md` before adding any deployment, auth, sharing or hosting
+feature, and say so rather than quietly shipping it.
+
 **Cutouts go through `CutoutStrategy`** in `src/lib/vision/`. `model` (a local
 matting model) is the default via `auto`, with `floodfill` as the fallback for
 when the optional dependency is absent. The model dependency is AGPL-3.0 and is
