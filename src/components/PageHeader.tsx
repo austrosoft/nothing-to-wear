@@ -1,0 +1,68 @@
+import Link from "next/link";
+
+/**
+ * The only chrome at the top of a page: one 52px row, under the status bar.
+ *
+ * Deliberately not a 30px hero title. On a 932px screen every 40px of heading
+ * is a garment you can't see, and the tab bar already tells you where you are.
+ */
+export function PageHeader({
+  title,
+  subtitle,
+  back,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  /** Renders a back chevron instead of nothing on the left. */
+  back?: { href: string; label?: string };
+  /** A single right-aligned action. Keep it to one. */
+  action?: React.ReactNode;
+}) {
+  return (
+    <header
+      className="sticky top-0 z-30 border-b border-edge bg-canvas/90 backdrop-blur-xl"
+      style={{ paddingTop: "env(safe-area-inset-top)" }}
+    >
+      <div className="mx-auto flex h-[var(--header-h)] max-w-3xl items-center gap-2 px-4">
+        {back && (
+          <Link
+            href={back.href}
+            aria-label={back.label ?? "Back"}
+            className="tap -ml-2 flex items-center justify-center text-muted"
+          >
+            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </Link>
+        )}
+        <div className="min-w-0 flex-1">
+          <h1 className="page-title truncate">{title}</h1>
+          {subtitle && <p className="truncate text-[12px] leading-tight text-muted">{subtitle}</p>}
+        </div>
+        {action}
+      </div>
+    </header>
+  );
+}
+
+/**
+ * Page body. Reserves room for the tab bar and the home indicator so the last
+ * item in any list is reachable rather than sitting under the tabs.
+ */
+export function Screen({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <main
+      className={`mx-auto max-w-3xl px-4 pt-3 ${className}`}
+      style={{ paddingBottom: "calc(var(--tabs-h) + env(safe-area-inset-bottom) + 1.5rem)" }}
+    >
+      {children}
+    </main>
+  );
+}

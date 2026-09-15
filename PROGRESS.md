@@ -39,7 +39,8 @@ Every box is a module. The **try-on engine** is deliberately swappable.
 | Decision | Choice | Rationale |
 |---|---|---|
 | Visualisation in v1 | **Outfit board (collage of cutouts)**, not photoreal try-on | No image-gen key, no per-image cost, instant. Photoreal garment transfer is still unreliable. Behind a renderer interface so a real try-on model drops in later. |
-| Deployment | **Local-first**, server bound to `0.0.0.0` | User needs to reach it from their phone to photograph the closet. `npm run dev:lan` prints a LAN URL + QR code. No hosting, no accounts, photos never leave the machine. |
+| Deployment | **Local-first**, server bound to `0.0.0.0` | User needs to reach it from their phone to photograph the closet. `npm run dev:lan` prints a LAN URL + QR code. No hosting, no accounts, photos never leave the machine. Cloud later. |
+| Form factor | **iPhone 15 Pro Max, 430x932, designed to first** | Corrected after the first pass shipped desktop layouts with mobile adaptations. The phone is the device; wider screens adapt. |
 | Database | **SQLite** (`@libsql/client`) + Drizzle | Zero setup. libsql means the same code can point at Turso later with no rewrite. |
 | Migrations | **Hand-written SQL**, applied by a 30-line runner | Deterministic, reviewable, and FTS5 virtual tables + triggers don't survive ORM generation cleanly. Several agents will touch the schema; explicit beats magic. |
 | Search | **FTS5** over a derived text blob, plus structured filters | Real relevance for "blue blouse" without embeddings or a vector store. |
@@ -230,3 +231,36 @@ the surrounding code.
   "flat-lay" harder, but rotation is layout: it belongs in `collage.ts` as a
   per-item `rotation` on `PlacedItem`, not in the component, or a photoreal
   try-on renderer would have its output randomly tilted.
+
+
+## 11. The mobile rebuild
+
+The first UI pass was desktop-shaped with mobile bolted on, and was rejected.
+Measured on a real 430x932 viewport, the closet spent **570px of 932** on chrome
+before showing a single garment: an app-name bar, a 30px hero title, an "Add
+pieces" button duplicating the Add tab, a search field with a redundant Search
+button, and filter chips wrapping onto two rows. One and a half garments were
+visible. It is now 173px and six garments.
+
+Three genuine iOS bugs came out of the same audit, none of which any amount of
+`tsc` or `eslint` would have found:
+
+1. **Inputs at 14px.** iOS Safari zooms the whole page when a focused input is
+   under 16px, and does not zoom back. Every text control is now 16px.
+2. **No `viewport-fit: cover`.** Without it `env(safe-area-inset-*)` is always
+   0, so the bottom tab bar sat under the home indicator on every notched
+   iPhone — while appearing perfectly fine in a desktop browser.
+3. **The Next dev indicator sat on a tab.** Both bottom corners cover a tap
+   target, and dev mode on a phone is exactly how this app is used. Moved to
+   top-right.
+
+Also added: a web app manifest, so Add to Home Screen runs the app standalone
+and gives back roughly 120px of Safari chrome, and `scripts/shots.mjs`, which
+screenshots every page at both Pro Max sizes in both colour schemes at
+*viewport* height. Full-page screenshots were how the original problem stayed
+invisible — they show everything, and the whole question is what you can see
+without scrolling.
+
+Playwright is deliberately **not** a dependency: its postinstall downloads
+several hundred megabytes of browsers that the app never needs. Install it only
+when reviewing the UI.

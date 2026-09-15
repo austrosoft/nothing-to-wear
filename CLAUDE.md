@@ -67,13 +67,57 @@ which is why `npm run check` runs it.
 into a board). A photoreal try-on renderer plugs in behind the same interface
 later — do not couple UI directly to collage internals.
 
+## This is a phone app
+
+The target device is an **iPhone 15 Pro Max — 430 x 932 CSS px**, held one-handed
+in front of a wardrobe. Design to that; wider screens are the adaptation. A
+layout that "also works on mobile" is the thing this app is not.
+
+Budget: the closet burned 570px of 932 on chrome before a single garment was
+visible. It is now 173px. That is the standard.
+
+- **Every page renders `<PageHeader/>` then `<Screen>`** from
+  `@/components/PageHeader`. `layout.tsx` provides no `<main>` and no padding;
+  `Screen` supplies the gutter and reserves room for the tab bar and the home
+  indicator. A page that skips it puts content under the tabs.
+- **One 52px header row per page.** Title, optional subtitle, optional back
+  chevron, at most one action. Never a second heading below it.
+- **Inputs are 16px, always.** `globals.css` sets this on `input`, `textarea`
+  and `select`. Override it and iOS Safari zooms the page on focus and never
+  zooms back. This is the single most important rule in the stylesheet.
+- **`viewport-fit: cover` is set in `layout.tsx`.** Without it every
+  `env(safe-area-inset-*)` resolves to 0 and fixed chrome sits under the home
+  indicator. Fixed elements at the bottom must pad by
+  `env(safe-area-inset-bottom)`.
+- **Tap targets are >= 44px.** Use the `tap` utility or `min-h-11`.
+- **Rows of options scroll, never wrap** — `.scroll-row` with `.chip` children.
+  Two rows of wrapped chips cost a row of garments.
+- **No horizontal page scroll.** `.scroll-row` bleeds to the edges on purpose;
+  nothing else may.
+- Type scale: titles 17px, body 13-15px, labels 11px uppercase. Nothing under 11px.
+
+Added to the home screen the app runs standalone (`src/app/manifest.ts`), which
+is worth ~120px of Safari chrome. That is the intended way to use it.
+
 ## Commands
 
 ```bash
 npm run dev       # localhost only
 npm run dev:lan   # 0.0.0.0 + prints LAN URL and a QR code for your phone
-npm run check     # tsc --noEmit && eslint
+npm run check     # types, lint, pipeline smoke test, production build
+npm run smoke     # pipeline only — no API key needed, costs nothing
 ```
+
+To review the UI at real device sizes:
+
+```bash
+npm i -D playwright && npx playwright install chromium   # dev-only, not a dependency
+node scripts/shots.mjs http://127.0.0.1:3000 /tmp/shots
+```
+
+It shoots every page at both Pro Max sizes, light and dark, at the viewport
+height — not full-page, because a full-page shot hides exactly the problem
+that matters: how much you can see without scrolling.
 
 `ANTHROPIC_API_KEY` in `.env.local` enables AI tagging and the stylist.
 Without it the app still runs; AI features return a clear error.

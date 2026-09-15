@@ -1,57 +1,55 @@
 import Link from "next/link";
-import { imageUrl } from "@/lib/storage/images";
+import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
 
+/**
+ * Two of these fit across a 430px screen. The text block is two tight lines —
+ * every extra line costs a whole row of the grid.
+ */
 export default function ItemCard({ item }: { item: Item }) {
   const imageId = item.primaryImageId ?? item.imageIds[0];
 
   return (
-    <Link
-      href={`/closet/${item.id}`}
-      className="card group overflow-hidden transition-shadow hover:shadow-md"
-    >
-      <div className="cutout-bg relative aspect-square">
+    <Link href={`/closet/${item.id}`} className="card block overflow-hidden active:opacity-70">
+      <div className="relative aspect-square bg-sunk">
         {imageId ? (
-          // Plain <img>: renditions are already sized and encoded by sharp, so
-          // the Next image optimizer would add a hop without adding anything —
-          // and it refuses to optimize local IPs, which is how the phone connects.
+          // Plain <img>: renditions are already sized and encoded by sharp, and
+          // the Next optimizer refuses local IPs — which is how the phone connects.
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={imageUrl(imageId, "cutout")}
-            alt={item.name}
+            src={imageUrl(imageId, "thumb")}
+            alt=""
             loading="lazy"
-            className="size-full object-contain p-2"
+            className="size-full object-contain p-1.5"
           />
         ) : (
-          <div className="flex size-full items-center justify-center text-sm text-muted">
+          <div className="flex size-full items-center justify-center text-[12px] text-muted">
             No photo
           </div>
         )}
         {item.aiGenerated === 1 && (
-          <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-ink">
-            Needs review
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-ink">
+            Check
           </span>
         )}
       </div>
 
-      <div className="space-y-1 p-3">
-        <p className="truncate text-sm font-medium">{item.name}</p>
-        <p className="truncate text-xs text-muted">
-          {[CATEGORY_LABELS[item.category as Category], item.brand].filter(Boolean).join(" · ")}
-        </p>
-        {item.colors.length > 0 && (
-          <div className="flex gap-1 pt-1">
-            {item.colors.slice(0, 4).map((c, i) => (
-              <span
-                key={`${c.hex}-${i}`}
-                title={c.name}
-                className="size-3 rounded-full border border-edge"
-                style={{ backgroundColor: c.hex }}
-              />
-            ))}
-          </div>
-        )}
+      <div className="px-2.5 py-2">
+        <p className="truncate text-[13px] font-medium leading-tight">{item.name}</p>
+        <div className="mt-1 flex items-center gap-1.5">
+          {item.colors.slice(0, 3).map((c, i) => (
+            <span
+              key={`${c.hex}-${i}`}
+              title={c.name}
+              className="size-2.5 shrink-0 rounded-full ring-1 ring-black/10"
+              style={{ backgroundColor: c.hex }}
+            />
+          ))}
+          <span className="truncate text-[11px] text-muted">
+            {CATEGORY_LABELS[item.category as Category]}
+          </span>
+        </div>
       </div>
     </Link>
   );

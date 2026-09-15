@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
 /*
- * Warm neutral palette — the closet is full of colour, so the chrome stays
- * quiet and lets the garments carry it.
+ * Clother is a phone app that happens to run in a browser. Every rule here is
+ * written for a 430x932 iPhone held in one hand in front of a wardrobe;
+ * anything wider is the adaptation, not the other way round.
  */
+
 :root {
   --canvas: #faf8f5;
   --surface: #ffffff;
@@ -14,6 +16,10 @@
   --accent: #1f5f4f;
   --accent-ink: #ffffff;
   --danger: #a13b2f;
+
+  /* Chrome heights, in one place so pages can reserve exactly the right space. */
+  --header-h: 52px;
+  --tabs-h: 56px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,49 +49,105 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
+html {
+  /* Stop iOS inflating text in landscape. */
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   background: var(--canvas);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  /* No grey flash on every tap. */
+  -webkit-tap-highlight-color: transparent;
+  /* Stop the rubber-band bounce revealing blank canvas behind fixed chrome. */
+  overscroll-behavior-y: none;
+}
+
+/*
+ * iOS Safari zooms the whole page when a focused input's font-size is under
+ * 16px, and never zooms back out. Every text-entry control is 16px, always.
+ * This is the single most important mobile rule in the file.
+ */
+input,
+textarea,
+select {
+  font-size: 16px;
 }
 
 /* Photos sit on a subtle checker so transparent cutouts read as cut out. */
 .cutout-bg {
   background-color: var(--surface-sunk);
   background-image:
-    linear-gradient(45deg, color-mix(in srgb, var(--border) 45%, transparent) 25%, transparent 25%),
-    linear-gradient(-45deg, color-mix(in srgb, var(--border) 45%, transparent) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--border) 45%, transparent) 75%),
-    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--border) 45%, transparent) 75%);
-  background-size: 16px 16px;
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    linear-gradient(45deg, color-mix(in srgb, var(--border) 38%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--border) 38%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--border) 38%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--border) 38%, transparent) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
 
-/*
- * Tailwind v4 only lets @apply reference real utilities, not other custom
- * classes, so each variant spells out its own base rather than composing .btn.
- */
+/* Horizontal chip rows: one line that scrolls, never a wrapping block. */
+.scroll-row {
+  @apply flex gap-2 overflow-x-auto;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  /* Bleed to the screen edges so the row reads as scrollable. */
+  margin-inline: -1rem;
+  padding-inline: 1rem;
+}
+.scroll-row::-webkit-scrollbar {
+  display: none;
+}
+.scroll-row > * {
+  scroll-snap-align: start;
+  flex: none;
+}
+
+@utility tap {
+  /* Apple's 44pt minimum. Anything a finger hits gets this. */
+  @apply min-h-11 min-w-11;
+}
+
 @utility btn-base {
-  @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2
-         text-sm font-medium transition-colors
-         disabled:pointer-events-none disabled:opacity-50;
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5
+         text-[15px] font-medium transition-colors
+         active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
 }
 
 @layer components {
   .btn-primary {
-    @apply btn-base bg-accent text-accent-ink hover:opacity-90;
+    @apply btn-base bg-accent text-accent-ink;
   }
   .btn-ghost {
-    @apply btn-base border border-edge bg-surface text-ink hover:bg-sunk;
+    @apply btn-base border border-edge bg-surface text-ink;
+  }
+  /* Full-width primary action — the default shape for a phone.
+     Spelled out rather than @apply btn-primary: Tailwind v4 can only @apply
+     real utilities, and btn-primary is itself a component class. */
+  .btn-block {
+    @apply btn-base w-full bg-accent text-accent-ink;
   }
   .field {
-    @apply w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm
-           text-ink outline-none focus:border-accent;
+    @apply min-h-11 w-full rounded-xl border border-edge bg-surface px-3.5 py-2.5
+           text-ink outline-none placeholder:text-muted focus:border-accent;
   }
   .label {
-    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-muted;
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted;
   }
   .card {
     @apply rounded-2xl border border-edge bg-surface;
+  }
+  /* A tappable pill in a .scroll-row. */
+  .chip {
+    @apply inline-flex h-9 items-center rounded-full border border-edge bg-surface
+           px-3.5 text-[14px] font-medium whitespace-nowrap text-muted;
+  }
+  .chip-on {
+    @apply border-accent bg-accent text-accent-ink;
+  }
+  /* Page title. Deliberately modest — a 30px heading costs two garments. */
+  .page-title {
+    @apply text-[17px] font-semibold tracking-tight;
   }
 }

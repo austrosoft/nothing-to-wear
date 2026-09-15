@@ -2,9 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: {
-    // Default is bottom-left, which sits directly on top of the first tab in
-    // the phone tab bar — and the phone is the primary way this app is used.
-    position: "bottom-right",
+    // Every bottom corner sits on a tab in the phone tab bar, and dev mode on
+    // a phone is exactly how this app is used. Top-right is the only corner
+    // with no tap target under it.
+    position: "top-right",
   },
 };
 
