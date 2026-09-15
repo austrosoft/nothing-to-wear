@@ -62,6 +62,13 @@ which is why `npm run check` runs it.
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 
+**Cutouts go through `CutoutStrategy`** in `src/lib/vision/`. `model` (a local
+matting model) is the default via `auto`, with `floodfill` as the fallback for
+when the optional dependency is absent. The model dependency is AGPL-3.0 and is
+lazily imported from `model-cutout.ts` alone, so it can be removed or replaced
+without touching anything else — which is required before hosting this app for
+anyone but yourself.
+
 **Rendering an outfit goes through the renderer interface** in
 `src/lib/render/`. `collage` is the v1 implementation (composes the item photos
 into a board). A photoreal try-on renderer plugs in behind the same interface

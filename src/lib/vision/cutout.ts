@@ -9,6 +9,7 @@
  * drops in as another strategy without touching callers.
  */
 import sharp from "sharp";
+import { modelStrategy } from "./model-cutout";
 
 export interface CutoutResult {
   /** RGBA PNG with the background knocked out. */
@@ -163,6 +164,7 @@ export const floodFillStrategy: CutoutStrategy = {
 };
 
 const STRATEGIES: Record<string, CutoutStrategy> = {
+  model: modelStrategy,
   floodfill: floodFillStrategy,
 };
 
@@ -175,14 +177,22 @@ export async function cutout(input: Buffer): Promise<CutoutResult | null> {
   const configured = process.env.CLOTHER_CUTOUT ?? "auto";
   if (configured === "none") return null;
 
-  const strategy =
-    configured === "auto" ? floodFillStrategy : (STRATEGIES[configured] ?? floodFillStrategy);
-  if (!strategy.isAvailable()) return null;
+  // `auto` tries the model first and falls back to the flood fill, which still
+  // does well on the plain background the model is overkill for — and is the
+  // only option when the optional dependency is absent.
+  const order =
+    configured === "auto"
+      ? [modelStrategy, floodFillStrategy]
+      : [STRATEGIES[configured] ?? floodFillStrategy];
 
-  try {
-    return await strategy.run(input);
-  } catch (err) {
-    console.warn(`[cutout] ${strategy.name} failed:`, err);
-    return null;
+  for (const strategy of order) {
+    if (!strategy.isAvailable()) continue;
+    try {
+      const result = await strategy.run(input);
+      if (result) return result;
+    } catch (err) {
+      console.warn(`[cutout] ${strategy.name} failed:`, err);
+    }
   }
+  return null;
 }

@@ -438,3 +438,24 @@ Candidates: `onnxruntime-node` (MIT) with ISNet or U²-Net weights, or
 model weights carry their own licences — RMBG-1.4 is non-commercial, which is
 fine for a personal wardrobe but is a choice to make deliberately rather than
 by accident. That decision is the user's, not one to take by installing it.
+
+
+## 17. The cutout now uses a model
+
+Verified on a real photo — a navy sweater on a patterned rug, the exact case
+that defeated every heuristic: the floor is removed completely, the hanger is
+kept, 3.5s on CPU. The plain-background case measures 65.9% against a true
+65.8%, and an EXIF-rotated photo comes out portrait with a valid cut.
+
+A note on how this was nearly got wrong. The model was first benchmarked on the
+same synthetic fixture used for the heuristics — a flat rectangle on generated
+noise — and scored badly, which would have ruled it out. That fixture is
+invalid for a semantic model: it looks for object structure, and a coloured
+rectangle is not an object. The heuristic numbers from it were sound, because a
+colour algorithm does not care what the shape means. The model could only be
+judged on a real photograph, and the user had already sent one.
+
+The dependency is AGPL-3.0, lazily imported from `model-cutout.ts` and nowhere
+else, and the pipeline falls back to the flood fill if it is absent. Fine for
+personal use; hosting Clother for other people would require swapping it for an
+MIT/Apache stack first, which is a single-file change by design.

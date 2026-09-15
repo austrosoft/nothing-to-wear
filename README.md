@@ -66,7 +66,7 @@ wardrobe, with the reasoning for each.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | Enables labelling and the stylist. |
 | `CLOTHER_MODEL` | `claude-opus-5` | Set to `claude-sonnet-5` to cut the cost of bulk closet imports. |
-| `CLOTHER_CUTOUT` | `auto` | `none` disables background removal. |
+| `CLOTHER_CUTOUT` | `auto` | `model`, `floodfill`, or `none` to disable. `auto` tries the model and falls back. |
 | `CLOTHER_RENDERER` | `collage` | Which outfit renderer to use. |
 | `CLOTHER_DATA_DIR` | `./data` | Where the database and photos live. |
 | `PORT` | `3000` | Dev server port. |
@@ -86,6 +86,26 @@ update → delete against a throwaway database. Run it after touching anything i
 Architecture, decisions and their rationale are in [`PROGRESS.md`](PROGRESS.md);
 conventions for anyone (or anything) writing code here are in
 [`CLAUDE.md`](CLAUDE.md).
+
+## Background removal, and a licence to be aware of
+
+Garments are cut off their background by a local matting model
+(`@imgly/background-removal-node`), which runs on your machine — nothing is
+uploaded. It takes ~3 seconds per photo on a CPU and handles the backgrounds a
+wardrobe is actually photographed on: rugs, beds, wooden floors. The previous
+flood-fill approach only worked against a plain wall, and on a patterned rug it
+would confidently remove the wrong half of the picture.
+
+**That package is AGPL-3.0.** For personal use — on your own machine, or a
+server only you use — that is fine. But serving Clother to other people over a
+network would oblige you to offer them this whole application's source under
+the AGPL. If you ever host it publicly, replace `src/lib/vision/model-cutout.ts`
+with an MIT/Apache stack (`onnxruntime-node` with U²-Net or ISNet weights)
+before you do. It is the only file that touches the model, and the
+`CutoutStrategy` interface exists for exactly this swap.
+
+`npm run recut` re-cuts photos already in your closet — useful after changing
+strategy, and it prints how much of each frame it removed.
 
 ## Data
 
