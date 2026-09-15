@@ -221,7 +221,9 @@ function Row({ item, picked, onClick }: { item: Item; picked: boolean; onClick: 
     >
       <span className="cutout-bg size-14 shrink-0 overflow-hidden rounded-lg">
         {imageId ? (
-          // The URL is spelled out rather than imported from
+          // Plain <img>, as everywhere else: the thumb rendition is already
+          // sized and the Next optimizer refuses local IPs, which is how the
+          // phone connects.
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={imageUrl(imageId, "thumb")}

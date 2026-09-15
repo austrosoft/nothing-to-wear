@@ -74,7 +74,8 @@ an empty repo), then fan out on independent features.
 - [x] Outfit board + gallery (`/outfits`)
 - [x] Responsive nav — bottom tabs on a phone, top bar on desktop
 - [ ] Read `profile.style_preferences` into the stylist (schema exists, nothing uses it)
-- [ ] Visual pass over the stylist, builder and board on a real device
+- [ ] Trim `/build` on a phone — the empty board eats a screen before you reach the slots
+- [ ] Visual pass with real garment photos rather than test rectangles
 
 ### Verified working
 
@@ -197,3 +198,35 @@ is why `npm run check` now runs the build.
 The pure helper lives in `@/lib/images/url` (`imageUrl`, `Variant`). Client
 components import from there. `storage/images.ts` re-exports it so server-side
 imports are unaffected.
+
+
+## 10. Known sharp edges
+
+Found while building; none are blocking, all are worth knowing before you touch
+the surrounding code.
+
+- **`updateOutfit` replaces every piece when `pieces` is passed**, so per-item
+  `styleNote`s are lost unless the caller resends them. The builder carries them
+  through untouched even though it has no field to edit them yet. A partial
+  update API would be the honest fix.
+- **`markWorn` is not idempotent and has no undo.** "Wore it today" twice counts
+  twice, on the outfit and on every piece in it.
+- **`outfit_items` has primary key `(outfit_id, item_id)`** — a garment can
+  appear once per outfit. The API rejects duplicates with a 422 rather than
+  letting the SQLite constraint surface as a 500.
+- **`CATEGORY_TO_SLOT` is not one-to-one**, so `GET /api/items?category=` cannot
+  express "things that fit the top slot" (`activewear` also lands there;
+  `swimwear` and `sleepwear` land in `dress`). The picker derives the category
+  set per slot and filters client-side. A `slot=` parameter on the items route
+  is the better answer.
+- **The picker fetches full `Item` rows**, `styleDescription` prose included, on
+  every debounced keystroke. Fine locally, wasteful over the LAN. A lean search
+  projection would help.
+- **`categoryCounts()` ignores `status`**, so it counts archived and wishlist
+  pieces. A status-aware count is the honest API.
+- **`profile.style_preferences`** — the "stylist always sees this" field — has no
+  repo and nothing reads it.
+- **Rotation deliberately excluded from the board.** A slight tilt would sell
+  "flat-lay" harder, but rotation is layout: it belongs in `collage.ts` as a
+  per-item `rotation` on `PlacedItem`, not in the component, or a photoreal
+  try-on renderer would have its output randomly tilted.
