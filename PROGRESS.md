@@ -372,3 +372,31 @@ Two things follow from this:
 `npm run recut` regenerates cutouts for photos already in the closet, so a
 wardrobe does not have to be re-photographed after a fix to this stage. It
 works from the `full` rendition, since the original upload is not retained.
+
+
+## 15. What the first real capture log taught
+
+The diagnostics from a real iPhone settled three things that guesswork had not.
+
+**Capture works.** camera activated -> change event -> file received -> upload ok
+-> analyze ok, with sensible labels and confidences. The dead capture was the
+cross-origin block in section 14's sibling, nothing to do with the camera.
+
+**`analyze FAILED {"error":"Load failed"}` arrived one line after
+`visibility {"state":"hidden"}`.** iOS suspends a backgrounded tab and kills any
+request in flight, and labelling runs 7-20 seconds — long enough that this is
+the normal case, not an edge case, while photographing a wardrobe. Labelling is
+now retryable without re-uploading: an explicit "Try again", plus an automatic
+retry when the page becomes visible again, matched on the shape of the error
+rather than on any single engine's wording.
+
+**`viewport: 430x742`, not 932.** The address bar and toolbar take ~190px, so
+every layout budget in section 11 was measured against a screen 25% taller than
+the one in the user's hand. Nothing broke — the worst page is 1.3 screens — but
+the design target was wrong, and `scripts/shots.mjs` now sweeps 430x742 first,
+labelled as the honest default until the app is added to the home screen.
+
+Also from that log: identical bytes re-uploaded returned the same image id, so
+the sha256 dedupe is doing its job on real photos; and `cutout: false` on every
+upload was the EXIF bug in section 14, visible in the field before it was
+understood in the repository.

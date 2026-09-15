@@ -60,6 +60,11 @@ export default function AddPage() {
   const [savingAll, setSavingAll] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const previews = useRef<string[]>([]);
+  const draftsRef = useRef<Draft[]>([]);
+  draftsRef.current = drafts;
+  // The visibility listener is registered once, so it must reach the current
+  // closure rather than the one from the render that registered it.
+  const analyzeRef = useRef<(key: string, imageId: string) => void>(() => {});
 
   // Object URLs outlive the component unless we hand them back.
   useEffect(() => {
@@ -86,7 +91,21 @@ export default function AddPage() {
 
     const onShow = (e: PageTransitionEvent) => log("pageshow", { restoredFromCache: e.persisted });
     const onHide = (e: PageTransitionEvent) => log("pagehide", { mayBeCached: e.persisted });
-    const onVis = () => log("visibility", { state: document.visibilityState });
+    const onVis = () => {
+      log("visibility", { state: document.visibilityState });
+      if (document.visibilityState !== "visible") return;
+
+      // iOS suspends a backgrounded tab and kills any request in flight, which
+      // surfaces as a bare "Load failed". Labelling runs 7-20 seconds, so this
+      // happens whenever attention wanders. Pick up where it left off rather
+      // than leaving a photo sitting there looking broken.
+      for (const draft of draftsRef.current) {
+        if (draft.phase === "ready" && draft.imageId && looksDropped(draft.error)) {
+          log("retrying after resume", { imageId: draft.imageId });
+          analyzeRef.current(draft.key, draft.imageId);
+        }
+      }
+    };
 
     window.addEventListener("pageshow", onShow);
     window.addEventListener("pagehide", onHide);
@@ -158,22 +177,33 @@ export default function AddPage() {
     }
 
     for (const { key, imageId } of uploaded) {
-      try {
-        log("analyze start", { imageId });
-        const analysis = await postJson<GarmentAnalysis>("/api/analyze", { imageIds: [imageId] });
-        log("analyze ok", { name: analysis.name, confidence: analysis.confidence });
-        patch(key, {
-          phase: "ready",
-          values: toFormValues(analysis),
-          confidence: analysis.confidence,
-          error: undefined,
-        });
-      } catch (err) {
-        // A missing API key (503) or a refused photo is not a dead end: the
-        // photo is stored, so hand the user an empty form instead of a wall.
-        log("analyze FAILED", { error: message(err) });
-        patch(key, { phase: "ready", error: message(err) });
-      }
+      await runAnalyze(key, imageId);
+    }
+  }
+
+  /**
+   * Labels one draft. Separate from the upload loop so a failed read can be
+   * retried without re-uploading the photo — the common case being that iOS
+   * suspended a backgrounded tab and killed the request. Labelling takes 7-20
+   * seconds, which is long enough that glancing at something else does it.
+   */
+  async function runAnalyze(key: string, imageId: string) {
+    patch(key, { phase: "labelling", error: undefined });
+    try {
+      log("analyze start", { imageId });
+      const analysis = await postJson<GarmentAnalysis>("/api/analyze", { imageIds: [imageId] });
+      log("analyze ok", { name: analysis.name, confidence: analysis.confidence });
+      patch(key, {
+        phase: "ready",
+        values: toFormValues(analysis),
+        confidence: analysis.confidence,
+        error: undefined,
+      });
+    } catch (err) {
+      // A missing API key (503) or a dropped request is not a dead end: the
+      // photo is stored, so hand the user a form they can fill in by hand.
+      log("analyze FAILED", { error: message(err) });
+      patch(key, { phase: "ready", error: message(err) });
     }
   }
 
@@ -255,6 +285,8 @@ export default function AddPage() {
       patch(key, { phase: "ready", error: message(err) });
     }
   }
+
+  analyzeRef.current = runAnalyze;
 
   async function save(draft: Draft): Promise<boolean> {
     if (!draft.imageId || !draft.values.name.trim()) return false;
@@ -357,6 +389,9 @@ export default function AddPage() {
             draft={current}
             onChange={(values) => patch(current.key, { values, edited: true })}
             onAngles={(files) => addAngles(current.key, files)}
+            onRetry={
+              current.imageId ? () => runAnalyze(current.key, current.imageId!) : undefined
+            }
             onSave={() => saveAndAdvance(current)}
           />
         )}
@@ -536,11 +571,13 @@ function Review({
   draft,
   onChange,
   onAngles,
+  onRetry,
   onSave,
 }: {
   draft: Draft;
   onChange: (values: ItemFormValues) => void;
   onAngles: (files: FileList | null) => void;
+  onRetry?: () => void;
   onSave: () => void;
 }) {
   const lowConfidence = draft.confidence !== undefined && draft.confidence < 0.5;
@@ -620,7 +657,21 @@ function Review({
         <>
           {draft.error && (
             <Notice tone="danger">
-              {draft.error} <span className="opacity-80">Fill it in yourself and save.</span>
+              {looksDropped(draft.error)
+                ? "The connection dropped while Claude was reading this photo."
+                : draft.error}{" "}
+              <span className="opacity-80">
+                {onRetry ? "Try again, or fill it in yourself." : "Fill it in yourself and save."}
+              </span>
+              {onRetry && (
+                <button
+                  type="button"
+                  className="btn-ghost mt-2 w-full"
+                  onClick={onRetry}
+                >
+                  Try again
+                </button>
+              )}
             </Notice>
           )}
           {!draft.error && lowConfidence && (
@@ -726,6 +777,16 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   const payload = await response.json();
   if (!payload.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
   return payload.data as T;
+}
+
+/**
+ * Was this a dropped request rather than a refusal? A suspended tab aborts the
+ * fetch, and each engine words that differently — none of them say anything
+ * about the photo, which a 503 or a validation error would.
+ */
+function looksDropped(error?: string) {
+  if (!error) return false;
+  return /load failed|network|fetch|aborted|connection|timed out/i.test(error);
 }
 
 function message(err: unknown) {

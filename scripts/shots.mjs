@@ -21,6 +21,10 @@ const OUT = process.argv[3] ?? "/tmp/shots";
  * as a client on a tablet; they are checked, not designed to.
  */
 export const DEVICES = {
+  // The real usable height in a browser tab, measured on the device: the
+  // address bar and toolbar take ~190px of the 932. This is the honest target
+  // until the app is added to the home screen, and the one to design against.
+  "15promax-browser": { width: 430, height: 742 },
   "15promax": { width: 430, height: 932 },
   "16promax": { width: 440, height: 956 },
   "ipad-portrait": { width: 820, height: 1180 },
@@ -73,8 +77,13 @@ for (const [deviceName, viewport] of Object.entries(DEVICES)) {
 
     for (const [name, route] of PAGES) {
       const page = await context.newPage();
-      await page.goto(BASE + route, { waitUntil: "networkidle" });
-      await page.waitForTimeout(500);
+      // Not "networkidle": a browser makes background requests of its own
+      // (telemetry, captive-portal probes) that can hang on a restricted
+      // network, and the screenshot then never happens for reasons that have
+      // nothing to do with the page.
+      await page.goto(BASE + route, { waitUntil: "domcontentloaded" });
+      await page.waitForLoadState("load").catch(() => {});
+      await page.waitForTimeout(700);
 
       // Viewport-height shot: what you actually see without scrolling. The
       // full-page shot hides exactly the problem we care about.
