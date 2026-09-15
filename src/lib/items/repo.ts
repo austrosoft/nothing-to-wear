@@ -1,0 +1,274 @@
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { getDb, sqlClient } from "@/lib/db";
+import * as t from "@/lib/db/schema";
+import type { ItemRow } from "@/lib/db/schema";
+import type { Category, ItemStatus, Season } from "@/lib/taxonomy";
+import type { GarmentAnalysis } from "@/lib/ai/schemas";
+
+export interface ItemColor {
+  name: string;
+  hex: string;
+}
+
+/** An item with its JSON columns parsed and its photos attached. */
+export interface Item extends Omit<ItemRow, "colors" | "seasons"> {
+  colors: ItemColor[];
+  seasons: Season[];
+  imageIds: string[];
+}
+
+function safeParse<T>(value: string | null, fallback: T): T {
+  if (!value) return fallback;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function hydrate(row: ItemRow, imageIds: string[] = []): Item {
+  return {
+    ...row,
+    colors: safeParse<ItemColor[]>(row.colors, []),
+    seasons: safeParse<Season[]>(row.seasons, []),
+    imageIds,
+  };
+}
+
+/** Everything a search should be able to match on, flattened to one string. */
+function searchBody(row: ItemRow) {
+  const colors = safeParse<ItemColor[]>(row.colors, []).map((c) => c.name);
+  const seasons = safeParse<string[]>(row.seasons, []);
+  return [
+    row.name,
+    row.category,
+    row.subcategory,
+    row.brand,
+    row.material,
+    row.pattern,
+    row.fit,
+    row.size,
+    ...colors,
+    ...seasons,
+    row.notes,
+    row.styleDescription,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+async function syncFts(row: ItemRow) {
+  await sqlClient.execute({ sql: "DELETE FROM items_fts WHERE item_id = ?", args: [row.id] });
+  await sqlClient.execute({
+    sql: "INSERT INTO items_fts (item_id, body) VALUES (?, ?)",
+    args: [row.id, searchBody(row)],
+  });
+}
+
+async function imageIdsFor(itemIds: string[]): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  if (!itemIds.length) return map;
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(t.itemImages)
+    .where(inArray(t.itemImages.itemId, itemIds))
+    .orderBy(t.itemImages.sortOrder);
+  for (const r of rows) {
+    const list = map.get(r.itemId) ?? [];
+    list.push(r.imageId);
+    map.set(r.itemId, list);
+  }
+  return map;
+}
+
+export interface ListFilters {
+  category?: Category;
+  status?: ItemStatus;
+  /** Free-text query. Falsy means no text filter. */
+  q?: string;
+  limit?: number;
+}
+
+export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
+  const db = await getDb();
+  const limit = filters.limit ?? 500;
+
+  let matchedIds: string[] | null = null;
+  if (filters.q?.trim()) {
+    matchedIds = await searchItemIds(filters.q, limit);
+    if (!matchedIds.length) return [];
+  }
+
+  const conditions = [
+    filters.category ? eq(t.items.category, filters.category) : undefined,
+    filters.status ? eq(t.items.status, filters.status) : undefined,
+    matchedIds ? inArray(t.items.id, matchedIds) : undefined,
+  ].filter((c) => c !== undefined);
+
+  const rows = await db
+    .select()
+    .from(t.items)
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(desc(t.items.createdAt))
+    .limit(limit);
+
+  // FTS already ranked the matches; preserve that order when searching.
+  const ids = matchedIds;
+  const ordered = ids ? [...rows].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : rows;
+
+  const images = await imageIdsFor(ordered.map((r) => r.id));
+  return ordered.map((r) => hydrate(r, images.get(r.id) ?? []));
+}
+
+/**
+ * Item ids matching a free-text query, best match first.
+ * Bare words get a prefix wildcard so "blu" finds "blue"; if the user types
+ * fts5 syntax themselves (quotes, OR, NOT) it is passed through untouched.
+ */
+export async function searchItemIds(query: string, limit = 100): Promise<string[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const looksLikeFtsSyntax = /["*:()]|\b(AND|OR|NOT|NEAR)\b/.test(trimmed);
+  const expression = looksLikeFtsSyntax
+    ? trimmed
+    : trimmed
+        .split(/\s+/)
+        .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
+        .filter((word) => word.length > 1)
+        .map((word) => `${word}*`)
+        .join(" ");
+
+  if (!expression) return [];
+
+  try {
+    const result = await sqlClient.execute({
+      sql: "SELECT item_id FROM items_fts WHERE items_fts MATCH ? ORDER BY rank LIMIT ?",
+      args: [expression, limit],
+    });
+    return result.rows.map((r) => String(r.item_id));
+  } catch {
+    // Malformed fts5 expression — no matches beats a 500.
+    return [];
+  }
+}
+
+export async function getItem(id: string): Promise<Item | null> {
+  const db = await getDb();
+  const [row] = await db.select().from(t.items).where(eq(t.items.id, id)).limit(1);
+  if (!row) return null;
+  const images = await imageIdsFor([id]);
+  return hydrate(row, images.get(id) ?? []);
+}
+
+export type ItemInput = Partial<
+  Omit<ItemRow, "id" | "createdAt" | "updatedAt" | "colors" | "seasons">
+> & {
+  colors?: ItemColor[];
+  seasons?: Season[];
+};
+
+export async function createItem(input: ItemInput, imageIds: string[] = []): Promise<Item> {
+  const db = await getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const id = nanoid(12);
+
+  const [row] = await db
+    .insert(t.items)
+    .values({
+      id,
+      name: input.name ?? "Untitled",
+      category: input.category ?? "other",
+      subcategory: input.subcategory ?? null,
+      brand: input.brand ?? null,
+      colors: JSON.stringify(input.colors ?? []),
+      pattern: input.pattern ?? null,
+      material: input.material ?? null,
+      formality: input.formality ?? 2,
+      warmth: input.warmth ?? 3,
+      seasons: JSON.stringify(input.seasons ?? []),
+      fit: input.fit ?? null,
+      size: input.size ?? null,
+      status: input.status ?? "owned",
+      notes: input.notes ?? null,
+      care: input.care ?? null,
+      styleDescription: input.styleDescription ?? null,
+      primaryImageId: input.primaryImageId ?? imageIds[0] ?? null,
+      aiGenerated: input.aiGenerated ?? 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  if (imageIds.length) {
+    await db
+      .insert(t.itemImages)
+      .values(imageIds.map((imageId, i) => ({ itemId: id, imageId, sortOrder: i })));
+  }
+
+  await syncFts(row);
+  return hydrate(row, imageIds);
+}
+
+export async function updateItem(id: string, input: ItemInput): Promise<Item | null> {
+  const db = await getDb();
+  const patch: Record<string, unknown> = { updatedAt: Math.floor(Date.now() / 1000) };
+
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined) continue;
+    patch[key] = key === "colors" || key === "seasons" ? JSON.stringify(value) : value;
+  }
+
+  const [row] = await db.update(t.items).set(patch).where(eq(t.items.id, id)).returning();
+  if (!row) return null;
+
+  await syncFts(row);
+  const images = await imageIdsFor([id]);
+  return hydrate(row, images.get(id) ?? []);
+}
+
+export async function deleteItem(id: string): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db.delete(t.items).where(eq(t.items.id, id)).returning();
+  await sqlClient.execute({ sql: "DELETE FROM items_fts WHERE item_id = ?", args: [id] });
+  return rows.length > 0;
+}
+
+/** Counts per category, for the closet filter bar. */
+export async function categoryCounts(): Promise<Record<string, number>> {
+  const db = await getDb();
+  const rows = await db
+    .select({ category: t.items.category, n: sql<number>`count(*)` })
+    .from(t.items)
+    .groupBy(t.items.category);
+  return Object.fromEntries(rows.map((r) => [r.category, Number(r.n)]));
+}
+
+/** Turns a vision-pass result into a stored item awaiting user confirmation. */
+export async function createItemFromAnalysis(
+  analysis: GarmentAnalysis,
+  imageIds: string[],
+): Promise<Item> {
+  return createItem(
+    {
+      name: analysis.name,
+      category: analysis.category,
+      subcategory: analysis.subcategory,
+      brand: analysis.brand,
+      colors: analysis.colors,
+      pattern: analysis.pattern,
+      material: analysis.material,
+      formality: analysis.formality,
+      warmth: analysis.warmth,
+      seasons: analysis.seasons,
+      fit: analysis.fit,
+      size: analysis.size,
+      care: analysis.care,
+      styleDescription: analysis.styleDescription,
+      aiGenerated: 1,
+    },
+    imageIds,
+  );
+}

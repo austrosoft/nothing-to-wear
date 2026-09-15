@@ -1,0 +1,163 @@
+/**
+ * "Clean up" stage: lift the garment off its background so outfit boards read
+ * like a lookbook instead of a pile of snapshots.
+ *
+ * Strategies are pluggable. `floodfill` runs locally with no model and no API
+ * and does well on garments shot against a plain wall, floor or hanger; it
+ * degrades on busy backgrounds, which is why every result carries a `coverage`
+ * score the caller can reject on. A learned matting model (or a hosted API)
+ * drops in as another strategy without touching callers.
+ */
+import sharp from "sharp";
+
+export interface CutoutResult {
+  /** RGBA PNG with the background knocked out. */
+  png: Buffer;
+  /** Fraction of pixels removed, 0..1. Implausible values mean a bad cut. */
+  coverage: number;
+  strategy: string;
+}
+
+export interface CutoutStrategy {
+  name: string;
+  isAvailable(): boolean;
+  run(input: Buffer): Promise<CutoutResult | null>;
+}
+
+/** Work at this width; the mask is upscaled back to full resolution. */
+const MASK_WIDTH = 384;
+/** Per-channel distance below which a neighbouring pixel joins the background. */
+const TOLERANCE = 26;
+/** Outside this band the cut is almost certainly wrong. */
+const MIN_COVERAGE = 0.04;
+const MAX_COVERAGE = 0.96;
+
+/**
+ * Flood-fills inward from the border, comparing each pixel to the neighbour it
+ * was reached from rather than to a single global colour, so gradients and
+ * soft shadows are followed instead of cutting a hard ring around the subject.
+ */
+function floodFillMask(rgb: Buffer, width: number, height: number): Uint8Array {
+  const total = width * height;
+  const isBackground = new Uint8Array(total);
+  // Ring buffer queue of pixel indices — far cheaper than Array.shift().
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const push = (idx: number) => {
+    if (isBackground[idx]) return;
+    isBackground[idx] = 1;
+    queue[tail++] = idx;
+  };
+
+  for (let x = 0; x < width; x++) {
+    push(x);
+    push((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y++) {
+    push(y * width);
+    push(y * width + width - 1);
+  }
+
+  const close = (a: number, b: number) => {
+    const pa = a * 3;
+    const pb = b * 3;
+    return (
+      Math.abs(rgb[pa] - rgb[pb]) < TOLERANCE &&
+      Math.abs(rgb[pa + 1] - rgb[pb + 1]) < TOLERANCE &&
+      Math.abs(rgb[pa + 2] - rgb[pb + 2]) < TOLERANCE
+    );
+  };
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % width;
+    const y = (idx / width) | 0;
+
+    if (x > 0 && !isBackground[idx - 1] && close(idx, idx - 1)) push(idx - 1);
+    if (x < width - 1 && !isBackground[idx + 1] && close(idx, idx + 1)) push(idx + 1);
+    if (y > 0 && !isBackground[idx - width] && close(idx, idx - width)) push(idx - width);
+    if (y < height - 1 && !isBackground[idx + width] && close(idx, idx + width)) push(idx + width);
+  }
+
+  return isBackground;
+}
+
+export const floodFillStrategy: CutoutStrategy = {
+  name: "floodfill",
+  isAvailable: () => true,
+
+  async run(input: Buffer): Promise<CutoutResult | null> {
+    const source = sharp(input, { failOn: "none" }).rotate();
+    const meta = await source.metadata();
+    if (!meta.width || !meta.height) return null;
+
+    const small = await source
+      .clone()
+      .resize({ width: MASK_WIDTH, withoutEnlargement: true })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const { width: sw, height: sh } = small.info;
+    const background = floodFillMask(small.data, sw, sh);
+
+    let removed = 0;
+    // Alpha mask: 255 keeps the pixel, 0 drops it.
+    const mask = Buffer.allocUnsafe(sw * sh);
+    for (let i = 0; i < sw * sh; i++) {
+      if (background[i]) {
+        removed++;
+        mask[i] = 0;
+      } else {
+        mask[i] = 255;
+      }
+    }
+
+    const coverage = removed / (sw * sh);
+    if (coverage < MIN_COVERAGE || coverage > MAX_COVERAGE) return null;
+
+    // Blur the mask before upscaling so edges feather instead of stair-stepping.
+    const alpha = await sharp(mask, { raw: { width: sw, height: sh, channels: 1 } })
+      .blur(1.2)
+      .resize(meta.width, meta.height, { kernel: "cubic" })
+      .raw()
+      .toBuffer();
+
+    const png = await source
+      .clone()
+      .removeAlpha()
+      .ensureAlpha()
+      .joinChannel(alpha, { raw: { width: meta.width, height: meta.height, channels: 1 } })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+
+    return { png, coverage, strategy: "floodfill" };
+  },
+};
+
+const STRATEGIES: Record<string, CutoutStrategy> = {
+  floodfill: floodFillStrategy,
+};
+
+/**
+ * Runs the configured strategy. Returns null when no clean cut was found —
+ * callers fall back to the original photo rather than showing a mangled one.
+ * Set `CLOTHER_CUTOUT=none` to disable, or name a strategy to force it.
+ */
+export async function cutout(input: Buffer): Promise<CutoutResult | null> {
+  const configured = process.env.CLOTHER_CUTOUT ?? "auto";
+  if (configured === "none") return null;
+
+  const strategy =
+    configured === "auto" ? floodFillStrategy : (STRATEGIES[configured] ?? floodFillStrategy);
+  if (!strategy.isAvailable()) return null;
+
+  try {
+    return await strategy.run(input);
+  } catch (err) {
+    console.warn(`[cutout] ${strategy.name} failed:`, err);
+    return null;
+  }
+}

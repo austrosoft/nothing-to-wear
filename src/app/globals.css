@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+/*
+ * Warm neutral palette — the closet is full of colour, so the chrome stays
+ * quiet and lets the garments carry it.
+ */
+:root {
+  --canvas: #faf8f5;
+  --surface: #ffffff;
+  --surface-sunk: #f2efe9;
+  --border: #e4ded4;
+  --ink: #1c1917;
+  --muted: #78706a;
+  --accent: #1f5f4f;
+  --accent-ink: #ffffff;
+  --danger: #a13b2f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #16140f;
+    --surface: #211e19;
+    --surface-sunk: #2b2721;
+    --border: #3b352d;
+    --ink: #f3efe8;
+    --muted: #a39a8f;
+    --accent: #5fbfa3;
+    --accent-ink: #10201b;
+    --danger: #e0806f;
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunk: var(--surface-sunk);
+  --color-edge: var(--border);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Photos sit on a subtle checker so transparent cutouts read as cut out. */
+.cutout-bg {
+  background-color: var(--surface-sunk);
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--border) 45%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--border) 45%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--border) 45%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--border) 45%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2
+           text-sm font-medium transition-colors disabled:opacity-50
+           disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-accent text-accent-ink hover:opacity-90;
+  }
+  .btn-ghost {
+    @apply btn border border-edge bg-surface text-ink hover:bg-sunk;
+  }
+  .field {
+    @apply w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm
+           text-ink outline-none focus:border-accent;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-muted;
+  }
+  .card {
+    @apply rounded-2xl border border-edge bg-surface;
+  }
+}
