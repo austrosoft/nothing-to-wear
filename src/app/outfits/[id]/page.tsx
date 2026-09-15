@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import OutfitBoard from "@/components/OutfitBoard";
+import { PageHeader, Screen } from "@/components/PageHeader";
 import { formatOutfitDate, OutfitSourceTag, wearSummary } from "@/components/OutfitMeta";
 import { getOutfit, toBoardItems, type Outfit } from "@/lib/outfits/repo";
 import { imageUrl } from "@/lib/images/url";
@@ -20,59 +21,60 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
   const worn = wearSummary(outfit.wearCount, outfit.lastWornAt);
 
   return (
-    <div className="space-y-5">
-      <Link href="/outfits" className="text-sm text-muted hover:text-ink">
-        ← Outfits
-      </Link>
+    <>
+      {/* The name lives in the header row — a hero title here would push the
+          board, which is the entire point of this screen, below the fold. */}
+      <PageHeader
+        title={outfit.name}
+        subtitle={outfit.occasion ?? `Saved ${formatOutfitDate(outfit.createdAt)}`}
+        back={{ href: "/outfits", label: "Back to outfits" }}
+      />
 
-      <div className="grid items-start gap-6 md:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        {/* The board stays in view while the pieces are read down the side. */}
-        <div className="md:sticky md:top-20">
-          <OutfitBoard items={toBoardItems(outfit)} className="border border-edge" />
-        </div>
+      <Screen>
+        <OutfitBoard items={toBoardItems(outfit)} className="border border-edge" />
 
-        <div className="space-y-4 md:max-w-xl">
-          <div className="space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{outfit.name}</h1>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-              <OutfitSourceTag source={outfit.source} />
-              {outfit.occasion && <span>{outfit.occasion}</span>}
-              <span>·</span>
-              <span>Saved {formatOutfitDate(outfit.createdAt)}</span>
-            </div>
-            {worn && <p className="text-sm text-muted">{worn}</p>}
-          </div>
-
-          {outfit.rationale && (
-            <div className="card space-y-1 p-4">
-              <p className="label mb-0">Why this works</p>
-              <p className="text-sm leading-relaxed">{outfit.rationale}</p>
-            </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted">
+          <OutfitSourceTag source={outfit.source} />
+          <span>Saved {formatOutfitDate(outfit.createdAt)}</span>
+          {worn && (
+            <>
+              <span aria-hidden>·</span>
+              <span>{worn}</span>
+            </>
           )}
-
-          {outfit.notes && <p className="text-sm text-muted">{outfit.notes}</p>}
-
-          <div className="space-y-2">
-            {pieces.length > 0 && (
-              <p className="label">
-                {pieces.length} {pieces.length === 1 ? "piece" : "pieces"}
-              </p>
-            )}
-            {pieces.length === 0 ? (
-              // Either nothing was ever added, or the pieces have since left
-              // the closet — the repo drops those rather than showing a gap.
-              <p className="text-sm text-muted">No pieces in this look.</p>
-            ) : (
-              <ul className="space-y-2">
-                {pieces.map((piece) => (
-                  <PieceRow key={`${piece.itemId}-${piece.slot}`} piece={piece} />
-                ))}
-              </ul>
-            )}
-          </div>
         </div>
-      </div>
-    </div>
+
+        {outfit.rationale && (
+          <div className="card mt-3 space-y-1 p-3.5">
+            <p className="label mb-0">Why this works</p>
+            <p className="text-[13px] leading-relaxed">{outfit.rationale}</p>
+          </div>
+        )}
+
+        {outfit.notes && (
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">{outfit.notes}</p>
+        )}
+
+        <div className="mt-4">
+          {pieces.length > 0 && (
+            <p className="label">
+              {pieces.length} {pieces.length === 1 ? "piece" : "pieces"}
+            </p>
+          )}
+          {pieces.length === 0 ? (
+            // Either nothing was ever added, or the pieces have since left the
+            // closet — the repo drops those rather than showing a gap.
+            <p className="text-[13px] text-muted">No pieces in this look.</p>
+          ) : (
+            <ul className="space-y-2">
+              {pieces.map((piece) => (
+                <PieceRow key={`${piece.itemId}-${piece.slot}`} piece={piece} />
+              ))}
+            </ul>
+          )}
+        </div>
+      </Screen>
+    </>
   );
 }
 
@@ -83,10 +85,12 @@ function PieceRow({ piece }: { piece: Outfit["pieces"][number] }) {
     <li>
       <Link
         href={`/closet/${piece.itemId}`}
-        className="card flex items-center gap-3 p-2 transition-colors hover:bg-sunk"
+        className="card flex items-center gap-3 p-2 active:opacity-70"
       >
         <div className="cutout-bg size-14 shrink-0 overflow-hidden rounded-xl">
           {imageId ? (
+            // Plain <img>: the renditions are already sized by sharp, and the
+            // Next optimizer refuses local IPs — which is how the phone connects.
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={imageUrl(imageId, "cutout")}
@@ -95,21 +99,34 @@ function PieceRow({ piece }: { piece: Outfit["pieces"][number] }) {
               className="size-full object-contain p-1"
             />
           ) : (
-            <div className="flex size-full items-center justify-center text-[10px] text-muted">
+            <div className="flex size-full items-center justify-center text-[11px] text-muted">
               No photo
             </div>
           )}
         </div>
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{piece.item.name}</p>
-          <p className="truncate text-xs text-muted">
+          <p className="truncate text-[14px] font-medium leading-tight">{piece.item.name}</p>
+          <p className="mt-0.5 truncate text-[12px] text-muted">
             {[CATEGORY_LABELS[piece.slot], piece.item.brand].filter(Boolean).join(" · ")}
           </p>
           {piece.styleNote && (
-            <p className="mt-0.5 text-xs italic text-muted">{piece.styleNote}</p>
+            <p className="mt-0.5 truncate text-[12px] italic text-muted">{piece.styleNote}</p>
           )}
         </div>
+
+        <svg
+          viewBox="0 0 24 24"
+          className="size-4 shrink-0 text-muted"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="m9 5 7 7-7 7" />
+        </svg>
       </Link>
     </li>
   );

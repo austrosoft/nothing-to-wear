@@ -1,0 +1,23 @@
+/**
+ * A primary action that rides just above the tab bar as you scroll, so "save"
+ * is never something you have to hunt for at the bottom of a long form.
+ *
+ * Sticky rather than fixed: it sits in the flow of the page, so it can never
+ * overlap what comes after it, and `Screen` has already reserved the space
+ * below for the tabs and the home indicator. The bleed and the fade are what
+ * stop the form showing through the button while it floats.
+ */
+export default function StickyAction({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      className="sticky z-20 -mx-4 bg-canvas px-4 pb-2 pt-2"
+      style={{ bottom: "calc(var(--tabs-h) + env(safe-area-inset-bottom))" }}
+    >
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-gradient-to-t from-canvas to-transparent"
+      />
+      {children}
+    </div>
+  );
+}

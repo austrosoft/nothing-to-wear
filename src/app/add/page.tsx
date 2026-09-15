@@ -1,18 +1,33 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import ItemForm, { EMPTY_ITEM, toApiPayload, type ItemFormValues } from "@/components/ItemForm";
+import { PageHeader, Screen } from "@/components/PageHeader";
+import StickyAction from "@/components/StickyAction";
+import { imageUrl } from "@/lib/images/url";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
 import type { Category, Season } from "@/lib/taxonomy";
 
-type Phase = "labelling" | "ready" | "saving" | "saved" | "error";
+/**
+ * Capture-first. Cataloguing a wardrobe means doing this forty times in a row,
+ * so the screen is a queue: shoot a batch, and review one garment at a time
+ * with a thumbnail strip showing what is still labelling, ready or saved.
+ * Everything but name, category, colours and seasons is folded away — those
+ * four are what Claude gets wrong; the rest it gets right or leaves blank.
+ */
+
+type Phase = "uploading" | "labelling" | "ready" | "saving" | "saved" | "failed";
 
 interface Draft {
-  imageId: string;
-  hasCutout: boolean;
+  key: string;
+  /** Local object URL, shown until the stored rendition exists. */
+  preview: string;
+  imageId?: string;
+  hasCutout?: boolean;
   phase: Phase;
   values: ItemFormValues;
+  /** Labelling or saving went wrong; the photo is still fine to fill in by hand. */
   error?: string;
   confidence?: number;
   savedId?: string;
@@ -20,207 +35,398 @@ interface Draft {
 
 export default function AddPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [savingAll, setSavingAll] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const previews = useRef<string[]>([]);
 
-  const patch = (imageId: string, changes: Partial<Draft>) =>
-    setDrafts((current) =>
-      current.map((d) => (d.imageId === imageId ? { ...d, ...changes } : d)),
-    );
+  // Object URLs outlive the component unless we hand them back.
+  useEffect(() => {
+    const urls = previews.current;
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
 
-  async function handleFiles(files: FileList | null) {
-    if (!files?.length) return;
+  const patch = (key: string, changes: Partial<Draft>) =>
+    setDrafts((current) => current.map((d) => (d.key === key ? { ...d, ...changes } : d)));
+
+  async function handleFiles(list: FileList | null) {
+    if (!list?.length) return;
     setUploadError(null);
-    setUploading(true);
 
-    try {
-      const form = new FormData();
-      for (const file of files) form.append("files", file);
-
-      const uploaded = await postJson<{ id: string; hasCutout: boolean }[]>(
-        "/api/images",
-        form,
-      );
-
-      setDrafts((current) => [
-        ...uploaded.map((u) => ({
-          imageId: u.id,
-          hasCutout: u.hasCutout,
-          phase: "labelling" as Phase,
+    const staged = Array.from(list).map((file, i) => {
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      return {
+        file,
+        draft: {
+          key: `${Date.now()}-${i}`,
+          preview,
+          phase: "uploading" as Phase,
           values: EMPTY_ITEM,
-        })),
-        ...current,
-      ]);
+        } satisfies Draft,
+      };
+    });
 
-      // Label one at a time: each call is a vision request, and firing a whole
-      // camera roll at once would just collect rate-limit errors.
-      for (const upload of uploaded) {
-        try {
-          const analysis = await postJson<GarmentAnalysis>("/api/analyze", {
-            imageIds: [upload.id],
-          });
-          patch(upload.id, {
-            phase: "ready",
-            values: toFormValues(analysis),
-            confidence: analysis.confidence,
-          });
-        } catch (err) {
-          patch(upload.id, { phase: "error", error: message(err) });
-        }
+    setDrafts((current) => [...current, ...staged.map((s) => s.draft)]);
+    setSelected((current) => current ?? staged[0].draft.key);
+    if (fileInput.current) fileInput.current.value = "";
+
+    // Two passes. Uploading is local and quick, so every photo gets a real
+    // thumbnail fast; labelling is a vision call each, so it queues behind them
+    // rather than firing a camera roll at the API at once.
+    const uploaded: { key: string; imageId: string }[] = [];
+    for (const { file, draft } of staged) {
+      try {
+        const form = new FormData();
+        form.append("files", file);
+        const [image] = await postJson<{ id: string; hasCutout: boolean }[]>("/api/images", form);
+        patch(draft.key, { imageId: image.id, hasCutout: image.hasCutout, phase: "labelling" });
+        uploaded.push({ key: draft.key, imageId: image.id });
+      } catch (err) {
+        patch(draft.key, { phase: "failed", error: message(err) });
+        setUploadError(message(err));
       }
-    } catch (err) {
-      setUploadError(message(err));
-    } finally {
-      setUploading(false);
-      if (fileInput.current) fileInput.current.value = "";
+    }
+
+    for (const { key, imageId } of uploaded) {
+      try {
+        const analysis = await postJson<GarmentAnalysis>("/api/analyze", { imageIds: [imageId] });
+        patch(key, {
+          phase: "ready",
+          values: toFormValues(analysis),
+          confidence: analysis.confidence,
+          error: undefined,
+        });
+      } catch (err) {
+        // A missing API key (503) or a refused photo is not a dead end: the
+        // photo is stored, so hand the user an empty form instead of a wall.
+        patch(key, { phase: "ready", error: message(err) });
+      }
     }
   }
 
-  async function save(draft: Draft) {
-    patch(draft.imageId, { phase: "saving" });
+  async function save(draft: Draft): Promise<boolean> {
+    if (!draft.imageId || !draft.values.name.trim()) return false;
+    patch(draft.key, { phase: "saving", error: undefined });
     try {
       const item = await postJson<{ id: string }>("/api/items", {
         ...toApiPayload(draft.values),
         imageIds: [draft.imageId],
         aiGenerated: 0,
       });
-      patch(draft.imageId, { phase: "saved", savedId: item.id });
+      patch(draft.key, { phase: "saved", savedId: item.id });
+      return true;
     } catch (err) {
-      patch(draft.imageId, { phase: "error", error: message(err) });
+      patch(draft.key, { phase: "ready", error: message(err) });
+      return false;
     }
   }
 
-  const pending = drafts.filter((d) => d.phase === "ready").length;
+  /** Save, then move to the next garment still waiting — the whole loop, one tap. */
+  async function saveAndAdvance(draft: Draft) {
+    const done = await save(draft);
+    if (!done) return;
+    const rest = drafts.filter((d) => d.key !== draft.key && d.phase !== "saved");
+    const after = rest.find((d) => drafts.indexOf(d) > drafts.indexOf(draft)) ?? rest[0];
+    if (after) setSelected(after.key);
+  }
+
+  async function saveAll() {
+    setSavingAll(true);
+    for (const draft of drafts) {
+      if (draft.phase === "ready" && draft.values.name.trim()) await save(draft);
+    }
+    setSavingAll(false);
+  }
+
+  const current = drafts.find((d) => d.key === selected) ?? null;
+  const ready = drafts.filter((d) => d.phase === "ready" && d.values.name.trim()).length;
+  const saved = drafts.filter((d) => d.phase === "saved").length;
+  const working = drafts.some((d) => d.phase === "uploading" || d.phase === "labelling");
+
+  const subtitle = drafts.length
+    ? [ready ? `${ready} to review` : null, saved ? `${saved} saved` : null, working ? "working…" : null]
+        .filter(Boolean)
+        .join(" · ") || "One garment per photo"
+    : "One garment per photo";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Add pieces</h1>
-        <Link href="/closet" className="ml-auto text-sm text-muted hover:text-ink">
-          Back to closet
-        </Link>
-      </div>
+    <>
+      <PageHeader
+        title="Add"
+        subtitle={subtitle}
+        action={
+          ready > 1 ? (
+            <button
+              className="tap -mr-2 px-2 text-[15px] font-semibold text-accent disabled:opacity-40"
+              disabled={savingAll}
+              onClick={saveAll}
+            >
+              {savingAll ? "Saving…" : `Save all ${ready}`}
+            </button>
+          ) : saved > 0 ? (
+            <Link href="/closet" className="tap -mr-2 flex items-center px-2 text-[15px] font-semibold text-accent">
+              Closet
+            </Link>
+          ) : undefined
+        }
+      />
 
-      <label
-        className="card flex cursor-pointer flex-col items-center gap-2 border-dashed px-6 py-10 text-center hover:bg-sunk"
-        htmlFor="photos"
-      >
-        <span className="text-base font-medium">
-          {uploading ? "Uploading…" : "Take or choose photos"}
-        </span>
-        <span className="max-w-sm text-sm text-muted">
-          One garment per photo works best. Lay it flat on a plain surface and
-          Clother will cut it out and label it.
-        </span>
-        <input
+      <Screen>
+        <Capture
           ref={fileInput}
-          id="photos"
-          type="file"
-          accept="image/*"
-          multiple
-          capture="environment"
-          className="sr-only"
-          disabled={uploading}
-          onChange={(e) => handleFiles(e.target.files)}
+          compact={drafts.length > 0}
+          onFiles={handleFiles}
         />
-      </label>
 
-      {uploadError && (
-        <p className="card border-danger px-4 py-3 text-sm text-danger">{uploadError}</p>
-      )}
+        {uploadError && (
+          <p className="card mt-3 border-danger/50 px-3.5 py-2.5 text-[13px] text-danger">
+            {uploadError}
+          </p>
+        )}
 
-      {pending > 1 && (
-        <p className="text-sm text-muted">
-          {pending} pieces labelled and waiting for you to confirm.
-        </p>
-      )}
+        {drafts.length > 0 && (
+          <div className="scroll-row mt-3 py-0.5">
+            {drafts.map((draft) => (
+              <Thumb
+                key={draft.key}
+                draft={draft}
+                on={draft.key === selected}
+                onSelect={() => setSelected(draft.key)}
+              />
+            ))}
+          </div>
+        )}
 
-      <div className="space-y-4">
-        {drafts.map((draft) => (
-          <DraftCard key={draft.imageId} draft={draft} onChange={patch} onSave={save} />
-        ))}
-      </div>
-    </div>
+        {current && (
+          <Review
+            key={current.key}
+            draft={current}
+            onChange={(values) => patch(current.key, { values })}
+            onSave={() => saveAndAdvance(current)}
+          />
+        )}
+      </Screen>
+    </>
   );
 }
 
-function DraftCard({
+/**
+ * The dominant control until there is something to review. `capture` opens the
+ * camera straight onto the garment rather than the photo library.
+ */
+function Capture({
+  ref,
+  compact,
+  onFiles,
+}: {
+  ref: React.RefObject<HTMLInputElement | null>;
+  compact: boolean;
+  onFiles: (files: FileList | null) => void;
+}) {
+  const input = (
+    <input
+      ref={ref}
+      id="capture"
+      type="file"
+      accept="image/*"
+      capture="environment"
+      multiple
+      className="sr-only"
+      onChange={(e) => onFiles(e.target.files)}
+    />
+  );
+
+  if (compact) {
+    return (
+      <label htmlFor="capture" className="btn-ghost w-full cursor-pointer">
+        <CameraGlyph className="size-5" />
+        Take more photos
+        {input}
+      </label>
+    );
+  }
+
+  return (
+    <label
+      htmlFor="capture"
+      className="card flex min-h-[calc(100dvh-var(--header-h)-var(--tabs-h)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-5.5rem)]
+                 cursor-pointer flex-col items-center justify-center gap-3 border-dashed px-6 py-10
+                 text-center active:bg-sunk"
+    >
+      <span className="flex size-20 items-center justify-center rounded-full bg-accent text-accent-ink">
+        <CameraGlyph className="size-9" />
+      </span>
+      <span className="text-[17px] font-semibold">Photograph a garment</span>
+      <span className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
+        One piece per shot, laid flat on a plain surface. Shoot a whole batch —
+        Clother cuts each one out and labels it while you keep going.
+      </span>
+      <span className="btn-primary mt-1 px-6">Open camera</span>
+      {input}
+    </label>
+  );
+}
+
+function Thumb({
+  draft,
+  on,
+  onSelect,
+}: {
+  draft: Draft;
+  on: boolean;
+  onSelect: () => void;
+}) {
+  const busy = draft.phase === "uploading" || draft.phase === "labelling";
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={on ? "true" : undefined}
+      aria-label={`${draft.values.name || "Untitled photo"} — ${STATE_LABEL[draft.phase]}`}
+      className={`cutout-bg relative size-16 overflow-hidden rounded-xl border-2 ${
+        on ? "border-accent" : "border-edge"
+      }`}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src(draft, "thumb")} alt="" className="size-full object-contain p-0.5" />
+      {busy && (
+        <span className="absolute inset-0 flex items-center justify-center bg-canvas/70">
+          <Spinner />
+        </span>
+      )}
+      {draft.phase === "saved" && (
+        <span className="absolute inset-0 flex items-center justify-center bg-accent/85 text-accent-ink">
+          <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+      )}
+      {draft.phase === "failed" && (
+        <span className="absolute inset-0 flex items-center justify-center bg-danger/85 text-[20px] font-bold text-white">
+          !
+        </span>
+      )}
+      {draft.phase === "ready" && draft.confidence !== undefined && draft.confidence < 0.5 && (
+        <span className="absolute right-1 top-1 size-2.5 rounded-full bg-danger ring-2 ring-canvas" />
+      )}
+    </button>
+  );
+}
+
+const STATE_LABEL: Record<Phase, string> = {
+  uploading: "uploading",
+  labelling: "labelling",
+  ready: "ready to check",
+  saving: "saving",
+  saved: "saved",
+  failed: "failed",
+};
+
+function Review({
   draft,
   onChange,
   onSave,
 }: {
   draft: Draft;
-  onChange: (imageId: string, changes: Partial<Draft>) => void;
-  onSave: (draft: Draft) => void;
+  onChange: (values: ItemFormValues) => void;
+  onSave: () => void;
 }) {
   const lowConfidence = draft.confidence !== undefined && draft.confidence < 0.5;
 
   return (
-    <div className="card overflow-hidden md:flex">
-      <div className="cutout-bg md:w-64 md:shrink-0">
+    <div className="mt-3">
+      <div className="card cutout-bg relative h-[220px] overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`/api/images/${draft.imageId}?v=${draft.hasCutout ? "cutout" : "full"}`}
-          alt=""
-          className="aspect-square w-full object-contain p-3"
-        />
+        <img src={src(draft, "full")} alt="" className="size-full object-contain p-2" />
+        <span className="absolute left-2 top-2 rounded-full bg-canvas/85 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted backdrop-blur">
+          {STATE_LABEL[draft.phase]}
+        </span>
       </div>
 
-      <div className="flex-1 p-4">
-        {draft.phase === "labelling" && (
-          <p className="py-8 text-center text-sm text-muted">Reading the photo…</p>
-        )}
+      {draft.phase === "uploading" || draft.phase === "labelling" ? (
+        <p className="mt-4 flex items-center justify-center gap-2 py-6 text-[14px] text-muted">
+          <Spinner />
+          {draft.phase === "uploading" ? "Storing the photo…" : "Claude is reading the photo…"}
+        </p>
+      ) : draft.phase === "saved" ? (
+        <div className="card mt-3 flex items-center gap-3 p-3.5">
+          <p className="flex-1 text-[14px] font-medium">Saved to your closet.</p>
+          <Link href={`/closet/${draft.savedId}`} className="btn-ghost px-4">
+            View
+          </Link>
+        </div>
+      ) : draft.phase === "failed" ? (
+        <p className="card mt-3 border-danger/50 px-3.5 py-3 text-[13px] text-danger">
+          {draft.error ?? "This photo could not be stored."}
+        </p>
+      ) : (
+        <>
+          {draft.error && (
+            <Notice tone="danger">
+              {draft.error} <span className="opacity-80">Fill it in yourself and save.</span>
+            </Notice>
+          )}
+          {!draft.error && lowConfidence && (
+            <Notice tone="warn">
+              Hard to read — check the name and colours before saving.
+            </Notice>
+          )}
 
-        {draft.phase === "saved" && (
-          <div className="flex items-center gap-3 py-8">
-            <p className="text-sm font-medium">Saved to your closet.</p>
-            <Link href={`/closet/${draft.savedId}`} className="btn-ghost">
-              View
-            </Link>
-          </div>
-        )}
-
-        {draft.phase === "error" && (
-          <div className="space-y-2 py-6">
-            <p className="text-sm text-danger">{draft.error}</p>
-            <button
-              className="btn-ghost"
-              onClick={() =>
-                onChange(draft.imageId, { phase: "ready", error: undefined })
-              }
-            >
-              Fill it in myself
-            </button>
-          </div>
-        )}
-
-        {(draft.phase === "ready" || draft.phase === "saving") && (
-          <>
-            {lowConfidence && (
-              <p className="mb-3 rounded-lg bg-sunk px-3 py-2 text-xs text-muted">
-                This photo was hard to read — worth checking the details before saving.
-              </p>
-            )}
-            <ItemForm
-              value={draft.values}
-              onChange={(values) => onChange(draft.imageId, { values })}
-            >
-              <div className="flex gap-2 pt-1">
+          <div className="mt-3">
+            <ItemForm mode="quick" value={draft.values} onChange={onChange}>
+              <StickyAction>
                 <button
-                  className="btn-primary"
+                  className="btn-block shadow-lg"
                   disabled={draft.phase === "saving" || !draft.values.name.trim()}
-                  onClick={() => onSave(draft)}
+                  onClick={onSave}
                 >
                   {draft.phase === "saving" ? "Saving…" : "Save to closet"}
                 </button>
-              </div>
+              </StickyAction>
             </ItemForm>
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
+}
+
+function Notice({ tone, children }: { tone: "warn" | "danger"; children: React.ReactNode }) {
+  return (
+    <p
+      className={`mt-3 rounded-xl px-3.5 py-2.5 text-[13px] leading-snug ${
+        tone === "danger" ? "bg-danger/10 text-danger" : "bg-sunk text-ink"
+      }`}
+    >
+      {children}
+    </p>
+  );
+}
+
+function Spinner() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5 animate-spin text-accent" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" opacity="0.25" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CameraGlyph({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2L8 5h8l1.5 2h2A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" />
+      <circle cx="12" cy="13" r="3.4" />
+    </svg>
+  );
+}
+
+/** The stored rendition once there is one, the local file until then. */
+function src(draft: Draft, variant: "thumb" | "full") {
+  if (!draft.imageId) return draft.preview;
+  return imageUrl(draft.imageId, draft.hasCutout ? "cutout" : variant);
 }
 
 /** Unwraps the `{ ok, data }` envelope every API route returns. */

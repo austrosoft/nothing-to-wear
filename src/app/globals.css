@@ -16,6 +16,12 @@
   --accent: #1f5f4f;
   --accent-ink: #ffffff;
   --danger: #a13b2f;
+  /*
+   * Modal backdrop. NOT a transparent --ink: that token flips to near-white in
+   * dark mode, so an ink-based scrim washes the page out instead of dimming it.
+   * A scrim is always dark, in both schemes.
+   */
+  --scrim: rgb(0 0 0 / 0.55);
 
   /* Chrome heights, in one place so pages can reserve exactly the right space. */
   --header-h: 52px;
@@ -33,6 +39,7 @@
     --accent: #5fbfa3;
     --accent-ink: #10201b;
     --danger: #e0806f;
+    --scrim: rgb(0 0 0 / 0.62);
   }
 }
 
@@ -145,6 +152,11 @@ select {
   }
   .chip-on {
     @apply border-accent bg-accent text-accent-ink;
+  }
+  /* Backdrop behind a sheet or dialog. Covers the tab bar, so z-index above it. */
+  .scrim {
+    @apply fixed inset-0 z-40;
+    background: var(--scrim);
   }
   /* Page title. Deliberately modest — a 30px heading costs two garments. */
   .page-title {

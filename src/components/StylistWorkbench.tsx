@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
@@ -22,23 +22,41 @@ interface SaveInfo {
   error?: string;
 }
 
-export default function StylistWorkbench({ aiConfigured }: { aiConfigured: boolean }) {
+export default function StylistWorkbench({
+  aiConfigured,
+  closetSize,
+}: {
+  aiConfigured: boolean;
+  closetSize: number;
+}) {
   const [request, setRequest] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<StylistResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notConfigured, setNotConfigured] = useState(!aiConfigured);
   const [saves, setSaves] = useState<Record<string, SaveInfo>>({});
+  /** Forces the composer back open once an answer has collapsed it. */
+  const [editing, setEditing] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Once there are looks on screen they are the page; the brief shrinks to one
+  // 44px row you can tap to change. Before that the field is the first thing
+  // under the header, because typing is the whole interaction.
+  const composerOpen = editing || (!result && !loading);
 
   async function ask(vibe: string) {
     const trimmed = vibe.trim();
     if (!trimmed || loading) return;
 
     setRequest(trimmed);
+    setEditing(false);
     setLoading(true);
     setError(null);
     setResult(null);
     setSaves({});
+    // Dismiss the keyboard: the answer takes half a minute and the field is
+    // about to collapse anyway.
+    inputRef.current?.blur();
 
     try {
       const data = await post<StylistResult>({ action: "suggest", request: trimmed });
@@ -66,96 +84,114 @@ export default function StylistWorkbench({ aiConfigured }: { aiConfigured: boole
           styleNote: piece.styleNote,
         })),
       });
-      setSaves((current) => ({
-        ...current,
-        [key]: { state: "saved", outfitId: saved.id },
-      }));
+      setSaves((current) => ({ ...current, [key]: { state: "saved", outfitId: saved.id } }));
     } catch (err) {
-      setSaves((current) => ({
-        ...current,
-        [key]: { state: "error", error: message(err) },
-      }));
+      setSaves((current) => ({ ...current, [key]: { state: "error", error: message(err) } }));
     }
   }
 
   return (
-    <div className="space-y-5">
-      <form
-        className="card space-y-3 p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ask(request);
-        }}
-      >
-        <div>
-          <label className="label" htmlFor="vibe">
-            What are you dressing for?
-          </label>
+    <div>
+      {composerOpen ? (
+        <form
+          className="space-y-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void ask(request);
+          }}
+        >
           <input
+            ref={inputRef}
             id="vibe"
             name="vibe"
             className="field"
             autoComplete="off"
+            enterKeyHint="go"
+            aria-label="What are you dressing for?"
             placeholder="It's cold and I have a dinner…"
             value={request}
             onChange={(e) => setRequest(e.target.value)}
             disabled={loading}
           />
-        </div>
 
-        <div className="flex flex-wrap gap-2">
-          {EXAMPLES.map((example) => (
-            <button
-              key={example}
-              type="button"
-              className="rounded-full border border-edge bg-surface px-3 py-1 text-sm text-muted transition-colors hover:bg-sunk hover:text-ink disabled:opacity-50"
-              disabled={loading}
-              onClick={() => void ask(example)}
-            >
-              {example}
-            </button>
-          ))}
-        </div>
+          {/* One scrolling line. Wrapped, these five cost three rows and push
+              the button off the first screen. */}
+          <div className="scroll-row py-0.5">
+            {EXAMPLES.map((example) => (
+              <button
+                key={example}
+                type="button"
+                className="chip active:opacity-70"
+                disabled={loading}
+                onClick={() => void ask(example)}
+              >
+                {example}
+              </button>
+            ))}
+          </div>
 
-        <div className="flex items-center gap-3">
-          <button className="btn-primary" type="submit" disabled={loading || !request.trim()}>
-            {loading ? "Thinking…" : "Dress me"}
+          <button className="btn-block" type="submit" disabled={loading || !request.trim()}>
+            Dress me
           </button>
-          {loading && (
-            <p className="text-sm text-muted">
-              Reading your closet and putting looks together — this takes a moment.
-            </p>
-          )}
-        </div>
-      </form>
-
-      {notConfigured && (
-        <div className="card space-y-1 px-4 py-3">
-          <p className="text-sm font-medium">The stylist needs an API key.</p>
-          <p className="text-sm text-muted">
-            Add <code className="rounded bg-sunk px-1">ANTHROPIC_API_KEY</code> to{" "}
-            <code className="rounded bg-sunk px-1">.env.local</code> and restart the server. The
-            rest of Clother works without one.
-          </p>
-        </div>
+        </form>
+      ) : (
+        <button
+          type="button"
+          className="card tap flex w-full items-center gap-2.5 px-3.5 text-left active:opacity-70"
+          onClick={() => {
+            setEditing(true);
+            // Let the field mount before asking for the keyboard.
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="size-[18px] shrink-0 text-muted"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z" />
+          </svg>
+          <span className="min-w-0 flex-1 truncate text-[14px]">{request}</span>
+          <span className="shrink-0 text-[13px] font-medium text-accent">Change</span>
+        </button>
       )}
 
-      {error && <p className="card border-danger px-4 py-3 text-sm text-danger">{error}</p>}
+      {notConfigured && !loading && <NeedsKey />}
+
+      {!notConfigured && !loading && !result && !error && (
+        <p className="mt-3 text-[13px] leading-relaxed text-muted">
+          Every look comes out of the {closetSize} {closetSize === 1 ? "piece" : "pieces"} you own
+          — nothing you&apos;d have to go and buy. Say the occasion, the weather, or just how you
+          want to feel.
+        </p>
+      )}
+
+      {error && (
+        <p className="card mt-3 border-danger px-3.5 py-3 text-[13px] leading-relaxed text-danger">
+          {error}
+        </p>
+      )}
+
+      {loading && <Thinking request={request} />}
 
       {result && (
-        <div className="space-y-4">
+        <div className="mt-3 space-y-3">
           {result.outfits.length > 0 && (
-            <p className="text-sm text-muted">
-              {result.outfits.length} {result.outfits.length === 1 ? "look" : "looks"} for “
-              {result.request}”, chosen from {result.consideredCount} of your{" "}
-              {result.closetSize} pieces.
+            <p className="text-[12px] leading-tight text-muted">
+              {result.outfits.length} {result.outfits.length === 1 ? "look" : "looks"} from{" "}
+              {result.consideredCount} of your {result.closetSize} pieces
             </p>
           )}
 
           {result.outfits.map((outfit, i) => {
             const key = `${i}-${outfit.name}`;
             return (
-              <OutfitCard
+              <ProposalCard
                 key={key}
                 outfit={outfit}
                 save={saves[key] ?? { state: "idle" }}
@@ -165,9 +201,9 @@ export default function StylistWorkbench({ aiConfigured }: { aiConfigured: boole
           })}
 
           {result.outfits.length === 0 && (
-            <div className="card space-y-2 px-6 py-10 text-center">
-              <p className="text-base font-medium">No complete outfit came out of that.</p>
-              <p className="mx-auto max-w-sm text-sm text-muted">
+            <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
+              <p className="text-[15px] font-medium">No complete look came out of that.</p>
+              <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
                 Try describing the occasion differently, or add the missing half of your closet —
                 a look needs a top and a bottom, or a dress.
               </p>
@@ -175,7 +211,7 @@ export default function StylistWorkbench({ aiConfigured }: { aiConfigured: boole
           )}
 
           {result.warnings.length > 0 && (
-            <ul className="space-y-1 text-xs text-muted">
+            <ul className="space-y-1 pt-1 text-[11px] leading-relaxed text-muted">
               {result.warnings.map((warning, i) => (
                 <li key={i}>· {warning}</li>
               ))}
@@ -187,7 +223,11 @@ export default function StylistWorkbench({ aiConfigured }: { aiConfigured: boole
   );
 }
 
-function OutfitCard({
+/* ------------------------------------------------------------------ *
+ * A proposed look
+ * ------------------------------------------------------------------ */
+
+function ProposalCard({
   outfit,
   save,
   onSave,
@@ -197,40 +237,144 @@ function OutfitCard({
   onSave: () => void;
 }) {
   return (
-    <article className="card space-y-4 p-4">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h2 className="text-lg font-medium tracking-tight">{outfit.name}</h2>
-        {outfit.confidence < 0.5 && (
-          <span className="rounded-full bg-sunk px-2 py-0.5 text-[11px] text-muted">
-            A stretch for this closet
-          </span>
-        )}
-      </div>
+    <article className="card overflow-hidden">
+      {/* Full bleed to the card edges: at 430px the board is the widest it can
+          be, which is the only size at which a whole look is judgeable. */}
+      <OutfitBoard items={outfit.pieces} className="rounded-none border-b border-edge" />
 
-      <OutfitBoard items={outfit.pieces} />
+      {/* 16px padding, not 14: `.scroll-row` bleeds by exactly 1rem, so the
+          piece chips only line up with the prose at this gutter. */}
+      <div className="space-y-2.5 p-4">
+        <div className="flex items-baseline gap-2">
+          <h2 className="min-w-0 flex-1 text-[17px] font-semibold tracking-tight">{outfit.name}</h2>
+          {outfit.confidence < 0.5 && (
+            <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-[11px] text-muted">
+              A stretch
+            </span>
+          )}
+        </div>
 
-      <p className="text-sm text-muted">{outfit.rationale}</p>
+        <p className="text-[13px] leading-relaxed text-muted">{outfit.rationale}</p>
 
-      <div className="flex flex-wrap items-center gap-3">
+        {/* The collage shows the garments; this says what they are called and
+            how to wear them, which a cutout can't. */}
+        <div className="scroll-row py-0.5">
+          {outfit.pieces.map((piece) => (
+            <span key={`${piece.itemId}-${piece.slot}`} className="chip">
+              {piece.name}
+              {piece.styleNote && <em className="ml-1.5 not-italic opacity-70">{piece.styleNote}</em>}
+            </span>
+          ))}
+        </div>
+
         {save.state === "saved" ? (
-          <>
-            <p className="text-sm font-medium">Saved to your outfits.</p>
-            {/* The saved look is where the real outfit board lives — this card
-                only ever shows the lightweight preview. */}
-            <Link href={`/outfits/${save.outfitId}`} className="btn-ghost">
-              View the look
-            </Link>
-          </>
+          <Link href={`/outfits/${save.outfitId}`} className="btn-block">
+            Saved — view the look
+          </Link>
         ) : (
-          <button className="btn-ghost" onClick={onSave} disabled={save.state === "saving"}>
+          <button className="btn-block" onClick={onSave} disabled={save.state === "saving"}>
             {save.state === "saving" ? "Saving…" : "Save to my outfits"}
           </button>
         )}
-        {save.state === "error" && <p className="text-sm text-danger">{save.error}</p>}
+
+        {save.state === "error" && <p className="text-[13px] text-danger">{save.error}</p>}
       </div>
     </article>
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * The wait
+ * ------------------------------------------------------------------ */
+
+/**
+ * Reasoning over a closet takes tens of seconds. A bare spinner in that gap
+ * reads as a hang, so this says what is happening, how long it has been, and
+ * roughly how long it takes — and shows the shape of the answer while it waits.
+ */
+const STAGES = [
+  { at: 0, text: "Reading your closet…" },
+  { at: 5, text: "Holding pieces up against each other…" },
+  { at: 14, text: "Writing up why each look works…" },
+  { at: 30, text: "Still going. A good answer is worth the wait." },
+];
+
+function Thinking({ request }: { request: string }) {
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    const started = Date.now();
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const stage = STAGES.filter((s) => elapsed >= s.at).at(-1) ?? STAGES[0];
+
+  return (
+    <div className="card mt-3 overflow-hidden">
+      {/* The words come first. A full-height skeleton above them would push the
+          only honest part of this screen below the fold. */}
+      <div className="space-y-1.5 p-3.5">
+        <div className="flex items-center gap-2">
+          <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
+          <p className="text-[15px] font-medium" role="status" aria-live="polite">
+            {stage.text}
+          </p>
+          <span className="ml-auto text-[12px] tabular-nums text-muted">{elapsed}s</span>
+        </div>
+        <p className="text-[13px] leading-relaxed text-muted">
+          Dressing you for “{request}”. This usually takes 20–40 seconds: it reads every garment
+          in your closet before it commits to a look.
+        </p>
+      </div>
+
+      {/* The shape of the answer, so the wait has somewhere to land. Purely
+          decorative — a suggestion of a flat-lay, not a reading of the board. */}
+      <div
+        className="relative w-full animate-pulse border-t border-edge bg-sunk"
+        style={{ aspectRatio: "3 / 4" }}
+        aria-hidden
+      >
+        <Ghost x={30} y={6} w={40} h={32} />
+        <Ghost x={4} y={12} w={22} h={34} />
+        <Ghost x={30} y={42} w={40} h={38} />
+        <Ghost x={36} y={83} w={28} h={12} />
+      </div>
+    </div>
+  );
+}
+
+function Ghost({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
+  return (
+    <div
+      className="absolute rounded-xl bg-edge/60"
+      style={{ left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` }}
+    />
+  );
+}
+
+function NeedsKey() {
+  return (
+    <div className="card mt-3 space-y-1.5 px-3.5 py-3">
+      <p className="text-[15px] font-medium">The stylist needs an API key.</p>
+      <p className="text-[13px] leading-relaxed text-muted">
+        Add <code className="rounded bg-sunk px-1">ANTHROPIC_API_KEY</code> to{" "}
+        <code className="rounded bg-sunk px-1">.env.local</code> and restart the server. The rest
+        of Clother works without one.
+      </p>
+      <p className="pt-0.5 text-[13px] leading-relaxed text-muted">
+        In the meantime you can put a look together by hand.
+      </p>
+      <Link href="/build" className="btn-ghost mt-1.5 w-full">
+        Mix &amp; match
+      </Link>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Transport
+ * ------------------------------------------------------------------ */
 
 class ApiError extends Error {
   status: number;

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Sheet from "@/components/Sheet";
 import {
   CATEGORIES,
   CATEGORY_LABELS,
@@ -86,22 +87,6 @@ export default function ItemPicker({
     };
   }, [open, query]);
 
-  // Escape closes, and the keyboard should be ready the moment the sheet is —
-  // this is opened one-handed in front of a wardrobe.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previous;
-    };
-  }, [open, onClose]);
-
   const picked = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const visible = useMemo(() => {
@@ -125,47 +110,42 @@ export default function ItemPicker({
 
   if (!open) return null;
 
-  const heading = slot ? `Pick a ${CATEGORY_LABELS[slot].toLowerCase()} piece` : "Find a piece";
+  const heading = slot ? CATEGORY_LABELS[slot as Category] : "Your closet";
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-end sm:items-center sm:justify-center">
-      <button
-        aria-label="Close picker"
-        className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={heading}
-        className="card relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-b-none
-                   sm:max-h-[80dvh] sm:max-w-lg sm:rounded-2xl"
-      >
-        <div className="space-y-3 border-b border-edge p-4 pb-3">
-          {/* A grab handle: the sheet is dragged into view by thumb on a phone. */}
-          <div className="mx-auto h-1 w-10 rounded-full bg-edge sm:hidden" />
-
+    <Sheet
+      open={open}
+      label={slot ? `Pick a ${CATEGORY_LABELS[slot as Category].toLowerCase()} piece` : "Find a piece"}
+      onClose={onClose}
+      head={
+        <div className="space-y-2.5">
           <div className="flex items-center gap-3">
-            <h2 className="text-base font-semibold">{heading}</h2>
-            <button className="btn-ghost ml-auto px-3 py-1" onClick={onClose}>
+            <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-tight">
+              {heading}
+            </h2>
+            <button className="tap -mr-2 px-2 text-[15px] font-semibold text-accent" onClick={onClose}>
               Done
             </button>
           </div>
 
+          {/* 16px, like every text field in the app: anything smaller and iOS
+              zooms the page on focus and never zooms back. */}
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="field"
             type="search"
-            placeholder="blue blouse, black jeans, linen…"
+            enterKeyHint="search"
+            autoCapitalize="none"
+            autoCorrect="off"
+            placeholder="blue blouse, linen, black jeans…"
             aria-label="Search your closet"
           />
 
           {/* The slot chips are the filter and the destination at once: whatever
               you tap next goes into the slot highlighted here. */}
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          <div className="scroll-row py-0.5">
             <Chip label="Anything" active={slot === null} onClick={() => onSlotChange(null)} />
             {OUTFIT_SLOTS.map((s) => (
               <Chip
@@ -177,32 +157,30 @@ export default function ItemPicker({
             ))}
           </div>
         </div>
+      }
+    >
+      {error && <p className="py-3 text-[13px] text-danger">{error}</p>}
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {error && <p className="px-2 py-3 text-sm text-danger">{error}</p>}
+      {!error && visible.length === 0 && (
+        <p className="px-3 py-10 text-center text-[13px] leading-relaxed text-muted">
+          {loading
+            ? "Looking…"
+            : query.trim()
+              ? "Nothing matched. Try a colour, a fabric, or part of the name."
+              : slot
+                ? `No ${CATEGORY_LABELS[slot as Category].toLowerCase()} in your closet yet.`
+                : "Your closet is empty."}
+        </p>
+      )}
 
-          {!error && visible.length === 0 && (
-            <p className="px-3 py-10 text-center text-sm text-muted">
-              {loading
-                ? "Looking…"
-                : query.trim()
-                  ? "Nothing matched. Try a colour, a fabric, or part of the name."
-                  : slot
-                    ? `No ${CATEGORY_LABELS[slot].toLowerCase()} in your closet yet.`
-                    : "Your closet is empty."}
-            </p>
-          )}
-
-          <ul className="space-y-1">
-            {visible.map((item) => (
-              <li key={item.id}>
-                <Row item={item} picked={picked.has(item.id)} onClick={() => choose(item)} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </div>
+      <ul className="divide-y divide-edge">
+        {visible.map((item) => (
+          <li key={item.id}>
+            <Row item={item} picked={picked.has(item.id)} onClick={() => choose(item)} />
+          </li>
+        ))}
+      </ul>
+    </Sheet>
   );
 }
 
@@ -216,17 +194,18 @@ function Row({ item, picked, onClick }: { item: Item; picked: boolean; onClick: 
       onClick={onClick}
       disabled={unusable}
       aria-pressed={picked}
-      className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors
-        disabled:opacity-40 ${picked ? "bg-sunk" : "hover:bg-sunk"}`}
+      className="flex w-full items-center gap-3 py-2 text-left transition-colors
+                 active:bg-sunk disabled:opacity-40"
     >
-      <span className="cutout-bg size-14 shrink-0 overflow-hidden rounded-lg">
+      <span className="cutout-bg size-12 shrink-0 overflow-hidden rounded-xl">
         {imageId ? (
-          // Plain <img>, as everywhere else: the thumb rendition is already
-          // sized and the Next optimizer refuses local IPs, which is how the
-          // phone connects.
+          // The cutout rendition, like the tray: a garment on the checker reads
+          // as a garment, and it matches the tile it is about to land in. Plain
+          // <img> as everywhere else — the Next optimizer refuses local IPs,
+          // which is how the phone connects.
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={imageUrl(imageId, "thumb")}
+            src={imageUrl(imageId, "cutout")}
             alt=""
             loading="lazy"
             className="size-full object-contain p-0.5"
@@ -235,59 +214,59 @@ function Row({ item, picked, onClick }: { item: Item; picked: boolean; onClick: 
       </span>
 
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{item.name}</span>
-        <span className="block truncate text-xs text-muted">
-          {[
-            CATEGORY_LABELS[item.category as Category],
-            item.brand,
-            item.status !== "owned" ? item.status : null,
-            unusable ? "not worn in an outfit" : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        {item.colors.length > 0 && (
-          <span className="mt-1 flex gap-1">
-            {item.colors.slice(0, 4).map((c, i) => (
-              <span
-                key={`${c.hex}-${i}`}
-                title={c.name}
-                className="size-2.5 rounded-full border border-edge"
-                style={{ backgroundColor: c.hex }}
-              />
-            ))}
+        <span className="block truncate text-[15px] font-medium leading-tight">{item.name}</span>
+        <span className="mt-1 flex items-center gap-1.5">
+          {item.colors.slice(0, 3).map((c, i) => (
+            <span
+              key={`${c.hex}-${i}`}
+              title={c.name}
+              className="size-2.5 shrink-0 rounded-full ring-1 ring-black/10"
+              style={{ backgroundColor: c.hex }}
+            />
+          ))}
+          <span className="truncate text-[11px] text-muted">
+            {[
+              CATEGORY_LABELS[item.category as Category],
+              item.brand,
+              item.status !== "owned" ? item.status : null,
+              unusable ? "not worn in an outfit" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
-        )}
+        </span>
       </span>
 
       <span
-        className={`shrink-0 text-xs font-medium ${picked ? "text-accent" : "text-muted"}`}
         aria-hidden
+        className={`flex size-8 shrink-0 items-center justify-center rounded-full border text-[15px] leading-none ${
+          picked ? "border-accent bg-accent text-accent-ink" : "border-edge text-muted"
+        }`}
       >
-        {picked ? "Remove" : "Add"}
+        {picked ? (
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+            <path d="m5 12.5 4.5 4.5L19 7" />
+          </svg>
+        ) : (
+          "+"
+        )}
       </span>
     </button>
   );
 }
 
-function Chip({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
+function Chip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+
+  // Eight slots don't fit across 430px, so opening the picker on "Jewelry"
+  // would otherwise highlight a chip that is off the right edge — you'd have no
+  // idea what the sheet was filtered to.
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [active]);
+
   return (
-    <button
-      onClick={onClick}
-      className={`shrink-0 rounded-full border px-3 py-1 text-sm transition-colors ${
-        active
-          ? "border-accent bg-accent text-accent-ink"
-          : "border-edge bg-surface text-muted hover:bg-sunk"
-      }`}
-    >
+    <button ref={ref} onClick={onClick} aria-pressed={active} className={`chip ${active ? "chip-on" : ""}`}>
       {label}
     </button>
   );

@@ -23,15 +23,23 @@ export function emptySlots(): SlotFill {
   return Object.fromEntries(OUTFIT_SLOTS.map((slot) => [slot, [] as Item[]])) as SlotFill;
 }
 
+/**
+ * Eight slots as one glance: a 4-across grid of squares, two rows, ~230px tall
+ * on a 430px screen. The old tray was two-across cards with a caption each and
+ * ran past the fold — you scrolled to find out you owned a bag slot.
+ *
+ * Every tile is ~93px, so the primary gesture is enormous; the remove button
+ * keeps a 44px hit box tucked into the tile's top-right corner.
+ */
 export default function SlotTray({ slots, onOpenSlot, onRemove }: SlotTrayProps) {
   // The collage renderer drops top and bottom when a dress is present, so the
-  // tray says so rather than letting the board quietly ignore two pieces.
+  // tray dims them rather than letting the board quietly ignore two pieces.
   const hasDress = slots.dress.length > 0;
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-4 gap-2">
       {OUTFIT_SLOTS.map((slot) => (
-        <SlotCard
+        <SlotTile
           key={slot}
           slot={slot}
           items={slots[slot]}
@@ -44,32 +52,7 @@ export default function SlotTray({ slots, onOpenSlot, onRemove }: SlotTrayProps)
   );
 }
 
-function SlotPhoto({ item, onOpen }: { item: Item; onOpen: () => void }) {
-  const imageId = item.primaryImageId ?? item.imageIds[0];
-
-  return (
-    <button
-      onClick={onOpen}
-      title={`Swap ${item.name}`}
-      className="cutout-bg block w-full overflow-hidden rounded-lg"
-    >
-      {imageId ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={imageUrl(imageId, "cutout")}
-          alt={item.name}
-          className="aspect-square w-full object-contain p-1"
-        />
-      ) : (
-        <span className="flex aspect-square w-full items-center justify-center p-2 text-center text-xs text-muted">
-          {item.name}
-        </span>
-      )}
-    </button>
-  );
-}
-
-function SlotCard({
+function SlotTile({
   slot,
   items,
   eclipsed,
@@ -84,59 +67,78 @@ function SlotCard({
 }) {
   const label = CATEGORY_LABELS[slot as Category];
   const multi = MULTI_SLOTS.has(slot);
-
-  if (items.length === 0) {
-    return (
-      <button
-        onClick={onOpen}
-        className="card flex aspect-square flex-col items-center justify-center gap-1 border-dashed
-                   text-muted transition-colors hover:bg-sunk hover:text-ink"
-      >
-        <span className="text-2xl leading-none" aria-hidden>
-          +
-        </span>
-        <span className="text-sm font-medium">{label}</span>
-        {multi && <span className="text-[11px]">several allowed</span>}
-      </button>
-    );
-  }
+  const lead = items[0];
+  const filled = Boolean(lead);
+  const imageId = lead ? (lead.primaryImageId ?? lead.imageIds[0]) : undefined;
 
   return (
-    <div className={`card relative overflow-hidden ${eclipsed ? "opacity-55" : ""}`}>
-      <div className="flex items-baseline gap-2 px-3 pt-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-muted">{label}</span>
-        {eclipsed && <span className="text-[11px] text-muted">under the dress</span>}
-      </div>
-
-      <ul className={items.length > 1 ? "grid grid-cols-2 gap-1 p-2" : "p-2"}>
-        {items.map((item) => (
-          <li key={item.id} className="relative">
-            <SlotPhoto item={item} onOpen={onOpen} />
-            <button
-              onClick={() => onRemove(item.id)}
-              aria-label={`Remove ${item.name}`}
-              className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full
-                         border border-edge bg-surface text-sm leading-none text-muted
-                         hover:text-danger"
-            >
-              ×
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      <div className="flex items-center gap-2 px-3 pb-2">
-        <p className="min-w-0 flex-1 truncate text-xs">{items.map((i) => i.name).join(", ")}</p>
-        {multi && (
-          <button
-            onClick={onOpen}
-            aria-label={`Add another ${label.toLowerCase()} piece`}
-            className="shrink-0 text-xs font-medium text-accent"
-          >
-            + Add
-          </button>
+    <div className={`relative ${eclipsed ? "opacity-45" : ""}`}>
+      <button
+        onClick={onOpen}
+        aria-label={
+          filled
+            ? `${label}: ${items.map((i) => i.name).join(", ")}. Swap`
+            : `Add ${label.toLowerCase()}`
+        }
+        className={`relative block aspect-square w-full overflow-hidden rounded-2xl border
+                    transition-colors active:scale-[0.97] ${
+                      filled
+                        ? "cutout-bg border-accent"
+                        : "border-dashed border-edge bg-surface text-muted active:bg-sunk"
+                    }`}
+      >
+        {filled ? (
+          imageId ? (
+            // Plain <img>: the cutout rendition is already sized, and the Next
+            // optimizer refuses local IPs — which is how the phone connects.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imageUrl(imageId, "cutout")}
+              alt=""
+              loading="lazy"
+              className="size-full object-contain p-1"
+            />
+          ) : (
+            <span className="flex size-full items-center justify-center px-1 text-center text-[11px] leading-tight text-muted">
+              {lead?.name}
+            </span>
+          )
+        ) : (
+          <span className="flex size-full items-center justify-center" aria-hidden>
+            <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round">
+              <path d="M12 6v12M6 12h12" />
+            </svg>
+          </span>
         )}
-      </div>
+
+        {items.length > 1 && (
+          <span className="absolute bottom-1 left-1 rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-[18px] text-accent-ink">
+            +{items.length - 1}
+          </span>
+        )}
+      </button>
+
+      {filled && lead && (
+        // 44px of hit box in the corner, a 22px dot of ink. The rest of the
+        // tile — four fifths of it — still opens the picker.
+        <button
+          onClick={() => onRemove(lead.id)}
+          aria-label={`Remove ${lead.name}`}
+          className="tap absolute right-0 top-0 flex items-start justify-end p-1"
+        >
+          <span className="flex size-[22px] items-center justify-center rounded-full border border-edge bg-canvas text-[15px] leading-none text-muted">
+            ×
+          </span>
+        </button>
+      )}
+
+      <p
+        className={`mt-1 truncate text-center text-[11px] font-medium tracking-wide ${
+          filled ? "text-ink" : "text-muted"
+        }`}
+      >
+        {multi && !filled ? `${label}+` : label}
+      </p>
     </div>
   );
 }

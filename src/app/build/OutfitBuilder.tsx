@@ -5,10 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ItemPicker from "@/components/ItemPicker";
 import OutfitBoard from "@/components/OutfitBoard";
+import Sheet from "@/components/Sheet";
 import SlotTray, { emptySlots, type SlotFill } from "@/components/SlotTray";
+import { imageUrl } from "@/lib/images/url";
 import type { Item } from "@/lib/items/repo";
 import type { Outfit } from "@/lib/outfits/repo";
 import type { BoardItem } from "@/lib/render/types";
+import { PageHeader, Screen } from "@/components/PageHeader";
 import { MULTI_SLOTS, OUTFIT_SLOTS, type OutfitSlot } from "@/lib/taxonomy";
 
 /** Just enough of a saved look to offer it as "carry on editing this". */
@@ -30,6 +33,17 @@ const NAME_PRIORITY: OutfitSlot[] = ["dress", "top", "bottom", "outerwear", "sho
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+/**
+ * Mix & match on a 430x932 screen.
+ *
+ * The screen you land on is the slot tray, not a picture frame. An empty board
+ * is a picture of nothing, and the old layout spent a whole screen on it before
+ * you could reach a single slot; here the board only exists once there is
+ * something to draw, and even then it starts as a 60px strip you can open.
+ * One "search your closet" button, not two. The name/occasion/note fields live
+ * behind the header's Save action, because you write them once and stare at the
+ * garments the rest of the time.
+ */
 export default function OutfitBuilder({ outfit, recent }: Props) {
   const router = useRouter();
 
@@ -45,6 +59,10 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
     open: false,
     slot: null,
   });
+  const [saveOpen, setSaveOpen] = useState(false);
+  // Once there are pieces the board is the point, so it opens with them; the
+  // strip stays as the way to fold it away and get the tray back.
+  const [boardOpen, setBoardOpen] = useState(true);
   const [state, setState] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -112,6 +130,8 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
     setPicker({ open: true, slot });
   }, []);
 
+  const closePicker = useCallback(() => setPicker({ open: false, slot: null }), []);
+
   const handlePick = useCallback(
     (item: Item, slot: OutfitSlot) => {
       add(item, slot);
@@ -158,6 +178,7 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
         ...current.filter((l) => l.id !== saved.id),
       ]);
       setState("saved");
+      setSaveOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this look.");
       setState("error");
@@ -169,6 +190,7 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
     try {
       const saved = await send<Outfit>(`/api/outfits/${outfitId}`, "PATCH", { worn: true });
       setWearCount(saved.wearCount);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record that.");
       setState("error");
@@ -189,165 +211,91 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
   }
 
   const empty = chosen.length === 0;
-  const dressClash =
-    slots.dress.length > 0 && (slots.top.length > 0 || slots.bottom.length > 0);
+  const dressClash = slots.dress.length > 0 && (slots.top.length > 0 || slots.bottom.length > 0);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {outfitId ? "Edit look" : "Mix & match"}
-        </h1>
-        <p className="text-sm text-muted">
-          {empty ? "Build an outfit piece by piece." : `${chosen.length} in this look`}
-        </p>
-        <Link href="/closet" className="ml-auto text-sm text-muted hover:text-ink">
-          Closet
-        </Link>
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <div className="lg:sticky lg:top-20 lg:self-start">
-          {empty ? (
-            <div className="card flex aspect-[3/4] flex-col items-center justify-center gap-3 px-6 text-center">
-              <p className="text-sm text-muted">
-                Your look appears here as you add pieces.
-              </p>
-              <button className="btn-primary" onClick={() => openPicker(null)}>
-                Search your closet
-              </button>
-            </div>
-          ) : (
-            <OutfitBoard items={boardItems} />
-          )}
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex gap-2">
-            <button className="btn-primary flex-1 sm:flex-none" onClick={() => openPicker(null)}>
-              Search your closet
+    <>
+      <PageHeader
+        title={outfitId ? "Edit look" : "Mix & match"}
+        subtitle={
+          empty
+            ? "Tap a slot to fill it"
+            : `${chosen.length} ${chosen.length === 1 ? "piece" : "pieces"}${
+                wearCount > 0 ? ` · worn ${wearCount}×` : ""
+              }`
+        }
+        back={outfitId ? { href: "/outfits", label: "Back to outfits" } : undefined}
+        action={
+          !empty && (
+            <button
+              className="tap -mr-2 shrink-0 px-2 text-[15px] font-semibold text-accent disabled:opacity-40"
+              onClick={() => setSaveOpen(true)}
+              disabled={state === "saving"}
+            >
+              {state === "saving" ? "Saving…" : state === "saved" ? "Saved ✓" : "Save"}
             </button>
-            {!empty && (
-              <button className="btn-ghost" onClick={() => setSlots(emptySlots())}>
-                Clear
-              </button>
-            )}
-          </div>
+          )
+        }
+      />
 
-          {dressClash && (
-            <p className="card flex flex-wrap items-center gap-2 px-3 py-2 text-sm text-muted">
-              A dress stands in for a top and a bottom — those two won&apos;t show on the board.
-              <button
-                className="font-medium text-accent"
-                onClick={() =>
-                  setSlots((current) => ({ ...current, top: [], bottom: [] }))
-                }
-              >
-                Take them out
-              </button>
-            </p>
-          )}
+      <Screen>
+        <button className="btn-block" onClick={() => openPicker(null)}>
+          <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4 4" />
+          </svg>
+          Search your closet
+        </button>
 
+        {!empty && (
+          <BoardStrip
+            items={boardItems}
+            thumbs={chosen}
+            open={boardOpen}
+            onToggle={() => setBoardOpen((v) => !v)}
+            onClear={() => {
+              setSlots(emptySlots());
+              setState("idle");
+            }}
+          />
+        )}
+
+        {dressClash && (
+          <p className="card mt-2.5 flex items-center gap-2 px-3 py-2 text-[13px] leading-snug text-muted">
+            <span className="min-w-0 flex-1">
+              A dress stands in for a top and a bottom — those won&apos;t show.
+            </span>
+            <button
+              className="tap shrink-0 px-1 text-[13px] font-semibold text-accent"
+              onClick={() => setSlots((current) => ({ ...current, top: [], bottom: [] }))}
+            >
+              Take them out
+            </button>
+          </p>
+        )}
+
+        <div className="mt-3">
           <SlotTray slots={slots} onOpenSlot={openPicker} onRemove={removeFrom} />
-
-          <div className="card space-y-3 p-4">
-            <div>
-              <label className="label" htmlFor="outfit-name">
-                Name
-              </label>
-              <input
-                id="outfit-name"
-                className="field"
-                value={name}
-                placeholder={suggestedName}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setState("idle");
-                }}
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="label" htmlFor="outfit-occasion">
-                  Occasion
-                </label>
-                <input
-                  id="outfit-occasion"
-                  className="field"
-                  value={occasion}
-                  placeholder="dinner, work, a long flight…"
-                  onChange={(e) => setOccasion(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label" htmlFor="outfit-note">
-                  Note
-                </label>
-                <input
-                  id="outfit-note"
-                  className="field"
-                  value={note}
-                  placeholder="sleeves rolled, belt tucked…"
-                  onChange={(e) => setNote(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                className="btn-primary"
-                disabled={empty || state === "saving"}
-                onClick={save}
-              >
-                {state === "saving" ? "Saving…" : outfitId ? "Save changes" : "Save look"}
-              </button>
-
-              {outfitId && (
-                <>
-                  <button className="btn-ghost" onClick={wearIt}>
-                    Wore it today
-                  </button>
-                  <button className="btn-ghost text-danger" onClick={discard}>
-                    Delete
-                  </button>
-                </>
-              )}
-
-              {state === "saved" && <span className="text-sm text-muted">Saved.</span>}
-              {wearCount > 0 && (
-                <span className="text-sm text-muted">
-                  Worn {wearCount} {wearCount === 1 ? "time" : "times"}
-                </span>
-              )}
-            </div>
-
-            {error && <p className="text-sm text-danger">{error}</p>}
-          </div>
-
-          {looks.length > 0 && (
-            <div className="space-y-2">
-              <p className="label mb-0">Saved looks</p>
-              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-                {looks.map((look) => (
-                  <Link
-                    key={look.id}
-                    href={`/build?outfit=${look.id}`}
-                    className={`card shrink-0 px-3 py-2 text-sm hover:bg-sunk ${
-                      look.id === outfitId ? "border-accent" : ""
-                    }`}
-                  >
-                    <span className="block max-w-40 truncate font-medium">{look.name}</span>
-                    <span className="block text-xs text-muted">
-                      {look.occasion ?? `${look.pieces} pieces`}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
-      </div>
+
+        {looks.length > 0 && (
+          <div className="mt-5">
+            <p className="label">Saved looks</p>
+            <div className="scroll-row py-0.5">
+              {looks.map((look) => (
+                <Link
+                  key={look.id}
+                  href={`/build?outfit=${look.id}`}
+                  className={`chip ${look.id === outfitId ? "chip-on" : ""}`}
+                >
+                  <span className="max-w-44 truncate">{look.name}</span>
+                  <span className="ml-1.5 opacity-60">{look.pieces}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </Screen>
 
       <ItemPicker
         open={picker.open}
@@ -356,8 +304,163 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
         onSlotChange={(slot) => setPicker({ open: true, slot })}
         onPick={handlePick}
         onUnpick={removeEverywhere}
-        onClose={() => setPicker({ open: false, slot: null })}
+        onClose={closePicker}
       />
+
+      <Sheet
+        open={saveOpen}
+        label={outfitId ? "Save changes to this look" : "Save this look"}
+        onClose={() => setSaveOpen(false)}
+        head={
+          <div className="flex items-center gap-3">
+            <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-tight">
+              {outfitId ? "Edit details" : "Save this look"}
+            </h2>
+            <button
+              className="tap -mr-2 px-2 text-[15px] font-medium text-muted"
+              onClick={() => setSaveOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3 pt-1">
+          <div>
+            <label className="label" htmlFor="outfit-name">
+              Name
+            </label>
+            <input
+              id="outfit-name"
+              className="field"
+              value={name}
+              placeholder={suggestedName}
+              onChange={(e) => {
+                setName(e.target.value);
+                setState("idle");
+              }}
+            />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="outfit-occasion">
+              Occasion
+            </label>
+            <input
+              id="outfit-occasion"
+              className="field"
+              value={occasion}
+              placeholder="dinner, work, a long flight…"
+              onChange={(e) => setOccasion(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="outfit-note">
+              Note
+            </label>
+            <input
+              id="outfit-note"
+              className="field"
+              value={note}
+              placeholder="sleeves rolled, belt tucked…"
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+
+          {error && <p className="text-[13px] text-danger">{error}</p>}
+
+          <button className="btn-block" disabled={empty || state === "saving"} onClick={save}>
+            {state === "saving" ? "Saving…" : outfitId ? "Save changes" : "Save look"}
+          </button>
+
+          {outfitId && (
+            <div className="flex gap-2">
+              <button className="btn-ghost flex-1" onClick={wearIt}>
+                {wearCount > 0 ? `Worn ${wearCount}×` : "Wore it today"}
+              </button>
+              <button className="btn-ghost flex-1 text-danger" onClick={discard}>
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
+/**
+ * The board, earning its space.
+ *
+ * Collapsed it is a 60px row: the pieces as overlapping cutouts, a count, and a
+ * chevron. Opened it draws the real flat-lay, capped at 16rem wide so a 3:4
+ * board can't run past the fold on a 932px screen.
+ */
+function BoardStrip({
+  items,
+  thumbs,
+  open,
+  onToggle,
+  onClear,
+}: {
+  items: BoardItem[];
+  thumbs: Item[];
+  open: boolean;
+  onToggle: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="card mt-2.5 overflow-hidden">
+      <div className="flex items-center gap-1 pl-2.5 pr-1">
+        <button
+          onClick={onToggle}
+          aria-expanded={open}
+          className="tap flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <span className="flex shrink-0 -space-x-2">
+            {thumbs.slice(0, 4).map((item) => {
+              const imageId = item.primaryImageId ?? item.imageIds[0];
+              return (
+                <span
+                  key={item.id}
+                  className="cutout-bg size-7 overflow-hidden rounded-full ring-2 ring-[var(--surface)]"
+                >
+                  {imageId ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={imageUrl(imageId, "cutout")} alt="" className="size-full object-contain" />
+                  ) : null}
+                </span>
+              );
+            })}
+          </span>
+          <span className="truncate text-[13px] font-medium">
+            {open ? "Hide the board" : "See the board"}
+          </span>
+          <svg
+            viewBox="0 0 24 24"
+            className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+
+        <button onClick={onClear} className="tap shrink-0 px-2 text-[13px] font-medium text-muted">
+          Clear
+        </button>
+      </div>
+
+      {open && (
+        <div className="px-3 pb-3">
+          <OutfitBoard items={items} className="mx-auto max-w-[16rem]" />
+        </div>
+      )}
     </div>
   );
 }

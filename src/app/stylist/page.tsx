@@ -1,5 +1,6 @@
 import Link from "next/link";
 import StylistWorkbench from "@/components/StylistWorkbench";
+import { PageHeader, Screen } from "@/components/PageHeader";
 import { isAIConfigured } from "@/lib/ai/client";
 import { listItems } from "@/lib/items/repo";
 
@@ -11,37 +12,31 @@ export const metadata = {
 };
 
 export default async function StylistPage() {
-  // One row is all we need: the question is "is there anything wearable here",
-  // not "how many things are there".
-  const [anyOwned] = await listItems({ status: "owned", limit: 1 });
+  // Owned only, deliberately: the stylist dresses you from what is in the
+  // wardrobe, not from what you archived or put on a wishlist.
+  const owned = await listItems({ status: "owned" });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Stylist</h1>
-        <p className="text-sm text-muted">Dressed from what you already own.</p>
-        <Link href="/closet" className="ml-auto text-sm text-muted hover:text-ink">
-          Back to closet
-        </Link>
-      </div>
-
-      {anyOwned ? (
-        <StylistWorkbench aiConfigured={isAIConfigured()} />
-      ) : (
-        <EmptyCloset />
-      )}
-    </div>
+    <>
+      <PageHeader title="Stylist" subtitle="Dressed from what you own" />
+      <Screen>
+        {owned.length > 0 ? (
+          <StylistWorkbench aiConfigured={isAIConfigured()} closetSize={owned.length} />
+        ) : (
+          <EmptyCloset />
+        )}
+      </Screen>
+    </>
   );
 }
 
 function EmptyCloset() {
   return (
-    <div className="card flex flex-col items-center gap-3 px-6 py-16 text-center">
-      <p className="text-lg font-medium">Nothing to dress you in yet.</p>
-      <p className="max-w-sm text-sm text-muted">
-        The stylist only ever suggests clothes you actually own, so it needs a closet to work
-        from. Photograph a handful of pieces — a few tops, a few bottoms, a pair of shoes — and
-        come back.
+    <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+      <p className="text-[15px] font-medium">Nothing to dress you in yet.</p>
+      <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
+        The stylist only suggests clothes you actually own, so it needs a closet to work from.
+        Photograph a few tops, a few bottoms and a pair of shoes, then come back.
       </p>
       <Link href="/add" className="btn-primary mt-1">
         Add your first piece
