@@ -68,7 +68,17 @@ export default function AddPage() {
     setDrafts((current) => current.map((d) => (d.key === key ? { ...d, ...changes } : d)));
 
   async function handleFiles(list: FileList | null) {
-    if (!list?.length) return;
+    // The change event fired but carried nothing. On iOS this is usually the
+    // camera path: the tab was discarded while the camera had the screen, and
+    // the page came back fresh. Say so — silence reads as a broken app.
+    if (!list?.length) {
+      setUploadError(
+        "No photo came back from the camera. iOS sometimes drops it when the " +
+          "page is reloaded in the background — try Choose from library, or add " +
+          "Clother to your home screen and open it from there.",
+      );
+      return;
+    }
     setUploadError(null);
 
     const staged = Array.from(list).map((file, i) => {
@@ -314,6 +324,23 @@ export default function AddPage() {
  * The dominant control until there is something to review. `capture` opens the
  * camera straight onto the garment rather than the photo library.
  */
+/**
+ * Two explicit ways in, because they fail differently on iOS.
+ *
+ * "Take photo" carries `capture`, which sends Safari straight to the camera.
+ * That is the fast path, but it is also the fragile one: iOS can discard a
+ * backgrounded tab while the camera is open, and when it does the page comes
+ * back freshly loaded and the `change` event never arrives — the app looks
+ * like it simply ignored the photo. Running from the home screen rather than a
+ * Safari tab makes that much less likely.
+ *
+ * "Choose photo" carries no `capture`, so iOS shows its own sheet (Take Photo /
+ * Photo Library / Browse). It survives that discard, takes several photos at
+ * once, and is the one to reach for when the camera button seems to do nothing.
+ *
+ * Both inputs sit OUTSIDE their labels. Nesting an input inside a label that
+ * also points at it with `htmlFor` gives two activation paths for one tap.
+ */
 function Capture({
   ref,
   compact,
@@ -323,35 +350,56 @@ function Capture({
   compact: boolean;
   onFiles: (files: FileList | null) => void;
 }) {
-  const input = (
-    <input
-      ref={ref}
-      id="capture"
-      type="file"
-      accept="image/*"
-      capture="environment"
-      multiple
-      className="sr-only"
-      onChange={(e) => onFiles(e.target.files)}
-    />
+  const handle = (e: React.ChangeEvent<HTMLInputElement>) => {
+    onFiles(e.target.files);
+    // Let the same photo be picked twice in a row.
+    e.target.value = "";
+  };
+
+  const inputs = (
+    <>
+      <input
+        ref={ref}
+        id="capture-camera"
+        type="file"
+        accept="image/*"
+        // No `multiple`: `capture` means one shot, and pairing them is
+        // contradictory enough that some iOS versions return nothing at all.
+        capture="environment"
+        className="sr-only"
+        onChange={handle}
+      />
+      <input
+        id="capture-library"
+        type="file"
+        accept="image/*"
+        multiple
+        className="sr-only"
+        onChange={handle}
+      />
+    </>
   );
 
   if (compact) {
     return (
-      <label htmlFor="capture" className="btn-ghost w-full cursor-pointer">
-        <CameraGlyph className="size-5" />
-        Take more photos
-        {input}
-      </label>
+      <div className="flex gap-2">
+        <label htmlFor="capture-camera" className="btn-ghost flex-1 cursor-pointer">
+          <CameraGlyph className="size-5" />
+          Take photo
+        </label>
+        <label htmlFor="capture-library" className="btn-ghost flex-1 cursor-pointer">
+          <LibraryGlyph className="size-5" />
+          Choose
+        </label>
+        {inputs}
+      </div>
     );
   }
 
   return (
-    <label
-      htmlFor="capture"
+    <div
       className="card flex min-h-[calc(100dvh-var(--header-h)-var(--tabs-h)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2.5rem)]
-                 cursor-pointer flex-col items-center justify-center gap-3 border-dashed px-6 py-10
-                 text-center active:bg-sunk"
+                 flex-col items-center justify-center gap-3 border-dashed px-6 py-10 text-center"
     >
       <span className="flex size-20 items-center justify-center rounded-full bg-accent text-accent-ink">
         <CameraGlyph className="size-9" />
@@ -361,9 +409,24 @@ function Capture({
         One piece per shot, laid flat on a plain surface. Shoot a whole batch —
         Clother cuts each one out and labels it while you keep going.
       </span>
-      <span className="btn-primary mt-1 px-6">Open camera</span>
-      {input}
-    </label>
+      <label htmlFor="capture-camera" className="btn-primary mt-1 w-full max-w-[15rem] cursor-pointer">
+        Take photo
+      </label>
+      <label htmlFor="capture-library" className="btn-ghost w-full max-w-[15rem] cursor-pointer">
+        Choose from library
+      </label>
+      {inputs}
+    </div>
+  );
+}
+
+function LibraryGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="10" r="1.6" />
+      <path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5" />
+    </svg>
   );
 }
 
