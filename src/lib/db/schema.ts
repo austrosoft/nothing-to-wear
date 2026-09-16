@@ -70,11 +70,15 @@ export const items = sqliteTable(
     aiGenerated: integer("ai_generated").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
-    /** Which closet this belongs to. See `accounts`. */
-    accountId: text("account_id")
-      .notNull()
-      .default("main")
-      .references(() => accounts.id),
+    /**
+     * Which closet this belongs to. See `accounts`.
+     *
+     * No `.references()`, to mirror the migration: SQLite cannot ADD COLUMN
+     * with both a non-NULL default and a REFERENCES clause, and this repo's
+     * rule is that schema.ts matches the SQL rather than describing something
+     * the database does not actually have.
+     */
+    accountId: text("account_id").notNull().default("main"),
   },
   (t) => [
     index("items_category_idx").on(t.category),
@@ -117,11 +121,15 @@ export const outfits = sqliteTable(
     lastWornAt: integer("last_worn_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
-    /** Which closet this belongs to. See `accounts`. */
-    accountId: text("account_id")
-      .notNull()
-      .default("main")
-      .references(() => accounts.id),
+    /**
+     * Which closet this belongs to. See `accounts`.
+     *
+     * No `.references()`, to mirror the migration: SQLite cannot ADD COLUMN
+     * with both a non-NULL default and a REFERENCES clause, and this repo's
+     * rule is that schema.ts matches the SQL rather than describing something
+     * the database does not actually have.
+     */
+    accountId: text("account_id").notNull().default("main"),
   },
   (t) => [
     index("outfits_source_idx").on(t.source),

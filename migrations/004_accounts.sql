@@ -21,8 +21,18 @@ INSERT INTO accounts (id, name, created_at) VALUES
 
 -- DEFAULT 'main' so every existing garment stays where its owner left it, and
 -- so any INSERT written before this migration still works.
-ALTER TABLE items   ADD COLUMN account_id TEXT NOT NULL DEFAULT 'main' REFERENCES accounts(id);
-ALTER TABLE outfits ADD COLUMN account_id TEXT NOT NULL DEFAULT 'main' REFERENCES accounts(id);
+--
+-- No REFERENCES clause, and that is not an oversight. SQLite rejects
+-- "ADD COLUMN ... NOT NULL DEFAULT ... REFERENCES" outright:
+--
+--   SQLITE_ERROR: Cannot add a REFERENCES column with non-NULL default value
+--
+-- Enforcing it would mean rebuilding both tables, which is a great deal of risk
+-- to buy a constraint on a two-row lookup table that only this app writes. The
+-- column is still NOT NULL with a safe default, and `src/lib/accounts.ts` is
+-- the only thing that produces the values.
+ALTER TABLE items   ADD COLUMN account_id TEXT NOT NULL DEFAULT 'main';
+ALTER TABLE outfits ADD COLUMN account_id TEXT NOT NULL DEFAULT 'main';
 
 -- Move the tester's litter out of the real closet rather than deleting it.
 -- Reversible, and if the naming convention ever changes this simply moves
