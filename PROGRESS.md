@@ -731,3 +731,32 @@ have made this ten minutes instead of an hour.
   probe carries no cookie, gets a 302, and no deploy is ever promoted — with
   nothing in the logs to say why. `/api/health` and `/api/version` are exempt
   in `src/middleware.ts` for exactly this reason.
+
+
+## 24. The number behind the image fix
+
+The claim was that loading full-resolution cutouts into small boxes was what
+made the app feel choppy. It went unmeasured for two commits because the only
+closet anyone could test against had one garment in it, and an empty-ish
+database makes the whole image path free.
+
+Measured properly, on a photographic fixture (grain, not a flat colour block —
+flat colour compresses to nothing as PNG and understates this by an order of
+magnitude), 1600x2000 source:
+
+```
+cutout  full-res PNG, what the grid used to load     503 KB
+detail  1280px webp, single large image              101 KB
+card    560px webp, what the grid loads now            7 KB
+chip    192px webp, 56px boxes                         1 KB
+```
+
+**77x smaller per grid cell.** A 30-garment closet goes from 14.7 MB to 0.19 MB
+of image transfer — and a real 12MP phone photo is 3.5x more pixels than this
+fixture, so the true saving is larger still. The bytes were always the smaller
+half: decoding a 3024x4032 PNG costs the phone's main thread tens of
+milliseconds *per card*, which is what "choppy" meant.
+
+`scripts/seed.ts` now generates textured garments for exactly this reason. Flat
+fixtures reported an 8x saving where photographic ones report 77x, and the
+difference is the whole bug.

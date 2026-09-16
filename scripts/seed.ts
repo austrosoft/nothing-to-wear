@@ -29,16 +29,45 @@ const SHADES = [
  * the cost of serving one of these instead of a thumbnail is exactly what this
  * script exists to expose.
  */
+/**
+ * Textured, not flat.
+ *
+ * A flat colour block compresses to almost nothing as PNG, which badly
+ * understates exactly the cost this fixture exists to expose: a full-resolution
+ * cutout of a real garment is megabytes precisely because photographic noise is
+ * incompressible. Measuring rendition sizes against flat fixtures reported an
+ * 8x saving where real photos give orders of magnitude.
+ */
 async function garmentPhoto(shade: string) {
-  const garment = await sharp({
-    create: { width: 900, height: 1200, channels: 4, background: shade },
-  })
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(shade.slice(i, i + 2), 16));
+
+  const gw = 900;
+  const gh = 1200;
+  const grain = Buffer.alloc(gw * gh * 4);
+  for (let i = 0; i < grain.length; i += 4) {
+    const n = Math.floor(Math.random() * 46) - 23;
+    grain[i] = Math.max(0, Math.min(255, r + n));
+    grain[i + 1] = Math.max(0, Math.min(255, g + n));
+    grain[i + 2] = Math.max(0, Math.min(255, b + n));
+    grain[i + 3] = 255;
+  }
+  const garment = await sharp(grain, { raw: { width: gw, height: gh, channels: 4 } })
     .png()
     .toBuffer();
 
-  return sharp({ create: { width: 1600, height: 2000, channels: 3, background: "#eae6df" } })
+  const bw = 1600;
+  const bh = 2000;
+  const floor = Buffer.alloc(bw * bh * 3);
+  for (let i = 0; i < floor.length; i += 3) {
+    const n = Math.floor(Math.random() * 30);
+    floor[i] = 214 + n - 15;
+    floor[i + 1] = 210 + n - 15;
+    floor[i + 2] = 199 + n - 15;
+  }
+
+  return sharp(floor, { raw: { width: bw, height: bh, channels: 3 } })
     .composite([{ input: garment, top: 380, left: 350 }])
-    .jpeg({ quality: 82 })
+    .jpeg({ quality: 85 })
     .toBuffer();
 }
 
