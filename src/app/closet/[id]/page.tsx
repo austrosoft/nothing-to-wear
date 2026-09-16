@@ -72,7 +72,7 @@ function Photo({ id, alt, className }: { id: string; alt: string; className: str
   return (
     <div className={`card cutout-bg overflow-hidden ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={imageUrl(id, "cutout")} alt={alt} className="size-full object-contain p-2" />
+      <img src={imageUrl(id, "detail")} alt={alt} className="size-full object-contain p-2" />
     </div>
   );
 }

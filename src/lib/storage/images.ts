@@ -210,25 +210,38 @@ export async function writeVariant(id: string, variant: Variant, data: Buffer) {
 export const CARD_PX = 360;
 
 /**
+ * The longest edge of a `detail` rendition.
+ *
+ * The target phone is 430 CSS px across a 3x screen, so 1290 device pixels is
+ * the most a full-bleed image can show. 1280 is that, near enough, and about a
+ * twentieth of the pixels of a 12MP cutout.
+ */
+export const DETAIL_PX = 1280;
+
+/**
  * Derives the grid-sized cutout from the full one, writes it, returns it.
  *
  * Done lazily on first request rather than at upload time so that every photo
  * already in the closet gets one without a backfill, and so a failure here
  * degrades to serving something larger rather than to a missing image.
  */
-export async function buildCardRendition(id: string): Promise<Buffer | null> {
+export async function buildCardRendition(
+  id: string,
+  variant: "card" | "detail" = "card",
+): Promise<Buffer | null> {
   const source = await readVariant(id, "cutout");
   if (!source) return null;
 
-  const card = await sharp(source)
-    .resize(CARD_PX, CARD_PX, { fit: "inside", withoutEnlargement: true })
+  const px = variant === "detail" ? DETAIL_PX : CARD_PX;
+  const built = await sharp(source)
+    .resize(px, px, { fit: "inside", withoutEnlargement: true })
     // alphaQuality high, quality moderate: the edge of a cutout is what the
     // eye judges, and a soft edge is what makes a cheap cutout look cheap.
-    .webp({ quality: 80, alphaQuality: 95, effort: 4 })
+    .webp({ quality: variant === "detail" ? 85 : 80, alphaQuality: 95, effort: 4 })
     .toBuffer();
 
-  await writeVariant(id, "card", card);
-  return card;
+  await writeVariant(id, variant, built);
+  return built;
 }
 
 export async function hasVariant(id: string, variant: Variant) {

@@ -24,7 +24,17 @@
  *
  * `card` is the same cutout as WebP with alpha, sized for a grid cell.
  */
-export type Variant = "full" | "thumb" | "cutout" | "card" | "original";
+export type Variant = "full" | "thumb" | "cutout" | "card" | "detail" | "original";
+
+/**
+ * Nothing in the UI should request `cutout` directly.
+ *
+ * The phone is 430 CSS px wide, so even a full-bleed image never needs more
+ * than about 1290 device pixels. `card` covers grids, boards and tiles;
+ * `detail` covers a single large image. `cutout` stays as the full-resolution
+ * source the others are derived from, and as what a future try-on renderer or
+ * an export would want — not as something to put in an <img>.
+ */
 
 /**
  * URL for a stored rendition. Asking for `cutout` is always safe — the route

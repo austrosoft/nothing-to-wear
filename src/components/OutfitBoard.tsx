@@ -73,7 +73,7 @@ function Piece({ piece }: { piece: PlacedItem }) {
         // The cutout route falls back to the full photo when no cut exists.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={imageUrl(piece.imageId, "cutout")}
+          src={imageUrl(piece.imageId, "card")}
           alt={piece.name}
           loading="lazy"
           className="size-full object-contain"

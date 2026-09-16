@@ -4,7 +4,7 @@ import { ensureCutout } from "@/lib/vision/queue";
 
 export const runtime = "nodejs";
 
-const VARIANTS = new Set<Variant>(["full", "thumb", "cutout", "card"]);
+const VARIANTS = new Set<Variant>(["full", "thumb", "cutout", "card", "detail"]);
 
 /** What each variant is actually encoded as on disk. */
 const CONTENT_TYPE: Record<Variant, string> = {
@@ -12,6 +12,7 @@ const CONTENT_TYPE: Record<Variant, string> = {
   thumb: "image/webp",
   cutout: "image/png",
   card: "image/webp",
+  detail: "image/webp",
   original: "application/octet-stream",
 };
 
@@ -29,9 +30,9 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
 
     // A card is derived from the cutout the first time it is asked for, so
     // photos already in the closet get one without a backfill.
-    if (!bytes && variant === "card") {
-      bytes = await buildCardRendition(id);
-      if (bytes) served = "card";
+    if (!bytes && (variant === "card" || variant === "detail")) {
+      bytes = await buildCardRendition(id, variant);
+      if (bytes) served = variant;
     }
 
     /*
@@ -44,10 +45,14 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
      * card, uncached, on every single visit. The stand-in exists to avoid a
      * hole in the grid, so it should be the cheapest thing that fills one.
      */
-    if (!bytes && (variant === "cutout" || variant === "card")) {
+    if (!bytes && (variant === "cutout" || variant === "card" || variant === "detail")) {
       void ensureCutout(id);
-      bytes = await readVariant(id, "thumb");
-      served = "thumb";
+      // A detail view is large, so its stand-in is the full rendition; a grid
+      // cell is small, so its stand-in is the thumb. Both are cheap relative to
+      // the full-resolution cutout that used to be served here.
+      const standIn: Variant = variant === "detail" ? "full" : "thumb";
+      bytes = await readVariant(id, standIn);
+      served = standIn;
       if (!bytes) {
         bytes = await readVariant(id, "full");
         served = "full";
@@ -55,7 +60,8 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     }
     if (!bytes) return fail("Image not found", 404);
 
-    const notReady = (variant === "cutout" || variant === "card") && served !== variant;
+    const notReady =
+      (variant === "cutout" || variant === "card" || variant === "detail") && served !== variant;
 
     return new Response(new Uint8Array(bytes), {
       headers: {

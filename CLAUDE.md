@@ -47,8 +47,20 @@ AI prompts, and validation all read from it. Do not hardcode these lists anywher
 parse JSON out of free text.
 
 **Images are content-addressed.** `saveImage()` returns a row id; serve via
-`/api/images/[id]?v=thumb|full`. Never write into `public/` and never put image
-bytes in the database.
+`/api/images/[id]?v=thumb|full|card|detail`. Never write into `public/` and
+never put image bytes in the database.
+
+**Never put `?v=cutout` in an `<img>`.** A cutout is a PNG at the full
+resolution of the source photo — right as the source the other renditions are
+derived from, and for a future try-on renderer or an export, and wrong in the
+UI. Every grid, board and tile uses `card` (360px WebP with alpha); a single
+large image uses `detail` (1280px, which is all a 430px screen at 3x can show).
+This is not a micro-optimisation: the closet was loading a multi-megabyte PNG
+per cell into a 140px box, and one page was doing it into a 56px box. The bytes
+were the smaller half — decoding a 3024x4032 PNG costs the phone's main thread
+tens of milliseconds *per image*, which is what "the buttons are laggy" turned
+out to mean. `scripts/perf.mjs` fails the build on any image more than 2x the
+size of its box.
 
 **Mind the client/server module boundary.** `src/lib/storage/images.ts`,
 `src/lib/db/`, `src/lib/ai/` and `src/lib/vision/` import `sharp`, `node:fs` and
@@ -193,6 +205,28 @@ node scripts/shots.mjs http://127.0.0.1:3000 /tmp/shots
 It shoots every page at both Pro Max sizes, light and dark, at the viewport
 height — not full-page, because a full-page shot hides exactly the problem
 that matters: how much you can see without scrolling.
+
+To find out what the app costs the phone:
+
+```bash
+node scripts/seed.ts 30                      # a closet with photo-sized garments
+node scripts/perf.mjs http://127.0.0.1:3000  # exits non-zero when it is bad
+```
+
+It reports tap feedback, time until visible images are actually decoded, scroll
+jank (worst long task and total blocking time), bytes transferred, and **every
+image larger than the box it is drawn in**.
+
+That last check is the one that matters, and it is a ratio rather than a byte
+budget on purpose. A 3024px image in a 140px box is equally wrong whether the
+fixture is a flat colour that compresses to 16KB or a real photo that does not,
+so it fails on *any* fixture — including an empty-ish one. A byte budget only
+fails on realistic data, which is exactly how a full-resolution-PNG-per-card bug
+survived two rounds of "measured, looks instant".
+
+It deliberately does not use `networkidle` for paint: cards are `loading="lazy"`,
+so off-screen images never load and networkidle reports success over a blank
+grid.
 
 To find out whether a button feels dead:
 

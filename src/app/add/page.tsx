@@ -767,10 +767,17 @@ function CameraGlyph({ className }: { className: string }) {
   );
 }
 
-/** The stored rendition once there is one, the local file until then. */
+/**
+ * The stored rendition once there is one, the local file until then.
+ *
+ * The cut version is asked for at a display size, never as the full-resolution
+ * `cutout`: this preview sits in a tile a few hundred pixels across at most,
+ * and a 12MP PNG in it costs the phone a visible stutter while it decodes.
+ */
 function src(draft: Draft, variant: "thumb" | "full") {
   if (!draft.imageId) return draft.preview;
-  return imageUrl(draft.imageId, draft.hasCutout ? "cutout" : variant);
+  if (!draft.hasCutout) return imageUrl(draft.imageId, variant);
+  return imageUrl(draft.imageId, variant === "thumb" ? "card" : "detail");
 }
 
 /** Unwraps the `{ ok, data }` envelope every API route returns. */
