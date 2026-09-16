@@ -80,6 +80,34 @@ export default function DiagnosticsCard() {
     });
   }
 
+  /*
+   * Out of the way until it is needed.
+   *
+   * This used to be a ~300px card sitting above the garment being reviewed, on
+   * the capture screen, telling whoever is photographing a wardrobe to "paste
+   * the result to Claude" and mentioning "the terminal running the server".
+   * That is instructions for the person who built the app, on the screen most
+   * used by the person who did not.
+   *
+   * When something has actually failed it earns its space and stays a full
+   * card. Otherwise it is one quiet line, and the report it copies is
+   * identical.
+   */
+  if (!failed && state === "idle") {
+    return (
+      <div className="mt-4 flex justify-center">
+        <button
+          type="button"
+          onClick={copy}
+          className="tap px-3 text-[12px] text-muted underline decoration-dotted underline-offset-4"
+        >
+          Copy diagnostics
+        </button>
+        <textarea ref={area} readOnly aria-hidden tabIndex={-1} className="sr-only" />
+      </div>
+    );
+  }
+
   return (
     <section
       className={`card mt-4 p-3.5 ${failed ? "border-danger/50" : ""}`}

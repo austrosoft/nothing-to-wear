@@ -253,6 +253,10 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         </div>
       )}
 
+      {/* Scroll clearance: the save button is sticky and floats over the form,
+          and without this the NAME field can sit permanently underneath it. */}
+      <div className="pb-14" />
+
       {children}
     </div>
   );

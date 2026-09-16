@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb, sqlClient } from "@/lib/db";
+import { deleteImage } from "@/lib/storage/images";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
 import type { Category, ItemStatus, Season } from "@/lib/taxonomy";
@@ -229,10 +230,42 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
   return hydrate(row, images.get(id) ?? []);
 }
 
+/**
+ * Deletes a garment, and the photos that belonged only to it.
+ *
+ * The item row and its `item_images` links go by cascade, but that used to be
+ * where it stopped: the image rows and every rendition on disk survived, with
+ * nothing in the app able to reach or remove them. A wardrobe on a 500MB volume
+ * cannot afford to keep the photos of everything it has ever deleted.
+ *
+ * An image is only removed when no OTHER item still references it, because
+ * images are content-addressed and deduplicated — photograph the same garment
+ * twice and both items share one image row. Deleting one must not blank the
+ * other.
+ */
 export async function deleteItem(id: string): Promise<boolean> {
   const db = await getDb();
+
+  // Read the links before the cascade removes them.
+  const linked = await db
+    .select({ imageId: t.itemImages.imageId })
+    .from(t.itemImages)
+    .where(eq(t.itemImages.itemId, id));
+
   const rows = await db.delete(t.items).where(eq(t.items.id, id)).returning();
   await sqlClient.execute({ sql: "DELETE FROM items_fts WHERE item_id = ?", args: [id] });
+
+  if (rows.length > 0) {
+    for (const { imageId } of linked) {
+      const stillUsed = await db
+        .select({ itemId: t.itemImages.itemId })
+        .from(t.itemImages)
+        .where(eq(t.itemImages.imageId, imageId))
+        .limit(1);
+      if (stillUsed.length === 0) await deleteImage(imageId);
+    }
+  }
+
   return rows.length > 0;
 }
 

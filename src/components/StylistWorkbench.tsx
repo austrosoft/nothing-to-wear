@@ -6,12 +6,17 @@ import OutfitBoard from "@/components/OutfitBoard";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
 
 /** Taps instead of typing — the app is used one-handed in front of a wardrobe. */
+/**
+ * Kept short on purpose: these wrap onto the screen rather than scrolling off
+ * it, so their length decides how many rows they cost. "working from home but
+ * presentable" alone was wider than half the phone.
+ */
 const EXAMPLES = [
   "I want to feel cute",
   "smart casual dinner",
   "cold and colourful",
-  "formal but not stuffy",
-  "working from home but presentable",
+  "formal, not stuffy",
+  "WFH but presentable",
 ];
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -114,9 +119,13 @@ export default function StylistWorkbench({
             disabled={loading}
           />
 
-          {/* One scrolling line. Wrapped, these five cost three rows and push
-              the button off the first screen. */}
-          <div className="scroll-row py-0.5">
+          {/* Wrapped, not a scroll-row. These examples are how someone who has
+              never used the app learns what they are allowed to type, which
+              makes them a closed vocabulary rather than a filter — and at 430px
+              three of the five sat off the right edge, where an option a
+              sideways drag away is an option nobody finds. They cost a row;
+              that is the cheaper mistake. */}
+          <div className="flex flex-wrap gap-2 py-0.5">
             {EXAMPLES.map((example) => (
               <button
                 key={example}

@@ -18,6 +18,16 @@ export default function StickyAction({ children }: { children: React.ReactNode }
         className="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-gradient-to-t from-canvas to-transparent"
       />
       {children}
+      {/*
+        Clearance under the pinned button.
+
+        It is `sticky`, so while the form is taller than the screen it floats
+        over whatever happens to be behind it — and on the Add screen that was
+        the NAME field, the one thing the app has just asked the user to check
+        before saving. This keeps a button's height of empty space below the
+        last field so nothing useful can end up permanently underneath it.
+      */}
+      <span aria-hidden className="block h-2" />
     </div>
   );
 }

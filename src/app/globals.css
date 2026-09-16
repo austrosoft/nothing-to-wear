@@ -174,7 +174,10 @@ select {
    * `min-h-11` wins over `h-9`, so `class="chip tap"` is all it takes.
    */
   .chip {
-    @apply inline-flex h-9 items-center rounded-full border border-edge bg-surface
+    /* h-11, not h-9. 36px missed the 44px minimum this project sets for
+       anything a finger hits, and chips are the most-tapped control in the app
+       — every category filter, every colour, every stylist suggestion. */
+    @apply inline-flex h-11 items-center rounded-full border border-edge bg-surface
            px-3.5 text-[14px] font-medium whitespace-nowrap text-muted;
   }
   .chip-on {

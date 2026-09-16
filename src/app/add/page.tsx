@@ -381,8 +381,6 @@ export default function AddPage() {
           </div>
         )}
 
-        <DiagnosticsCard />
-
         {current && (
           <Review
             key={current.key}
@@ -395,6 +393,9 @@ export default function AddPage() {
             onSave={() => saveAndAdvance(current)}
           />
         )}
+        {/* Last thing on the page, deliberately: it is for the person
+            debugging the app, not the person cataloguing a wardrobe. */}
+        <DiagnosticsCard />
       </Screen>
     </>
   );

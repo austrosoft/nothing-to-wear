@@ -253,6 +253,32 @@ export async function buildCardRendition(
   return built;
 }
 
+/**
+ * Removes an image: its row, and every rendition on disk.
+ *
+ * Deleting a garment used to leave its photos behind forever — `deleteItem`
+ * dropped the item row and the FTS entry, the `item_images` rows went with it
+ * by cascade, and the image rows and files were simply orphaned. Nothing in the
+ * app could reach them afterwards, and nothing could remove them. On a 500MB
+ * volume holding a wardrobe that is a leak with a deadline.
+ *
+ * The file removals are `force: true` because a rendition that was never
+ * generated (a cutout the model declined, a card nobody asked for) is a normal
+ * state, not an error.
+ */
+export async function deleteImage(id: string): Promise<void> {
+  const db = await getDb();
+  const [row] = await db.select().from(schema.images).where(whereEq(schema.images.id, id));
+
+  await Promise.all(
+    (["original", "full", "thumb", "cutout", "chip", "card", "detail"] as Variant[]).map((v) =>
+      fs.rm(variantPath(id, v, row?.originalExt ?? undefined), { force: true }),
+    ),
+  );
+
+  await db.delete(schema.images).where(whereEq(schema.images.id, id));
+}
+
 export async function hasVariant(id: string, variant: Variant) {
   try {
     await fs.access(variantPath(id, variant));
