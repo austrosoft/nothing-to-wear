@@ -114,6 +114,11 @@ visible. It is now 173px. That is the standard.
 - **Tap targets are >= 44px.** Use the `tap` utility or `min-h-11`.
 - **Rows of options scroll, never wrap** — `.scroll-row` with `.chip` children.
   Two rows of wrapped chips cost a row of garments.
+- **An action inside a `.scroll-row` goes first, never last.** The row grows
+  with its content, so a trailing action walks off the right edge once there are
+  enough items and can only be found by discovering that the row scrolls. This
+  is how "+ Colour" became unreachable with two colours selected. If the row can
+  hold an unbounded number of things, its action leads.
 - **No horizontal page scroll.** `.scroll-row` bleeds to the edges on purpose;
   nothing else may.
 - Type scale: titles 17px, body 13-15px, labels 11px uppercase. Nothing under 11px.

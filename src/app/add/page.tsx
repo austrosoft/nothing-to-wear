@@ -595,15 +595,14 @@ function Review({
 
       {(draft.angles.length > 0 || canAddAngle) && (
         <>
+          {/*
+            The add tile goes FIRST, not last. A `.scroll-row` grows with its
+            content, so a trailing action walks off the right edge as soon as
+            there are enough items — which is exactly how "+ Colour" became
+            unreachable on the item form. Leading it is reachable at any length,
+            rather than reachable because a cap happens to be low enough.
+          */}
           <div className="scroll-row mt-2 py-0.5">
-            <PhotoTile src={src(draft, "thumb")} label="Front" />
-            {draft.angles.map((angle, i) => (
-              <PhotoTile
-                key={angle.imageId ?? angle.preview}
-                src={angle.imageId ? imageUrl(angle.imageId, "thumb") : angle.preview}
-                label={`Angle ${i + 2}`}
-              />
-            ))}
             {canAddAngle && (
               <label
                 htmlFor={`angle-${draft.key}`}
@@ -626,6 +625,14 @@ function Review({
                 />
               </label>
             )}
+            <PhotoTile src={src(draft, "thumb")} label="Front" />
+            {draft.angles.map((angle, i) => (
+              <PhotoTile
+                key={angle.imageId ?? angle.preview}
+                src={angle.imageId ? imageUrl(angle.imageId, "thumb") : angle.preview}
+                label={`Angle ${i + 2}`}
+              />
+            ))}
           </div>
           {canAddAngle && draft.angles.length === 0 && (
             <p className="mt-1.5 text-[12px] leading-snug text-muted">

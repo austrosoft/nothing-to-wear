@@ -465,3 +465,48 @@ The dependency is AGPL-3.0, lazily imported from `model-cutout.ts` and nowhere
 else, and the pipeline falls back to the flood fill if it is absent. Fine for
 personal use; hosting Clother for other people would require swapping it for an
 MIT/Apache stack first, which is a single-file change by design.
+
+
+## 18. Colour became a closed vocabulary
+
+Colour was the one attribute not in `taxonomy.ts`. It came back as free text
+from the model, so the closet held "near-black navy" and "slate navy" on the
+same garment — names no person would write, near-duplicates of each other, and
+wide enough that the chip row overflowed and pushed "+ Colour" 84px off the
+right edge. Every symptom followed from the vocabulary being open.
+
+It is now twenty entries with canonical hexes, `z.enum` on the schema, and a
+wrapping grid of swatches instead of a scrolling row: 20 swatches, none
+off-screen, nothing to type, no "×" to hit. The measured hex from
+`palette.ts` is still stored — the swatch shown is the vocabulary colour, the
+data keeps the truth.
+
+Worth recording three things from doing it:
+
+- **Squared-RGB distance was not good enough for the fallback, and the failing
+  example was one of the two colours the redesign was written about**: it maps
+  `slate navy` to charcoal. OKLab with lightness under-weighted fixes it, since
+  hue matters more than brightness when naming a garment, and an alias table
+  handles the words people actually use (forest, sage, teal, mustard, denim,
+  rust, terracotta) because a name beats geometry whenever a name exists.
+- **Opening an old item and saving it silently rewrites its colours** —
+  "near-black navy" and "slate navy" collapse to one `navy`. That is the point
+  of the change, but the user is not told. Judged better than a "we simplified
+  your colours" notice; recorded as a decision rather than an oversight.
+- **The grid costs height**: 291px against the old row's 44px, making colour the
+  tallest field but the photo. If that budget is ever squeezed, the honest
+  levers are fewer entries or a six-column grid — not a return to a row that
+  hides its own contents.
+
+### The `.scroll-row` defect is structural, and now a rule
+
+A `.scroll-row` grows with its content, so an action placed **last** walks off
+the right edge once there are enough items. "+ Colour" was the instance that was
+reported; an audit found one more latent case — the "+ Angle" tile on `/add`,
+safe only because the photo cap happened to be low enough that it still fitted.
+Raising that cap would have reproduced the same bug.
+
+Both are fixed by leading with the action rather than trailing it, and
+`CLAUDE.md` now says so, because the next row someone adds will have the same
+shape. Every other `.scroll-row` in the app holds content or navigation with no
+trailing action, so the defect does not apply to them.
