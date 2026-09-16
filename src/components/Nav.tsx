@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 const LINKS = [
@@ -10,6 +10,55 @@ const LINKS = [
   { href: "/build", label: "Build", icon: GridIcon },
   { href: "/outfits", label: "Outfits", icon: StackIcon },
 ];
+
+/**
+ * Shows the tab as selected the instant it is tapped, without waiting for the
+ * navigation.
+ *
+ * This is the whole fix for "the buttons are not responsive". Every page is
+ * `force-dynamic` and the server is a long way from the phone, so a tab used to
+ * do nothing visible for the best part of a second: `usePathname()` only
+ * reports the new route once the navigation has already finished, and
+ * `-webkit-tap-highlight-color: transparent` in globals.css removes the
+ * browser's own tap flash. Tap, nothing, tap again — which queues a second
+ * navigation and makes it worse.
+ *
+ * `useLinkStatus` reports pending from the moment the tap is handled, and it
+ * only works inside a Link's own subtree, which is why this is a child
+ * component rather than a prop on the Link.
+ */
+function TabBody({
+  Icon,
+  label,
+  active,
+}: {
+  Icon: () => React.ReactElement;
+  label: string;
+  active: boolean;
+}) {
+  const { pending } = useLinkStatus();
+  // Pending wins: the tap being acknowledged matters more than which route the
+  // router currently believes it is on.
+  const lit = pending || active;
+
+  return (
+    <span
+      className={`flex h-[var(--tabs-h)] flex-col items-center justify-center gap-1
+                  px-1 text-[10px] font-medium sm:h-14 sm:px-4 sm:text-[11px]
+                  ${lit ? "text-accent" : "text-muted"}`}
+    >
+      <Icon />
+      {label}
+      {/* A hairline under the tab while its page is on the way. It reserves no
+          layout space, so nothing shifts when it appears or goes. */}
+      <span
+        aria-hidden
+        className={`absolute inset-x-3 bottom-1 h-[2px] rounded-full bg-accent
+                    transition-opacity duration-150 ${pending ? "opacity-70" : "opacity-0"}`}
+      />
+    </span>
+  );
+}
 
 /**
  * Bottom tabs at every width. This is a phone app; on a desktop the bar simply
@@ -31,16 +80,16 @@ export function BottomTabs() {
         {LINKS.map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
-            <li key={href} className="flex-1 sm:flex-none">
+            <li key={href} className="relative flex-1 sm:flex-none">
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`flex h-[var(--tabs-h)] flex-col items-center justify-center gap-1
-                            px-1 text-[10px] font-medium transition-colors sm:h-14 sm:px-4 sm:text-[11px]
-                            ${active ? "text-accent" : "text-muted"}`}
+                // The tab bar is five destinations the user will reach
+                // constantly; prefetching them is exactly what prefetch is for.
+                prefetch
+                className="block active:opacity-60 active:scale-[0.97] transition-transform duration-75"
               >
-                <Icon />
-                {label}
+                <TabBody Icon={Icon} label={label} active={active} />
               </Link>
             </li>
           );

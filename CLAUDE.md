@@ -143,6 +143,16 @@ visible. It is now 173px. That is the standard.
   indicator. Fixed elements at the bottom must pad by
   `env(safe-area-inset-bottom)`.
 - **Tap targets are >= 44px.** Use the `tap` utility or `min-h-11`.
+- **Every tap is acknowledged before the navigation finishes.** `globals.css`
+  sets `-webkit-tap-highlight-color: transparent`, so the browser's own tap
+  flash is gone and nothing replaces it unless we do. Deriving a control's
+  selected state from `usePathname()` alone is not enough: that only updates
+  once the navigation has *completed*, so on a `force-dynamic` page served from
+  another continent the screen sits unchanged for most of a second and the
+  button reads as broken. Use `useLinkStatus()` for the pending state, an
+  `:active` style for the press, and give every route a `loading.tsx` so there
+  is a Suspense boundary to paint instead of a blank wait. Prefetch the tab
+  destinations — after that, tapping a tab no longer touches the network.
 - **A closed vocabulary wraps; filters and navigation scroll.** This rule used
   to read "rows of options scroll, never wrap", and it was wrong in a way that
   cost real usability twice. If the user must pick one of a fixed set — the
@@ -183,6 +193,25 @@ node scripts/shots.mjs http://127.0.0.1:3000 /tmp/shots
 It shoots every page at both Pro Max sizes, light and dark, at the viewport
 height — not full-page, because a full-page shot hides exactly the problem
 that matters: how much you can see without scrolling.
+
+To find out whether a button feels dead:
+
+```bash
+node scripts/tap-latency.mjs http://127.0.0.1:3000          # the app alone
+node scripts/tap-latency.mjs https://<host> <password>      # the real thing
+LATENCY_MS=400 node scripts/tap-latency.mjs ...             # poor mobile
+```
+
+It reports two numbers per tab and they are not the same thing. **feedback** is
+tap to the first pixel that changes, and it is what decides whether a control
+feels broken — past ~100ms a person believes the tap missed and taps again.
+**settled** is tap to the destination being on screen. A tab can settle quickly
+and still feel dead if feedback is slow.
+
+It defaults to emulating +180ms RTT and 4x CPU slowdown, and that default is
+load-bearing: against a local server with no latency every tab measured
+"instant" while the phone felt broken. Run it with `LATENCY_MS=0` only to
+isolate the app from the network, never to decide whether something feels fast.
 
 `ANTHROPIC_API_KEY` in `.env.local` enables AI tagging and the stylist.
 Without it the app still runs; AI features return a clear error.
