@@ -68,6 +68,17 @@ export function BottomTabs() {
   const pathname = usePathname();
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
+  /*
+   * No tab bar on the login screen.
+   *
+   * Partly because navigation you cannot use is not navigation — every tab
+   * there redirects straight back to this page. Mostly because these five
+   * Links prefetch: a logged-out login screen was firing about fifteen
+   * requests, every one of them answered with a 307, before the person had
+   * typed anything. Nothing on this screen benefits from any of it.
+   */
+  if (pathname === "/login") return null;
+
   return (
     <nav
       aria-label="Main"
