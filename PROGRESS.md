@@ -685,3 +685,49 @@ except that the named file's imports are clean. Stop the servers, `rm -rf
 - **The public URL has no authentication.** Anyone with the hostname can browse
   the wardrobe and POST `/api/analyze`, which spends real Anthropic credits.
   See the note at the top of `LICENSING.md`; the decision is the owner's.
+
+## 23. The hour production was down
+
+Between 18:55 and 19:05 UTC nothing was serving. Worth writing down, because
+almost every step that made it worse looked reasonable at the time.
+
+**How it started.** A second agent pointed the Railway healthcheck at a path
+that does not exist, as a negative control to prove the check could fail. Its
+attempt to undo that was refused by a permission classifier, so the service was
+left gated on a 404. It warned me. I pushed anyway. The build succeeded, failed
+that check, and in starting up took the volume from the deployment that was
+serving — which crashed rather than exiting cleanly.
+
+**How it got worse.** Each redeploy I tried added another container contending
+for the same volume. A Railway volume is single-attach. By 19:00 there were
+three stuck containers and `/closet` — which had passed the check twenty
+minutes earlier — no longer answered its probe either.
+
+**What actually fixed it** is genuinely ambiguous and this note will not
+pretend otherwise. Two things changed at once: the healthcheck moved to
+`/api/health`, and the container pile-up drained. Either could have been
+decisive. The stale-SQLite-lock theory the other agent proposed does not fit
+the evidence — `createClient({timeout: 10_000})` is a busy timeout, so a held
+lock surfaces as `SQLITE_BUSY` after ten seconds and lands in a catch that
+logs; we saw three and a half minutes of total silence instead — but "does not
+fit" is not "ruled out".
+
+**The defect worth fixing was not the failure, it was the silence.** A probe
+that hangs produces no log line, so a check that failed and a check that never
+ran look identical. `/api/health` now races an 8s timeout: it answers, or it
+logs `health probe exceeded 8000ms` and 503s. That is the change that would
+have made this ten minutes instead of an hour.
+
+**Rules earned the hard way:**
+
+- Fix a broken healthcheck path *before* pushing, never after. A push is a
+  production deploy on this branch.
+- Do not redeploy to escape a stuck deploy on a service with a volume. Wait
+  for the stuck ones to be reaped; each new one is another contender.
+- Two agents must not write the same Railway fields. One `/closet` patch sat
+  STAGED against a live `/api/health` for several minutes. Whoever holds the
+  service drives it; the other relays.
+- Never point the healthcheck at a path the password middleware gates. The
+  probe carries no cookie, gets a 302, and no deploy is ever promoted — with
+  nothing in the logs to say why. `/api/health` and `/api/version` are exempt
+  in `src/middleware.ts` for exactly this reason.
