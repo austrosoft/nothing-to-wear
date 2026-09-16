@@ -19,6 +19,25 @@ const LoginInput = z.object({
  * their closet working even if JavaScript has not loaded, which is exactly the
  * failure that made the camera look broken on the phone once already.
  */
+
+/**
+ * Every redirect here sends a RELATIVE Location, and that is not a style
+ * choice.
+ *
+ * `NextResponse.redirect(new URL(path, req.url))` is the obvious spelling and
+ * it is broken behind a proxy: in a route handler `req.url` is the address the
+ * server is bound to, not the address the browser asked for. On Railway that
+ * is `0.0.0.0:8080`, so logging in bounced the phone to
+ * `https://0.0.0.0:8080/closet` and Chrome showed ERR_FAILED. Reconstructing
+ * the origin from `x-forwarded-host` would also work, but it means trusting a
+ * header to build a URL we send someone to.
+ *
+ * A relative Location sidesteps both problems: RFC 7231 allows it, and the
+ * browser resolves it against whatever public URL it actually used.
+ */
+function seeOther(location: string): NextResponse {
+  return new NextResponse(null, { status: 303, headers: { Location: location } });
+}
 export async function POST(req: Request) {
   try {
     const form = await req.formData();
@@ -27,23 +46,23 @@ export async function POST(req: Request) {
       next: form.get("next") ?? undefined,
     });
 
-    const configured = configuredPassword();
-    if (!configured) {
-      // No gate is configured, so there is nothing to log in to.
-      return NextResponse.redirect(new URL(next || "/closet", req.url), 303);
-    }
-
-    if (password !== configured) {
-      const url = new URL("/login", req.url);
-      url.searchParams.set("error", "1");
-      if (next) url.searchParams.set("next", next);
-      return NextResponse.redirect(url, 303);
-    }
-
     // Only ever relative destinations: an open redirect here would let a link
     // bounce someone off this host with their cookie already set.
     const destination = next && next.startsWith("/") && !next.startsWith("//") ? next : "/closet";
-    const res = NextResponse.redirect(new URL(destination, req.url), 303);
+
+    const configured = configuredPassword();
+    if (!configured) {
+      // No gate is configured, so there is nothing to log in to.
+      return seeOther(destination);
+    }
+
+    if (password !== configured) {
+      const params = new URLSearchParams({ error: "1" });
+      if (next) params.set("next", destination);
+      return seeOther(`/login?${params}`);
+    }
+
+    const res = seeOther(destination);
     res.cookies.set(AUTH_COOKIE, await passwordToken(configured), {
       httpOnly: true,
       sameSite: "lax",
