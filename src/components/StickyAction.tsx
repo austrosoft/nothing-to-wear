@@ -10,8 +10,26 @@
 export default function StickyAction({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="sticky z-20 -mx-4 bg-canvas px-4 pb-2 pt-2"
-      style={{ bottom: "calc(var(--tabs-h) + env(safe-area-inset-bottom))" }}
+      /*
+       * Two offsets, because the bottom of the screen is a different place
+       * while typing.
+       *
+       * Resting: clear the tab bar and the home indicator.
+       *
+       * Typing: the tab bar has hidden itself, so reserving its height wastes
+       * 90px; the keyboard is up, so this has to rise by --kb; and the Done bar
+       * is already sitting at exactly --kb, so it has to clear that too. Left
+       * at just --kb, Save lands on top of Done — the same bug wearing a
+       * different hat, which is precisely what this offset got wrong before:
+       * it moved for the tab bar and not for the keyboard, leaving Save 264px
+       * below the keyboard line and unreachable right after naming a garment.
+       *
+       * --done-h is shared rather than duplicated here, so the two bars cannot
+       * drift apart.
+       */
+      className="sticky z-20 -mx-4 bg-canvas px-4 pb-2 pt-2
+                 bottom-[calc(var(--tabs-h)+env(safe-area-inset-bottom))]
+                 [html.typing_&]:bottom-[calc(var(--kb,0px)+var(--done-h)+0.5rem)]"
     >
       <span
         aria-hidden

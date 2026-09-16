@@ -26,6 +26,14 @@
   /* Chrome heights, in one place so pages can reserve exactly the right space. */
   --header-h: 52px;
   --tabs-h: 56px;
+  /* Height of the Done bar that appears above the keyboard while typing.
+     Shared, because StickyAction has to clear it and the two knowing separate
+     numbers about each other is how they drift apart. */
+  --done-h: 52px;
+  /* Keyboard height, published by useKeyboardInset from visualViewport. 0 when
+     no keyboard is up, or when the browser shrinks the layout viewport for it
+     instead of overlaying. */
+  --kb: 0px;
   /* What <Screen> reserves at the bottom. Reference this rather than
      re-deriving it, or a change to Screen silently desyncs callers. */
   --screen-pad-b: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 1.5rem);
