@@ -83,7 +83,11 @@ export function BottomTabs() {
     <nav
       aria-label="Main"
       /*
-       * Hidden while the keyboard is up (`.kb-open`, set by useKeyboardInset).
+       * Hidden while any text field is focused (`.typing`, set by
+       * KeyboardManager). Focus rather than a measured keyboard inset, because
+       * when the browser shrinks the layout viewport for the keyboard the
+       * measured inset is ~0 and an inset-driven rule never fires — leaving the
+       * Done pill drawn on top of the Outfits tab.
        * Navigation is not what anyone needs mid-sentence, and this is 56px plus
        * the home-indicator inset — the largest single piece of screen the
        * keyboard was competing with. It also stops three fixed bars (this, a
@@ -91,7 +95,7 @@ export function BottomTabs() {
        * 150px.
        */
       className="fixed inset-x-0 bottom-0 z-40 border-t border-edge bg-canvas/90 backdrop-blur-xl
-                 [html.kb-open_&]:pointer-events-none [html.kb-open_&]:opacity-0
+                 [html.typing_&]:pointer-events-none [html.typing_&]:opacity-0
                  sm:inset-x-auto sm:bottom-5 sm:left-1/2 sm:w-auto sm:-translate-x-1/2
                  sm:rounded-full sm:border sm:px-2 sm:shadow-lg"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}

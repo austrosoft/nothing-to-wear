@@ -44,6 +44,21 @@ export default function KeyboardManager() {
     };
   }, []);
 
+  /*
+   * Drive the "keyboard is up" class off FOCUS, not off the measured inset.
+   *
+   * useKeyboardInset sets it when visualViewport reports the keyboard
+   * overlapping — but when `interactive-widget=resizes-content` is honoured the
+   * layout viewport shrinks instead, the reported inset is ~0, and the class
+   * never fires. The tab bar then stays put and this Done pill is drawn on top
+   * of it, hiding the Outfits tab completely: an exit that covers a
+   * destination. Focus is true in both modes.
+   */
+  useEffect(() => {
+    document.documentElement.classList.toggle("typing", typing);
+    return () => document.documentElement.classList.remove("typing");
+  }, [typing]);
+
   if (!typing) return null;
 
   /*
