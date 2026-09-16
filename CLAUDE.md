@@ -62,6 +62,16 @@ which is why `npm run check` runs it.
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 
+**Notify on turn end.** When you finish a turn and the next move is the user's,
+send a `PushNotification` saying what happened in one line. Do not notify for
+intermediate progress you are about to continue past. The test is "the ball is
+in their court", not "this was important" — a missed message costs them more
+than a dismissed one.
+
+The tool suppresses itself when they are actively watching the terminal and
+reports "not sent"; that is the expected result, not a failure, so do not retry
+or work around it.
+
 **Clother is personal-use-only until the cutout dependency is swapped.** It is
 AGPL-3.0; hosting this for anyone but its owner requires replacing it first.
 Read `LICENSING.md` before adding any deployment, auth, sharing or hosting
