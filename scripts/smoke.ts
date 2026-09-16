@@ -97,6 +97,16 @@ async function main() {
   );
 
   // ---- background cutout --------------------------------------------------
+  /*
+   * Opted into explicitly, because cutouts are off by default now.
+   *
+   * The matting model OOM-killed the production container on every upload, so
+   * `ensureCutout` is gated behind CLOTHER_CUTOUTS=on. This test exists to
+   * prove the pipeline still works when it IS enabled, so it turns it on for
+   * itself rather than being silently skipped — a test that quietly stops
+   * testing is worse than one that fails.
+   */
+  process.env.CLOTHER_CUTOUTS = "on";
   assert.ok(await ensureCutout(ingested.image.id), "background cutout should succeed here");
   assert.ok(await readVariant(ingested.image.id, "cutout"), "cutout missing after the pass");
   // Calling again must not redo the work.

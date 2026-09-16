@@ -42,7 +42,10 @@ function load(): Promise<RemoveBackground | null> {
   // nobody rereads. Development is silent; a production build is not.
   if (!warned && process.env.NODE_ENV === "production") {
     warned = true;
-    console.warn(
+    // console.log, not console.warn: warn goes to stderr, and the platform
+    // classifies stderr as error severity — so a licensing notice became the
+    // loudest red line in production logs, on every upload.
+    console.log(
       "[cutout] @imgly/background-removal-node is AGPL-3.0 and this is a " +
         "production build. Serving Clother to anyone but yourself obliges you " +
         "to offer them this whole app's source under the AGPL. See LICENSING.md " +

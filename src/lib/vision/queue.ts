@@ -125,10 +125,40 @@ export async function cutoutState(imageId: string): Promise<CutoutState> {
 }
 
 /**
+ * Whether cutouts may run at all.
+ *
+ * OFF BY DEFAULT, and that is not caution — it is measured. On the production
+ * container every upload produced this, four times in five minutes:
+ *
+ *   20:24:22  [cutout] ... AGPL-3.0 ...      (the worker starting)
+ *   20:24:42  Killed                          (the OOM killer, 20s later)
+ *   20:24:42  ✓ Ready in 182ms                (Next restarting)
+ *
+ * The matting model is ~149MB of weights and it does not fit alongside the
+ * server in the memory this service has. The container died on every single
+ * photo, and the upload the user was waiting on came back 502 — which looked
+ * exactly like a deploy-swap failure and was misdiagnosed as one twice.
+ *
+ * The owner also asked for precisely this, hours before it broke anything:
+ * "for now in the path, no — I just need to make sure that everything is
+ * horizontal the way I took the image." Rotation is on the upload path;
+ * cutouts are not.
+ *
+ * Set CLOTHER_CUTOUTS=on to re-enable, once there is either a bigger container
+ * or a smaller model. Everything downstream already copes: `/api/images`
+ * serves the thumb or full rendition when no cutout exists, so the closet
+ * simply shows the photo instead of the cut.
+ */
+export function cutoutsEnabled(): boolean {
+  return process.env.CLOTHER_CUTOUTS?.trim().toLowerCase() === "on";
+}
+
+/**
  * Ensures a cutout exists, starting one if needed. Safe to call repeatedly and
  * from several requests at once. Resolves true when a cutout is on disk.
  */
 export function ensureCutout(imageId: string): Promise<boolean> {
+  if (!cutoutsEnabled()) return Promise.resolve(false);
   const existing = inFlight.get(imageId);
   if (existing) return existing;
   if (declined.has(imageId)) return Promise.resolve(false);
