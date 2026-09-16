@@ -47,17 +47,41 @@ At that point the AGPL would require offering every user the complete source of
 
 ## How to swap it
 
-One file: `src/lib/vision/model-cutout.ts`. Nothing else imports the
+Two files: `src/lib/vision/model-cutout.ts` and
+`types/imgly-background-removal-node.d.ts`. Nothing else references the
 dependency, and `cutout()` falls back to the flood fill when it is absent, so
 removal degrades rather than breaks.
 
-**This was verified rather than assumed, and it did not hold the first time.**
-A bundler resolves a dynamic import's specifier at build time, so an import
-inside a try/catch is not optional at all: with the package uninstalled the
-whole app failed to compile with `Module not found`, and the runtime fallback
-never ran because there was no runtime. The `turbopackOptional` comment on that
-import is what makes the claim true. Uninstalling the package now builds clean
-and passes the pipeline on the flood fill.
+**This was verified rather than assumed, and it took three attempts to become
+true.** Each attempt fixed a real layer and left another one broken:
+
+1. A dynamic `import()` inside a try/catch is not optional at all. A bundler
+   resolves the specifier at build time, so with the package uninstalled the
+   app failed to compile with `Module not found` and the runtime fallback never
+   ran, because there was no runtime.
+2. The `turbopackOptional` comment fixed the bundler — and `next build` also
+   runs `tsc`, which failed with `TS2307: Cannot find module` on the same line.
+   Still a broken build, one layer up. (Found by a second agent who actually ran
+   the uninstall; it had been claimed fixed here without being retested.)
+3. `types/imgly-background-removal-node.d.ts` declares the one function this
+   app calls, so the type checker is satisfied in both states. `@ts-ignore`
+   would also silence it, but it disables checking on that line and this repo's
+   eslint bans it outright — which `npm run build` does not catch and
+   `npm run check` does. `@ts-expect-error` is worse: it errors on every build
+   where the package IS installed.
+
+That `.d.ts` is also the contract a replacement has to meet.
+
+**Do not edit this paragraph without re-running the proof.** Both directions,
+the whole pipeline, not just the build:
+
+```bash
+mv node_modules/@imgly /tmp/imgly-stash && npm run check   # must exit 0
+mv /tmp/imgly-stash node_modules/@imgly && npm run check   # must exit 0
+```
+
+Verified at the commit that added the `.d.ts`: exit 0 both ways, with the smoke
+test passing on the flood fill in the absent case.
 
 Replace with a permissively licensed stack of the same class:
 

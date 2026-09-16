@@ -611,3 +611,77 @@ and `"ipc"` in `stdio` keeps the message channel `fork()` would have set up.
 
 That broken build was *pushed*, because `npm run check` was piped into `grep`
 and the pipeline reported grep's exit status, not the build's. Run it bare.
+
+## 22. Production on Railway, and making a deploy prove itself
+
+The app is live at `<your-app>.up.railway.app`, deploying from this
+branch on every push, with a 500MB volume at `/data` and `CLOTHER_DATA_DIR`
+pointed at it. **An unchecked push is now a production push.** Run
+`npm run check` on its own — not piped into anything — before every one.
+
+### The healthcheck is the gate
+
+Railway promotes a deploy only if it passes an HTTP healthcheck, which makes
+that path the definition of "working". It was pointed at `/api/version`, which
+is worthless for the job: that route touches nothing, so it answers 200 on a
+server whose volume never mounted and whose every page 500s.
+
+`/api/health` opens the database — which on a fresh volume is also what runs the
+migrations — and reads one row count back. A deploy that cannot reach its own
+data now fails to promote instead of silently replacing a working one.
+`railway.json` sets the path, so the setting lives in version control rather
+than in a console where a single click can break it.
+
+Both directions were verified rather than assumed, because a healthcheck that
+cannot fail is not a check:
+
+```
+healthy                                  /api/version 200   /api/health 200
+CLOTHER_DATA_DIR=/dev/null/cannot-exist  /api/version 200   /api/health 503
+                                         detail: "ENOTDIR: not a directory,
+                                         mkdir '/dev/null/cannot-exist'"
+```
+
+The 200 in the second row is the entire argument for the endpoint existing.
+
+It took two attempts. The first version imported the database at module scope,
+so a bad data directory threw during import, before the handler ran, and the
+route answered a blank 500 — a working gate but a useless diagnostic. Importing
+the database inside the try block puts that failure in reach of the catch, so
+the response names the cause.
+
+### The dependency is finally removable
+
+`LICENSING.md` claimed twice that uninstalling the AGPL cutout package left a
+working app. It did not, twice, for two different reasons — the second found by
+a sibling agent who ran the uninstall instead of trusting the note.
+`turbopackOptional` fixed the bundler; `next build` also runs `tsc`, which
+failed with `TS2307` on the same line.
+
+`types/imgly-background-removal-node.d.ts` declares the one function this app
+calls, so the type checker is satisfied in both states without suppressing
+anything. `@ts-ignore` also works and is worse: it disables checking on that
+line, and this repo's eslint bans it — which `npm run build` does not catch and
+`npm run check` does. `@ts-expect-error` is worse still; it errors whenever the
+package IS installed.
+
+Proven both ways, whole pipeline, at the commit that added the `.d.ts`:
+
+```bash
+mv node_modules/@imgly /tmp/imgly-stash && npm run check   # exit 0 (flood fill)
+mv /tmp/imgly-stash node_modules/@imgly && npm run check   # exit 0 (model)
+```
+
+### A phantom that will waste your afternoon
+
+Running `next build` while a `next start` server reads the same `.next` gives a
+`Module not found: Can't resolve 'fs'` whose import trace runs through a
+`"use client"` component — indistinguishable from a real boundary violation,
+except that the named file's imports are clean. Stop the servers, `rm -rf
+.next`, rebuild. Two minutes, versus an hour spent fixing code that was correct.
+
+### Still open
+
+- **The public URL has no authentication.** Anyone with the hostname can browse
+  the wardrobe and POST `/api/analyze`, which spends real Anthropic credits.
+  See the note at the top of `LICENSING.md`; the decision is the owner's.

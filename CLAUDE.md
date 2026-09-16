@@ -59,8 +59,32 @@ Client-safe helpers live in their own module: import `imageUrl` from
 `tsc` and `eslint` both pass on this mistake; only `next build` catches it,
 which is why `npm run check` runs it.
 
+Beware the false positive: running `next build` while a `next start` or
+`next dev` server is reading the same `.next` directory produces this exact
+error — a `Module not found: Can't resolve 'fs'` with an import trace through a
+`"use client"` component that does not actually import it. Before believing
+such a trace, read the named file: if its imports are clean, stop every server,
+`rm -rf .next`, and build again. Chasing a phantom boundary violation costs
+more than the rebuild does.
+
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
+
+**`/api/health` is the deploy gate — keep it honest.** It imports the database
+*inside* its try block, opens it and runs one query, so it fails when the data
+directory is wrong or a migration breaks. `/api/version` proves only that Next
+booted: it touches nothing and answers 200 on a server whose every page 500s.
+Railway's healthcheck points at `/api/health` via `railway.json`, so a deploy
+that cannot reach its own data is never promoted over a working one. Both
+directions are verifiable locally:
+
+```bash
+curl -s localhost:3000/api/health                                  # 200
+CLOTHER_DATA_DIR=/dev/null/nope npm start  # then the same curl    # 503 + reason
+```
+
+It answers on a public URL, so it reports whether things are configured, never
+what they are — no key material, no wardrobe contents.
 
 **Notify on turn end.** When you finish a turn and the next move is the user's,
 send a `PushNotification` saying what happened in one line. Do not notify for
