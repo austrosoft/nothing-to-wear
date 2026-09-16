@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { AUTH_COOKIE, configuredPassword, passwordToken } from "@/lib/auth";
+import { ACCOUNT_COOKIE, isAccountId } from "@/lib/accounts";
 import { fail, handleError } from "@/lib/api";
 
 export const runtime = "nodejs";
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
 const LoginInput = z.object({
   password: z.string().min(1, "Enter the password"),
   next: z.string().optional(),
+  /** Which closet to open. One shared password guards both. */
+  account: z.string().optional(),
 });
 
 /**
@@ -41,9 +44,10 @@ function seeOther(location: string): NextResponse {
 export async function POST(req: Request) {
   try {
     const form = await req.formData();
-    const { password, next } = LoginInput.parse({
+    const { password, next, account } = LoginInput.parse({
       password: form.get("password"),
       next: form.get("next") ?? undefined,
+      account: form.get("account") ?? undefined,
     });
 
     // Only ever relative destinations: an open redirect here would let a link
@@ -63,6 +67,26 @@ export async function POST(req: Request) {
     }
 
     const res = seeOther(destination);
+
+    /*
+     * The closet chosen on the login screen.
+     *
+     * Set here rather than left to a later switch, so that signing in as the
+     * tester lands you in the tester's closet — the whole point of picking it
+     * at the door. An unrecognised value is ignored rather than rejected: the
+     * password was right, and refusing to log someone in over a bad radio
+     * value would be a worse failure than opening the default closet.
+     */
+    if (isAccountId(account)) {
+      res.cookies.set(ACCOUNT_COOKIE, account, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: req.headers.get("x-forwarded-proto") === "https",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+      });
+    }
+
     res.cookies.set(AUTH_COOKIE, await passwordToken(configured), {
       httpOnly: true,
       sameSite: "lax",
