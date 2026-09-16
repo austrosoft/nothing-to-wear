@@ -510,3 +510,33 @@ Both are fixed by leading with the action rather than trailing it, and
 `CLAUDE.md` now says so, because the next row someone adds will have the same
 shape. Every other `.scroll-row` in the app holds content or navigation with no
 trailing action, so the defect does not apply to them.
+
+
+## 19. "Add shoes" — they were already there, four pixels off the edge
+
+Reported as a missing feature: shoes should be a category. They had been one
+since the first commit, fifth in `CATEGORIES` and fifth in `OUTFIT_SLOTS`, with
+a slot on `/build` and a filter chip in the closet.
+
+Measured on the item form at 430px:
+
+```
+Outerwear    left=262 right=358  visible
+Shoes        left=366 right=435  OFF-SCREEN
+Accessories  left=443 right=549  OFF-SCREEN
+...nine of thirteen categories invisible
+```
+
+Shoes was the first chip past the right edge. Everything from Shoes onward
+could only be reached by discovering that the row scrolls sideways, and an
+option nobody can find is missing whatever the data model says.
+
+This is the third instance of one defect — "+ Colour" pushed off the right edge,
+"+ Angle" latent behind a cap, and now the category vocabulary itself — so the
+guidance was the problem, not the individual rows. `CLAUDE.md` said "rows of
+options scroll, never wrap". It now distinguishes: a closed vocabulary the user
+must choose from wraps and is visible in full; filters and navigation, where the
+first few are the common ones, may scroll.
+
+The category block costs 200px instead of 44px. That is the same trade the
+colour grid made, and the same answer: a tall control beats an invisible one.

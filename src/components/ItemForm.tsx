@@ -396,24 +396,27 @@ function CategoryRow({
   value: Category;
   onChange: (c: Category) => void;
 }) {
-  const row = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const container = row.current;
-    const chip = container?.querySelector<HTMLElement>('[data-on="true"]');
-    if (!container || !chip) return;
-    container.scrollLeft = chip.offsetLeft - (container.clientWidth - chip.offsetWidth) / 2;
-  }, [value]);
-
+  /*
+   * Wraps, it does not scroll.
+   *
+   * As a `.scroll-row` at 430px this showed Tops, Bottoms, Dresses and
+   * Outerwear — and cut Shoes off at the right edge, with nine of the thirteen
+   * categories invisible. Reported as "shoes are missing"; they were there, a
+   * sideways drag away, which is the same thing as missing. A closed
+   * vocabulary the user must choose one of has to be visible in full; scrolling
+   * is for filters and navigation, where the first few are the common ones and
+   * the rest are a bonus.
+   *
+   * Costs two extra rows of height and is worth it.
+   */
   return (
-    <div ref={row} className="scroll-row relative py-0.5">
+    <div className="flex flex-wrap gap-2 py-0.5">
       {CATEGORIES.map((c) => {
         const on = c === value;
         return (
           <button
             key={c}
             type="button"
-            data-on={on}
             aria-pressed={on}
             onClick={() => onChange(c)}
             className={`chip tap ${on ? "chip-on" : ""}`}

@@ -112,8 +112,15 @@ visible. It is now 173px. That is the standard.
   indicator. Fixed elements at the bottom must pad by
   `env(safe-area-inset-bottom)`.
 - **Tap targets are >= 44px.** Use the `tap` utility or `min-h-11`.
-- **Rows of options scroll, never wrap** — `.scroll-row` with `.chip` children.
-  Two rows of wrapped chips cost a row of garments.
+- **A closed vocabulary wraps; filters and navigation scroll.** This rule used
+  to read "rows of options scroll, never wrap", and it was wrong in a way that
+  cost real usability twice. If the user must pick one of a fixed set — the
+  thirteen categories, the twenty colours — every option has to be on screen:
+  as a `.scroll-row` at 430px the category row showed four and cut Shoes off at
+  the right edge, which was reported as shoes being missing, and an option a
+  sideways drag away *is* missing. Use `flex flex-wrap gap-2`. Where the row is
+  filters or navigation — the closet's category chips, the outfit filters — the
+  first few are the common ones and `.scroll-row` is right.
 - **An action inside a `.scroll-row` goes first, never last.** The row grows
   with its content, so a trailing action walks off the right edge once there are
   enough items and can only be found by discovering that the row scrolls. This
