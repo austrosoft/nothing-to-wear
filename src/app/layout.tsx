@@ -32,6 +32,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // form-filling tools add things like __gcruniqueid) into the markup before
     // React hydrates, which React then reports as a server/client mismatch.
     // It is not ours and nothing is broken by it.
+    //
+    // suppressHydrationWarning only covers THIS element's own attributes and
+    // text, not its descendants, so an extension that decorates a <form> or an
+    // <input> still warns in dev. There is no root-level switch for that; the
+    // warning is dev-only and harmless, and scattering the prop over every
+    // form control to silence someone else's extension is not worth it.
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
         {/*
