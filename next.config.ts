@@ -43,6 +43,26 @@ function lanOrigins() {
  * costs more time than any bug does, so every page prints what it is running.
  */
 function buildStamp() {
+  /*
+   * A deploy platform builds from a tarball, not a git checkout, so `git
+   * rev-parse` fails there and the stamp read "nogit" in production — which is
+   * the one place it matters. Chasing "is the fix actually live?" without an
+   * answer cost real time today, twice.
+   *
+   * Railway injects the commit it built from; other platforms use the names
+   * below. Fall back to git only when none of them is present, which is the
+   * local case.
+   */
+  const fromPlatform =
+    process.env.RAILWAY_GIT_COMMIT_SHA ??
+    process.env.VERCEL_GIT_COMMIT_SHA ??
+    process.env.GITHUB_SHA ??
+    process.env.SOURCE_COMMIT;
+  if (fromPlatform) {
+    const started = new Date().toISOString().replace("T", " ").slice(5, 16);
+    return `${fromPlatform.slice(0, 7)} · ${started}`;
+  }
+
   let sha = "nogit";
   try {
     sha = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })

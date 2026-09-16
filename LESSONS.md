@@ -65,6 +65,15 @@ that proves it, and that command should have been run.
 - Navigation measured against a local server on the same machine reports
   "instant" for everything, because there is no network and no distance.
 
+## A module that runs on import cannot be tested
+
+`scripts/backup.ts` dispatched its CLI at the top level, so
+`import { snapshot } from "./scripts/backup"` took an unasked-for snapshot and
+then called `process.exit` — silently killing the importing process. It was
+found by writing a test that imported it, and it would never have been found by
+running it. Guard CLI dispatch behind a check that the file is the program being
+run.
+
 ## Two agents editing the same live config is an outage waiting to happen
 
 A healthcheck path was pointed at a deliberately non-existent route as a

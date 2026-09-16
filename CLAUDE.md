@@ -196,6 +196,22 @@ is worth ~120px of Safari chrome. That is the intended way to use it.
 ## Commands
 
 ```bash
+npx tsx scripts/backup.ts drill   # destroy the closet and put it back
+```
+
+**A backup nobody has restored is not a backup, it is a file.** `drill` takes a
+snapshot *while 200 writes are in flight*, then deletes the database and every
+photo, restores, and compares item-for-item and file-for-file. It fails loudly
+if anything comes back different. Run it after any change to storage or the
+schema, and before trusting the backups on a closet that matters.
+
+`snapshot` uses `VACUUM INTO`, not a file copy. Copying `clother.db` with `cp`
+is the obvious thing and it is wrong: a copy taken mid-write can be torn across
+the database and its `-wal`/`-shm` sidecars. Restore deletes those sidecars
+before putting the file back, because a journal left beside a restored database
+describes different data.
+
+```bash
 npm run dev       # localhost only
 npm run dev:lan   # 0.0.0.0 + prints LAN URL and a QR code for your phone
 npm run check     # types, lint, pipeline smoke test, production build
