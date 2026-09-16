@@ -11,8 +11,20 @@
  * re-exports these so existing server-side imports keep working.
  */
 
-/** What is kept on disk per photo. `original` is the untouched upload. */
-export type Variant = "full" | "thumb" | "cutout" | "original";
+/**
+ * What is kept on disk per photo. `original` is the untouched upload.
+ *
+ * `card` is the one to reach for in any grid. `cutout` is a PNG at the full
+ * resolution of the source photo, because that is what preserves a clean alpha
+ * edge for a board or a detail view — but a 12MP phone photo makes a cutout of
+ * megabytes, and a closet grid was loading one per card into a box about 140px
+ * wide. The download is the smaller half of the cost: decoding a 3024x4032 PNG
+ * costs the phone's main thread tens of milliseconds per card, which is what
+ * made scrolling and tapping feel choppy.
+ *
+ * `card` is the same cutout as WebP with alpha, sized for a grid cell.
+ */
+export type Variant = "full" | "thumb" | "cutout" | "card" | "original";
 
 /**
  * URL for a stored rendition. Asking for `cutout` is always safe — the route

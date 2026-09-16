@@ -93,7 +93,7 @@ function SlotTile({
             // optimizer refuses local IPs — which is how the phone connects.
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={imageUrl(imageId, "cutout")}
+              src={imageUrl(imageId, "card")}
               alt=""
               loading="lazy"
               className="size-full object-contain p-1"

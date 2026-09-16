@@ -41,6 +41,8 @@ const EXT_FOR_MIME: Record<string, string> = {
 
 function variantPath(id: string, variant: Variant, originalExt?: string) {
   if (variant === "original") return path.join(UPLOADS_DIR, `${id}.original.${originalExt ?? "bin"}`);
+  // Only `cutout` is PNG. `card` is deliberately WebP: it carries the same
+  // alpha channel at a fraction of the bytes and decode cost.
   const ext = variant === "cutout" ? "png" : "webp";
   return path.join(UPLOADS_DIR, `${id}.${variant}.${ext}`);
 }
@@ -196,6 +198,37 @@ export async function applyUprightRotation(id: string, degrees: number): Promise
 export async function writeVariant(id: string, variant: Variant, data: Buffer) {
   await fs.mkdir(UPLOADS_DIR, { recursive: true });
   await fs.writeFile(variantPath(id, variant), data);
+}
+
+/**
+ * The longest edge of a `card` rendition.
+ *
+ * A closet cell is about 140px wide on a 430px phone; 360 covers a 2x screen
+ * with room to spare, and is still two orders of magnitude cheaper than the
+ * full-resolution cutout it is derived from.
+ */
+export const CARD_PX = 360;
+
+/**
+ * Derives the grid-sized cutout from the full one, writes it, returns it.
+ *
+ * Done lazily on first request rather than at upload time so that every photo
+ * already in the closet gets one without a backfill, and so a failure here
+ * degrades to serving something larger rather than to a missing image.
+ */
+export async function buildCardRendition(id: string): Promise<Buffer | null> {
+  const source = await readVariant(id, "cutout");
+  if (!source) return null;
+
+  const card = await sharp(source)
+    .resize(CARD_PX, CARD_PX, { fit: "inside", withoutEnlargement: true })
+    // alphaQuality high, quality moderate: the edge of a cutout is what the
+    // eye judges, and a soft edge is what makes a cheap cutout look cheap.
+    .webp({ quality: 80, alphaQuality: 95, effort: 4 })
+    .toBuffer();
+
+  await writeVariant(id, "card", card);
+  return card;
 }
 
 export async function hasVariant(id: string, variant: Variant) {

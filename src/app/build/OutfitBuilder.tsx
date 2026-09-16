@@ -428,7 +428,7 @@ function BoardStrip({
                 >
                   {imageId ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={imageUrl(imageId, "cutout")} alt="" className="size-full object-contain" />
+                    <img src={imageUrl(imageId, "card")} alt="" className="size-full object-contain" />
                   ) : null}
                 </span>
               );
