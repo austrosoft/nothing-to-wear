@@ -411,7 +411,18 @@ export function validateOutfits(
 
     const wearable = usedSlots.has("dress") || (usedSlots.has("top") && usedSlots.has("bottom"));
     if (!wearable) {
-      warnings.push(`Dropped "${proposal.name}" — what survived wasn't a complete outfit.`);
+      /*
+       * Names the gap, not the discarded proposal.
+       *
+       * This said: Dropped "The Only Card On The Table" — what survived wasn't
+       * a complete outfit. That is the model's internal working shown to
+       * someone who never asked for it, and it reads like a malfunction. It
+       * appears exactly when a closet is half catalogued, which is everyone's
+       * first day.
+       *
+       * What the person can act on is that there is nothing here to wear yet.
+       */
+      warnings.push("Not enough in the closet yet to finish that one — add a few more pieces.");
       continue;
     }
 
