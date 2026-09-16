@@ -106,7 +106,7 @@ async function main() {
    * itself rather than being silently skipped — a test that quietly stops
    * testing is worse than one that fails.
    */
-  process.env.CLOTHER_CUTOUTS = "on";
+  process.env.CLOTHER_CUTOUT = "auto";
   assert.ok(await ensureCutout(ingested.image.id), "background cutout should succeed here");
   assert.ok(await readVariant(ingested.image.id, "cutout"), "cutout missing after the pass");
   // Calling again must not redo the work.

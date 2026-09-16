@@ -144,13 +144,20 @@ export async function cutoutState(imageId: string): Promise<CutoutState> {
  * horizontal the way I took the image." Rotation is on the upload path;
  * cutouts are not.
  *
- * Set CLOTHER_CUTOUTS=on to re-enable, once there is either a bigger container
- * or a smaller model. Everything downstream already copes: `/api/images`
- * serves the thumb or full rendition when no cutout exists, so the closet
- * simply shows the photo instead of the cut.
+ * Set CLOTHER_CUTOUT to a strategy ("auto", "model", "floodfill") to re-enable,
+ * once there is either a bigger container or a smaller model. Everything
+ * downstream already copes: `/api/images` serves the thumb or full rendition
+ * when no cutout exists, so the closet simply shows the photo instead of the
+ * cut.
+ *
+ * ONE variable, the same one `cutout()` reads. A separate CLOTHER_CUTOUTS was
+ * briefly added here and that was a mistake: two switches differing by one
+ * letter, either of which silently wins, is how someone later spends an hour
+ * wondering why the setting they changed did nothing.
  */
 export function cutoutsEnabled(): boolean {
-  return process.env.CLOTHER_CUTOUTS?.trim().toLowerCase() === "on";
+  const configured = process.env.CLOTHER_CUTOUT?.trim().toLowerCase() ?? "none";
+  return configured !== "none" && configured !== "off" && configured !== "";
 }
 
 /**

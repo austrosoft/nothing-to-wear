@@ -174,8 +174,10 @@ const STRATEGIES: Record<string, CutoutStrategy> = {
  * Set `CLOTHER_CUTOUT=none` to disable, or name a strategy to force it.
  */
 export async function cutout(input: Buffer): Promise<CutoutResult | null> {
-  const configured = process.env.CLOTHER_CUTOUT ?? "auto";
-  if (configured === "none") return null;
+  // Default "none", not "auto". The model OOM-killed the production container
+  // on every upload, so this stays off unless someone deliberately asks for it.
+  const configured = (process.env.CLOTHER_CUTOUT ?? "none").trim().toLowerCase();
+  if (configured === "none" || configured === "off" || configured === "") return null;
 
   // `auto` tries the model first and falls back to the flood fill, which still
   // does well on the plain background the model is overkill for — and is the
