@@ -36,7 +36,8 @@ Rules:
 - Never invent a brand, size or care instruction. Report those only when text is legible in the photo; otherwise null.
 - Seasons means genuinely wearable, not theoretically possible. A linen shirt is spring and summer, not all four.
 - styleDescription is the field that matters most. It is the only thing the stylist sees when deciding whether this piece belongs in an outfit, so write about silhouette, texture, how the colour behaves next to other colours, and the occasions it suits. Avoid restating the structured fields.
-- Set confidence below 0.5 when the photo is blurry, badly lit, or the garment is folded such that you are guessing at its shape.`;
+- Set confidence below 0.5 when the photo is blurry, badly lit, or the garment is folded such that you are guessing at its shape.
+- uprightRotation is about the garment, not the photo. Cameras record which way they were held; nothing records which way a jumper was lying on a rug. Say what turn would put its neckline or waistband at the top, so every piece in the closet hangs the same way.`;
 
 function paletteHint(palette: PaletteEntry[]) {
   if (!palette.length) return "";

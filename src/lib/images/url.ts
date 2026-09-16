@@ -11,8 +11,8 @@
  * re-exports these so existing server-side imports keep working.
  */
 
-/** Derived renditions kept on disk next to the original. */
-export type Variant = "full" | "thumb" | "cutout";
+/** What is kept on disk per photo. `original` is the untouched upload. */
+export type Variant = "full" | "thumb" | "cutout" | "original";
 
 /**
  * URL for a stored rendition. Asking for `cutout` is always safe — the route

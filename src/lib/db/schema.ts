@@ -16,6 +16,14 @@ export const images = sqliteTable(
     height: integer("height").notNull(),
     bytes: integer("bytes").notNull(),
     sha256: text("sha256").notNull(),
+    /** Extension of the retained original upload, e.g. "jpg". */
+    originalExt: text("original_ext"),
+    /**
+     * Degrees clockwise already applied to the renditions to stand the garment
+     * upright. EXIF cannot express this — it describes how the camera was held,
+     * not how the garment was lying.
+     */
+    uprightRotation: integer("upright_rotation").notNull().default(0),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("images_sha256_idx").on(t.sha256)],

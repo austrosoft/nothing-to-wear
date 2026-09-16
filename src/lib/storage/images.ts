@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { eq } from "drizzle-orm";
 import { DATA_DIR, getDb, schema } from "@/lib/db";
 import { imageUrl, type Variant } from "@/lib/images/url";
+import { eq as whereEq } from "drizzle-orm";
 
 // Re-exported so server-side callers can keep importing from one place. Client
 // components must import from "@/lib/images/url" directly — this module pulls
@@ -15,7 +16,7 @@ export type { Variant };
 
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
-const VARIANT_WIDTH: Record<Exclude<Variant, "cutout">, number> = {
+const VARIANT_WIDTH: Record<"full" | "thumb", number> = {
   full: 1400,
   thumb: 500,
 };
@@ -29,9 +30,53 @@ export const ACCEPTED_MIME = new Set([
   "image/avif",
 ]);
 
-function variantPath(id: string, variant: Variant) {
+const EXT_FOR_MIME: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/avif": "avif",
+};
+
+function variantPath(id: string, variant: Variant, originalExt?: string) {
+  if (variant === "original") return path.join(UPLOADS_DIR, `${id}.original.${originalExt ?? "bin"}`);
   const ext = variant === "cutout" ? "png" : "webp";
   return path.join(UPLOADS_DIR, `${id}.${variant}.${ext}`);
+}
+
+/**
+ * Writes `full` and `thumb` from a source buffer, optionally standing the
+ * garment upright first. Separate from saveImage so renditions can be rebuilt
+ * from the retained original after the vision pass reports which way is up.
+ */
+async function writeRenditions(id: string, source: Buffer, rotate = 0) {
+  const base = sharp(source, { failOn: "none" }).autoOrient().rotate(rotate);
+
+  let bytes = 0;
+  let width = 0;
+  let height = 0;
+
+  for (const variant of ["full", "thumb"] as const) {
+    const { data, info } = await base
+      .clone()
+      .resize({ width: VARIANT_WIDTH[variant], withoutEnlargement: true })
+      .webp({ quality: variant === "thumb" ? 78 : 88 })
+      .toBuffer({ resolveWithObject: true });
+    await fs.writeFile(variantPath(id, variant), data);
+    if (variant === "full") {
+      bytes = data.length;
+      // Measured from what was actually written, never predicted from the
+      // source. metadata() on a pipeline reports the INPUT dimensions —
+      // auto-orientation shows up only under `meta.autoOrient`, and an explicit
+      // rotate() shows up nowhere at all. Predicting here is how the stored
+      // width and height end up transposed relative to the bytes on disk.
+      width = info.width;
+      height = info.height;
+    }
+  }
+
+  return { bytes, width, height };
 }
 
 /**
@@ -39,7 +84,7 @@ function variantPath(id: string, variant: Variant) {
  * renditions, and records the row. Identical bytes reuse the existing row so
  * re-uploading the same photo doesn't duplicate the closet.
  */
-export async function saveImage(input: Buffer) {
+export async function saveImage(input: Buffer, mimeType = "image/jpeg") {
   const db = await getDb();
   const sha256 = crypto.createHash("sha256").update(input).digest("hex");
 
@@ -52,26 +97,20 @@ export async function saveImage(input: Buffer) {
 
   await fs.mkdir(UPLOADS_DIR, { recursive: true });
   const id = nanoid(16);
+  const originalExt = EXT_FOR_MIME[mimeType] ?? "bin";
 
-  // Phone photos arrive sideways without this: the pixels are landscape and an
-  // EXIF tag says how to turn them. `autoOrient()` applies that tag.
-  const base = sharp(input, { failOn: "none" }).autoOrient();
-  const meta = await base.metadata();
-  // ...but metadata() still describes the stored pixels, so the dimensions to
-  // record are the ones auto-orientation will actually produce.
+  // Keep the upload. Every later derivation — a background cutout, an
+  // orientation correction, a better model — works from this rather than from
+  // a lossy rendition, and nothing has to be re-photographed.
+  await fs.writeFile(variantPath(id, "original", originalExt), input);
+
+  // metadata() describes the stored pixels; auto-orientation will change them,
+  // so record the dimensions it will actually produce.
+  const meta = await sharp(input, { failOn: "none" }).metadata();
   const width = meta.autoOrient?.width ?? meta.width ?? 0;
   const height = meta.autoOrient?.height ?? meta.height ?? 0;
 
-  let bytes = 0;
-  for (const variant of ["full", "thumb"] as const) {
-    const out = await base
-      .clone()
-      .resize({ width: VARIANT_WIDTH[variant], withoutEnlargement: true })
-      .webp({ quality: variant === "thumb" ? 78 : 88 })
-      .toBuffer();
-    await fs.writeFile(variantPath(id, variant), out);
-    if (variant === "full") bytes = out.length;
-  }
+  const { bytes } = await writeRenditions(id, input);
 
   const [row] = await db
     .insert(schema.images)
@@ -83,6 +122,7 @@ export async function saveImage(input: Buffer) {
       height,
       bytes,
       sha256,
+      originalExt,
       createdAt: Math.floor(Date.now() / 1000),
     })
     .returning();
@@ -92,10 +132,43 @@ export async function saveImage(input: Buffer) {
 
 export async function readVariant(id: string, variant: Variant): Promise<Buffer | null> {
   try {
+    if (variant === "original") {
+      const db = await getDb();
+      const [row] = await db
+        .select()
+        .from(schema.images)
+        .where(whereEq(schema.images.id, id))
+        .limit(1);
+      if (!row?.originalExt) return null;
+      return await fs.readFile(variantPath(id, "original", row.originalExt));
+    }
     return await fs.readFile(variantPath(id, variant));
   } catch {
     return null;
   }
+}
+
+/**
+ * Re-derives the renditions from the retained original, standing the garment
+ * upright. Called after the vision pass, which is the only thing that knows
+ * which way up a garment lying on a floor actually is.
+ */
+export async function applyUprightRotation(id: string, degrees: number): Promise<boolean> {
+  if (degrees % 360 === 0) return false;
+  const original = await readVariant(id, "original");
+  if (!original) return false;
+
+  const { bytes, width, height } = await writeRenditions(id, original, degrees);
+
+  const db = await getDb();
+  await db
+    .update(schema.images)
+    .set({ uprightRotation: degrees, bytes, width, height })
+    .where(whereEq(schema.images.id, id));
+
+  // A cutout derived before the rotation no longer matches the renditions.
+  await fs.rm(variantPath(id, "cutout"), { force: true });
+  return true;
 }
 
 export async function writeVariant(id: string, variant: Variant, data: Buffer) {

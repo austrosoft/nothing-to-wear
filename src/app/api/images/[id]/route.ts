@@ -1,5 +1,6 @@
 import { fail, handleError } from "@/lib/api";
 import { readVariant, type Variant } from "@/lib/storage/images";
+import { ensureCutout } from "@/lib/vision/queue";
 
 export const runtime = "nodejs";
 
@@ -13,9 +14,15 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     const variant = (VARIANTS.has(requested as Variant) ? requested : "full") as Variant;
 
     let bytes = await readVariant(id, variant);
-    // A cutout is only generated when the cut looked clean — fall back rather
-    // than 404 so callers can always ask for one.
-    if (!bytes && variant === "cutout") bytes = await readVariant(id, "full");
+
+    // Cutouts are made off the upload path, so the first request for one may
+    // arrive before it exists. Start it, serve the full photo meanwhile, and
+    // let the caller ask again — an image that is merely not ready yet must not
+    // look like a missing one.
+    if (!bytes && variant === "cutout") {
+      void ensureCutout(id);
+      bytes = await readVariant(id, "full");
+    }
     if (!bytes) return fail("Image not found", 404);
 
     return new Response(new Uint8Array(bytes), {

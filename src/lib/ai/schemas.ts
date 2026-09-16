@@ -48,6 +48,14 @@ export const GarmentAnalysisSchema = z.object({
         "when to reach for it. This is the text the stylist reads when building outfits, so be " +
         "concrete about silhouette, texture and colour behaviour.",
     ),
+  uprightRotation: z
+    .enum(["0", "90", "180", "270"])
+    .describe(
+      "Degrees clockwise this photo must be turned for the garment to stand upright — " +
+        "neckline, waistband or toe-to-heel line at the top. Judge the garment itself, " +
+        "not the photo's framing: a t-shirt lying sideways on a floor needs turning even " +
+        "though the photo is the right way up. Answer 0 when it is already upright.",
+    ),
   confidence: z
     .number()
     .min(0)

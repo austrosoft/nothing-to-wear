@@ -9,6 +9,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import sharp from "sharp";
 import { ingestPhoto } from "@/lib/pipeline/ingest";
+import { applyUprightRotation } from "@/lib/storage/images";
+import { ensureCutout } from "@/lib/vision/queue";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import * as tbl from "@/lib/db/schema";
+
+async function getImageRow(id: string) {
+  const db = await getDb();
+  const [row] = await db.select().from(tbl.images).where(eq(tbl.images.id, id)).limit(1);
+  if (!row) throw new Error(`image ${id} vanished`);
+  return row;
+}
 import { extractPalette } from "@/lib/vision/palette";
 import { createItem, deleteItem, getItem, listItems, updateItem } from "@/lib/items/repo";
 import { readVariant } from "@/lib/storage/images";
@@ -61,23 +73,77 @@ async function rotatedGarmentPhoto() {
 async function main() {
   const photo = await fakeGarmentPhoto();
 
-  // ---- capture + clean up -------------------------------------------------
+  // ---- capture ------------------------------------------------------------
+  // Capture is renditions only. The cutout is deliberately NOT on this path:
+  // it took 3-4.5s per photo and made every capture wait on it.
   const ingested = await ingestPhoto(photo, "image/jpeg");
-  console.log(
-    `ingest: image=${ingested.image.id} cutout=${ingested.hasCutout}` +
-      (ingested.cutoutCoverage ? ` coverage=${(ingested.cutoutCoverage * 100).toFixed(1)}%` : ""),
-  );
-  assert.ok(ingested.hasCutout, "expected a cutout on a plain background");
+  console.log(`ingest: image=${ingested.image.id}`);
+  assert.equal(ingested.hasCutout, false, "capture must not produce a cutout synchronously");
 
-  // The garment is 420x520 of an 800x800 frame, so ~66% of the frame is background.
-  assert.ok(
-    ingested.cutoutCoverage! > 0.55 && ingested.cutoutCoverage! < 0.75,
-    `cutout coverage ${ingested.cutoutCoverage} is outside the expected range`,
-  );
-
-  for (const variant of ["full", "thumb", "cutout"] as const) {
-    assert.ok(await readVariant(ingested.image.id, variant), `missing ${variant} rendition`);
+  for (const variant of ["full", "thumb", "original"] as const) {
+    assert.ok(await readVariant(ingested.image.id, variant), `missing ${variant}`);
   }
+  // The original must be the bytes that were uploaded, not a re-encode —
+  // everything derived later depends on it.
+  assert.deepEqual(
+    await readVariant(ingested.image.id, "original"),
+    photo,
+    "the retained original must be byte-identical to the upload",
+  );
+  assert.ok(
+    !(await readVariant(ingested.image.id, "cutout")),
+    "no cutout should exist until the background pass runs",
+  );
+
+  // ---- background cutout --------------------------------------------------
+  assert.ok(await ensureCutout(ingested.image.id), "background cutout should succeed here");
+  assert.ok(await readVariant(ingested.image.id, "cutout"), "cutout missing after the pass");
+  // Calling again must not redo the work.
+  assert.ok(await ensureCutout(ingested.image.id), "a second call should be a no-op");
+  console.log("background cutout: produced and idempotent");
+
+  // ---- upright rotation ---------------------------------------------------
+  // A garment lying sideways on a floor: EXIF says nothing, the vision pass does.
+  // Deliberately a NON-SQUARE fixture — on the square one the transpose
+  // assertion below holds whatever the code does, and proves nothing.
+  const wide = await sharp({
+    create: { width: 900, height: 600, channels: 3, background: "#eae6df" },
+  })
+    .composite([
+      {
+        input: await sharp({
+          create: { width: 520, height: 300, channels: 4, background: "#8c4a32" },
+        })
+          .png()
+          .toBuffer(),
+        top: 150,
+        left: 190,
+      },
+    ])
+    .jpeg()
+    .toBuffer();
+  const wideIngest = await ingestPhoto(wide, "image/jpeg");
+  await ensureCutout(wideIngest.image.id);
+
+  const beforeRotate = await sharp((await readVariant(wideIngest.image.id, "full"))!).metadata();
+  assert.ok(beforeRotate.width !== beforeRotate.height, "fixture must not be square");
+  assert.ok(await applyUprightRotation(wideIngest.image.id, 90), "rotation should apply");
+  const afterRotate = await sharp((await readVariant(wideIngest.image.id, "full"))!).metadata();
+  assert.equal(afterRotate.width, beforeRotate.height, "90 degrees must transpose the rendition");
+  assert.equal(afterRotate.height, beforeRotate.width, "90 degrees must transpose the rendition");
+  assert.ok(
+    !(await readVariant(wideIngest.image.id, "cutout")),
+    "a rotation must discard the cutout it invalidates",
+  );
+  // The row must agree with the bytes, or the grid lays out against stale sizes.
+  const rotatedRow = await getImageRow(wideIngest.image.id);
+  assert.equal(rotatedRow.width, afterRotate.width, "row width must follow the rotation");
+  assert.equal(rotatedRow.height, afterRotate.height, "row height must follow the rotation");
+  assert.equal(rotatedRow.uprightRotation, 90, "the applied rotation must be recorded");
+  console.log(
+    `upright rotation: ${beforeRotate.width}x${beforeRotate.height} -> ${afterRotate.width}x${afterRotate.height}, stale cutout dropped`,
+  );
+  await ensureCutout(wideIngest.image.id);
 
   // Re-ingesting identical bytes must reuse the row rather than duplicate it.
   const again = await ingestPhoto(photo, "image/jpeg");
@@ -88,7 +154,7 @@ async function main() {
   // produces, so the mask was built at the pre-rotation size and sharp rejected
   // the composite. Every portrait photo silently kept its background.
   const rotated = await ingestPhoto(await rotatedGarmentPhoto(), "image/jpeg");
-  assert.ok(rotated.hasCutout, "a portrait (EXIF-rotated) photo must still get a cutout");
+  assert.ok(await ensureCutout(rotated.image.id), "an EXIF-rotated photo must still cut out");
   const rotatedFull = await readVariant(rotated.image.id, "full");
   const rotatedMeta = await sharp(rotatedFull!).metadata();
   assert.ok(
@@ -97,10 +163,7 @@ async function main() {
   );
   assert.equal(rotated.image.width, rotatedMeta.width, "row width must be the post-rotation width");
   assert.equal(rotated.image.height, rotatedMeta.height, "row height must be the post-rotation height");
-  console.log(
-    `exif rotation: ${rotatedMeta.width}x${rotatedMeta.height} portrait, ` +
-      `cutout coverage ${(rotated.cutoutCoverage! * 100).toFixed(1)}%`,
-  );
+  console.log(`exif rotation: ${rotatedMeta.width}x${rotatedMeta.height} portrait, cutout produced`);
 
   // ---- palette, measured off the cutout so it reads fabric not floor ------
   const cut = await readVariant(ingested.image.id, "cutout");
@@ -164,14 +227,28 @@ async function main() {
   console.log("\nAll pipeline checks passed.");
 }
 
+/**
+ * Cleanup must happen before the exit, not in a `finally` after it: calling
+ * process.exit() inside `.then()` kills the process before a trailing
+ * `.finally()` ever runs, so the scratch database survived every successful
+ * run. The next run then reused it, found a cutout that dedupe had preserved
+ * from last time, and failed an assertion about freshly ingested state — a
+ * flake with nothing to do with the code under test.
+ */
+async function cleanup() {
+  const dir = process.env.CLOTHER_DATA_DIR;
+  if (dir?.includes("smoke")) {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 main()
-  .then(() => process.exit(0))
+  .then(async () => {
+    await cleanup();
+    process.exit(0);
+  })
   .catch(async (err) => {
     console.error("\nSmoke test failed:\n", err);
+    await cleanup();
     process.exit(1);
-  })
-  .finally(async () => {
-    if (process.env.CLOTHER_DATA_DIR?.includes("smoke")) {
-      await fs.rm(process.env.CLOTHER_DATA_DIR, { recursive: true, force: true });
-    }
   });
