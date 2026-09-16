@@ -777,7 +777,7 @@ function CameraGlyph({ className }: { className: string }) {
 function src(draft: Draft, variant: "thumb" | "full") {
   if (!draft.imageId) return draft.preview;
   if (!draft.hasCutout) return imageUrl(draft.imageId, variant);
-  return imageUrl(draft.imageId, variant === "thumb" ? "card" : "detail");
+  return imageUrl(draft.imageId, variant === "thumb" ? "chip" : "detail");
 }
 
 /** Unwraps the `{ ok, data }` envelope every API route returns. */

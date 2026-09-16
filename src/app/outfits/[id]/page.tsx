@@ -93,7 +93,7 @@ function PieceRow({ piece }: { piece: Outfit["pieces"][number] }) {
             // Next optimizer refuses local IPs — which is how the phone connects.
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={imageUrl(imageId, "card")}
+              src={imageUrl(imageId, "chip")}
               alt={piece.item.name}
               loading="lazy"
               className="size-full object-contain p-1"

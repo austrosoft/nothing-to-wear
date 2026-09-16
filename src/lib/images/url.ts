@@ -24,16 +24,34 @@
  *
  * `card` is the same cutout as WebP with alpha, sized for a grid cell.
  */
-export type Variant = "full" | "thumb" | "cutout" | "card" | "detail" | "original";
+export type Variant =
+  | "full"
+  | "thumb"
+  | "cutout"
+  | "chip"
+  | "card"
+  | "detail"
+  | "original";
 
 /**
  * Nothing in the UI should request `cutout` directly.
  *
- * The phone is 430 CSS px wide, so even a full-bleed image never needs more
- * than about 1290 device pixels. `card` covers grids, boards and tiles;
- * `detail` covers a single large image. `cutout` stays as the full-resolution
- * source the others are derived from, and as what a future try-on renderer or
- * an export would want — not as something to put in an <img>.
+ * The three cut sizes are picked from real measurements on the target phone at
+ * devicePixelRatio 3, not from round numbers:
+ *
+ *   chip    <=64px boxes — the outfit piece list, draft strips.  64*3  = 192
+ *   card    the closet grid cell. Screen is px-4 and the grid is
+ *           grid-cols-2 gap-3, so (430-32-12)/2 = 193px, less p-1.5
+ *           = 181px of image.                                    181*3 = 543
+ *   detail  a full-bleed single image.                           430*3 = 1290
+ *
+ * One size cannot serve all three: 560 into a 56px chip is over three times
+ * more than that box can show, and 360 into the grid cell is two thirds of what
+ * it needs and looks soft on the device this app is designed for. Both of those
+ * are failures, in opposite directions, and `scripts/perf.mjs` checks for both.
+ *
+ * `cutout` stays as the full-resolution source these are derived from, and as
+ * what an export or a future try-on renderer wants — never as an <img> src.
  */
 
 /**

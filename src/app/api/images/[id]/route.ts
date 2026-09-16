@@ -4,13 +4,14 @@ import { ensureCutout } from "@/lib/vision/queue";
 
 export const runtime = "nodejs";
 
-const VARIANTS = new Set<Variant>(["full", "thumb", "cutout", "card", "detail"]);
+const VARIANTS = new Set<Variant>(["full", "thumb", "cutout", "chip", "card", "detail"]);
 
 /** What each variant is actually encoded as on disk. */
 const CONTENT_TYPE: Record<Variant, string> = {
   full: "image/webp",
   thumb: "image/webp",
   cutout: "image/png",
+  chip: "image/webp",
   card: "image/webp",
   detail: "image/webp",
   original: "application/octet-stream",
@@ -30,7 +31,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
 
     // A card is derived from the cutout the first time it is asked for, so
     // photos already in the closet get one without a backfill.
-    if (!bytes && (variant === "card" || variant === "detail")) {
+    if (!bytes && (variant === "chip" || variant === "card" || variant === "detail")) {
       bytes = await buildCardRendition(id, variant);
       if (bytes) served = variant;
     }
@@ -45,7 +46,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
      * card, uncached, on every single visit. The stand-in exists to avoid a
      * hole in the grid, so it should be the cheapest thing that fills one.
      */
-    if (!bytes && (variant === "cutout" || variant === "card" || variant === "detail")) {
+    if (!bytes && variant !== "full" && variant !== "thumb" && variant !== "original") {
       void ensureCutout(id);
       // A detail view is large, so its stand-in is the full rendition; a grid
       // cell is small, so its stand-in is the thumb. Both are cheap relative to
@@ -61,7 +62,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     if (!bytes) return fail("Image not found", 404);
 
     const notReady =
-      (variant === "cutout" || variant === "card" || variant === "detail") && served !== variant;
+      variant !== "full" && variant !== "thumb" && variant !== "original" && served !== variant;
 
     return new Response(new Uint8Array(bytes), {
       headers: {

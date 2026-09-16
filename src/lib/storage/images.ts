@@ -207,7 +207,10 @@ export async function writeVariant(id: string, variant: Variant, data: Buffer) {
  * with room to spare, and is still two orders of magnitude cheaper than the
  * full-resolution cutout it is derived from.
  */
-export const CARD_PX = 360;
+export const CARD_PX = 560;
+
+/** The longest edge of a `chip` rendition — boxes up to 64 CSS px at 3x. */
+export const CHIP_PX = 192;
 
 /**
  * The longest edge of a `detail` rendition.
@@ -225,14 +228,20 @@ export const DETAIL_PX = 1280;
  * already in the closet gets one without a backfill, and so a failure here
  * degrades to serving something larger rather than to a missing image.
  */
+const CUT_SIZE: Record<"chip" | "card" | "detail", number> = {
+  chip: CHIP_PX,
+  card: CARD_PX,
+  detail: DETAIL_PX,
+};
+
 export async function buildCardRendition(
   id: string,
-  variant: "card" | "detail" = "card",
+  variant: "chip" | "card" | "detail" = "card",
 ): Promise<Buffer | null> {
   const source = await readVariant(id, "cutout");
   if (!source) return null;
 
-  const px = variant === "detail" ? DETAIL_PX : CARD_PX;
+  const px = CUT_SIZE[variant];
   const built = await sharp(source)
     .resize(px, px, { fit: "inside", withoutEnlargement: true })
     // alphaQuality high, quality moderate: the edge of a cutout is what the

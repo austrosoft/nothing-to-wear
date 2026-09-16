@@ -131,15 +131,41 @@ async function findOversizedImages() {
       const r = img.getBoundingClientRect();
       if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
       if (!img.complete || !img.naturalWidth || r.width < 1) continue;
-      const needed = r.width * dpr;
+
+      /*
+       * Compare against the size the image is actually PAINTED at, not the box
+       * it sits in. Every image here is object-contain inside a square cell, so
+       * a portrait garment is letterboxed and paints far narrower than its box.
+       * Measuring against the box declares a correctly sized portrait image
+       * "soft" and would push every rendition up by a third for nothing — this
+       * check reported exactly that before it accounted for object-fit.
+       */
+      const fit = getComputedStyle(img).objectFit || "fill";
+      const box = { w: r.width, h: r.height };
+      let paintedW = box.w;
+      if (fit === "contain" || fit === "scale-down") {
+        const scale = Math.min(box.w / img.naturalWidth, box.h / img.naturalHeight);
+        paintedW = img.naturalWidth * (fit === "scale-down" ? Math.min(1, scale) : scale);
+      } else if (fit === "cover") {
+        const scale = Math.max(box.w / img.naturalWidth, box.h / img.naturalHeight);
+        paintedW = img.naturalWidth * scale;
+      }
+
+      const needed = paintedW * dpr;
+      if (needed < 1) continue;
       const ratio = img.naturalWidth / needed;
-      if (ratio > 2) {
+      // Both directions are defects. Too large wastes bytes and, worse, main
+      // thread time decoding. Too small is visibly soft on a 3x screen — which
+      // is the mistake that shipped when a "card" size was picked from a
+      // remembered 140px instead of the measured 181px cell.
+      if (ratio > 2 || ratio < 0.9) {
         out.push({
           src: (() => { try { const u = new URL(img.currentSrc || img.src); return u.pathname + u.search; }
                         catch { return img.currentSrc || img.src; } })(),
           natural: img.naturalWidth,
           displayed: Math.round(needed),
-          ratio: Number(ratio.toFixed(1)),
+          ratio: Number(ratio.toFixed(2)),
+          kind: ratio > 2 ? "oversized" : "soft",
         });
       }
     }
@@ -226,9 +252,9 @@ if (heaviest.largest.bytes > 0) {
 
 const allOversized = rows.flatMap((r) => r.oversized.map((o) => ({ page: r.label, ...o })));
 if (allOversized.length) {
-  console.log("\n  Images larger than the box they are drawn in:");
+  console.log("\n  Images that do not match the box they are drawn in:");
   for (const o of allOversized.slice(0, 12)) {
-    console.log(`    ${o.page.padEnd(8)} ${String(o.ratio).padStart(5)}x  ${o.natural}px into ${o.displayed}px   ${o.src}`);
+    console.log(`    ${o.page.padEnd(8)} ${o.kind.padEnd(9)} ${String(o.ratio).padStart(5)}x  ${o.natural}px into ${o.displayed}px   ${o.src}`);
   }
 }
 
@@ -237,7 +263,10 @@ const slow = rows.filter((r) => r.feedback === null || r.feedback > 200 || r.jan
 if (slow.length || allOversized.length) {
   const why = [
     slow.length ? `slow: ${slow.map((b) => b.label).join(", ")}` : null,
-    allOversized.length ? `${allOversized.length} oversized image(s)` : null,
+    allOversized.length
+      ? `${allOversized.filter((o) => o.kind === "oversized").length} oversized, ` +
+        `${allOversized.filter((o) => o.kind === "soft").length} soft image(s)`
+      : null,
   ].filter(Boolean).join("; ");
   console.log(`\n  FAIL — ${why}\n`);
   process.exit(1);

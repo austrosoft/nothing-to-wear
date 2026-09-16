@@ -53,14 +53,21 @@ never put image bytes in the database.
 **Never put `?v=cutout` in an `<img>`.** A cutout is a PNG at the full
 resolution of the source photo — right as the source the other renditions are
 derived from, and for a future try-on renderer or an export, and wrong in the
-UI. Every grid, board and tile uses `card` (360px WebP with alpha); a single
-large image uses `detail` (1280px, which is all a 430px screen at 3x can show).
+UI. There are three cut sizes, and they come from measuring the boxes on the target
+phone at devicePixelRatio 3 rather than from round numbers: `chip` (192px) for
+boxes up to 64px, `card` (560px) for the closet cell — `px-4` gutter and
+`grid-cols-2 gap-3` make that (430-32-12)/2 = 193px, less `p-1.5` — and
+`detail` (1280px) for a full-bleed image. A single size cannot serve all three:
+560 into a 56px chip is three times what that box can show, and 360 into the
+grid cell is two thirds of what it needs and looks soft.
 This is not a micro-optimisation: the closet was loading a multi-megabyte PNG
 per cell into a 140px box, and one page was doing it into a 56px box. The bytes
 were the smaller half — decoding a 3024x4032 PNG costs the phone's main thread
 tens of milliseconds *per image*, which is what "the buttons are laggy" turned
-out to mean. `scripts/perf.mjs` fails the build on any image more than 2x the
-size of its box.
+out to mean. `scripts/perf.mjs` fails on any image more than 2x, or less than
+0.9x, the size it is actually painted at — both directions are defects, and it
+accounts for `object-fit`, because a portrait garment letterboxed in a square
+cell paints far narrower than its box and a naive check calls it soft.
 
 **Mind the client/server module boundary.** `src/lib/storage/images.ts`,
 `src/lib/db/`, `src/lib/ai/` and `src/lib/vision/` import `sharp`, `node:fs` and
