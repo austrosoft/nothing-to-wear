@@ -50,7 +50,19 @@ function load(): Promise<RemoveBackground | null> {
     );
   }
 
-  loader ??= import("@imgly/background-removal-node")
+  /*
+   * `turbopackOptional` is what makes "optional" true rather than aspirational.
+   * A bundler resolves a dynamic import's specifier at BUILD time, so without
+   * this the whole app fails to compile when the package is absent — the
+   * try/catch below never runs, because there is no runtime to run it in. The
+   * comment suppresses the build error and lets the import throw at runtime,
+   * which is what the catch is for.
+   *
+   * This matters beyond tidiness: removing this AGPL-3.0 package is the
+   * documented first step before hosting Clother for anyone else, and that
+   * removal has to leave a working app rather than a broken build.
+   */
+  loader ??= import(/* turbopackOptional: true */ "@imgly/background-removal-node")
     .then((m) => m.removeBackground as RemoveBackground)
     .catch(() => null);
   return loader;

@@ -84,6 +84,13 @@ lazily imported from `model-cutout.ts` alone, so it can be removed or replaced
 without touching anything else — which is required before hosting this app for
 anyone but yourself.
 
+A lazy `import()` in a try/catch is **not** enough to make a dependency
+optional: bundlers resolve the specifier at build time, so a missing package
+fails the build and the catch never runs. That import carries a
+`turbopackOptional` comment, which is what actually makes it optional. Any
+future optional dependency needs the same, and needs testing by uninstalling
+it — `npm run check` with the package removed is the only thing that proves it.
+
 **Rendering an outfit goes through the renderer interface** in
 `src/lib/render/`. `collage` is the v1 implementation (composes the item photos
 into a board). A photoreal try-on renderer plugs in behind the same interface

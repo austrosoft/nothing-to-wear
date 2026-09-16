@@ -540,3 +540,31 @@ first few are the common ones, may scroll.
 
 The category block costs 200px instead of 44px. That is the same trade the
 colour grid made, and the same answer: a tall control beats an invisible one.
+
+
+## 20. "Optional" was a claim the code could not keep
+
+The app failed to build on the user's phone with
+`Module not found: Can't resolve '@imgly/background-removal-node'`.
+
+The immediate cause was mundane — the package was added in `d22133f` and they
+had pulled several times since without running `npm install`. The real problem
+was that this could break the build at all.
+
+`model-cutout.ts` imports the model lazily, inside a try/catch, and both the
+code comment and `LICENSING.md` described the dependency as optional: remove it
+and the pipeline falls back to the flood fill. That was never true. A bundler
+resolves a dynamic import's specifier at **build** time, so with the package
+uninstalled the whole app failed to compile and the catch never ran, because
+there was no runtime for it to run in.
+
+It matters more than a broken build, because removing that package is the
+documented first step before hosting Clother for anyone else — and a removal
+step that leaves an app that will not compile is not a removal step.
+
+`turbopackOptional` on the import is what makes it true. Verified the way the
+claim should have been verified in the first place: uninstall the package, build
+(clean), run the pipeline (passes, on the flood fill), reinstall, run again
+(passes, on the model). `serverExternalPackages` is also set, but that only
+keeps ~130MB of weights out of the bundle — it does not make anything optional,
+and the comment saying otherwise has been corrected.

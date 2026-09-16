@@ -61,6 +61,16 @@ function buildStamp() {
 }
 
 const nextConfig: NextConfig = {
+  /*
+   * Resolved by Node at runtime rather than bundled at build time.
+   *
+   * It ships ~130MB of model weights, which have no business going through a
+   * bundler. What makes the dependency genuinely optional is the
+   * `turbopackOptional` comment in model-cutout.ts, not this — this just keeps
+   * the weights out of the build output.
+   */
+  serverExternalPackages: ["@imgly/background-removal-node"],
+
   // Without this the phone gets HTML but no JavaScript. See lanOrigins().
   allowedDevOrigins: lanOrigins(),
 

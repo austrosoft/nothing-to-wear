@@ -40,6 +40,14 @@ One file: `src/lib/vision/model-cutout.ts`. Nothing else imports the
 dependency, and `cutout()` falls back to the flood fill when it is absent, so
 removal degrades rather than breaks.
 
+**This was verified rather than assumed, and it did not hold the first time.**
+A bundler resolves a dynamic import's specifier at build time, so an import
+inside a try/catch is not optional at all: with the package uninstalled the
+whole app failed to compile with `Module not found`, and the runtime fallback
+never ran because there was no runtime. The `turbopackOptional` comment on that
+import is what makes the claim true. Uninstalling the package now builds clean
+and passes the pipeline on the flood fill.
+
 Replace with a permissively licensed stack of the same class:
 
 - `onnxruntime-node` — MIT
