@@ -12,7 +12,7 @@
  * missed cutout is regenerated the next time the image is asked for.
  */
 import path from "node:path";
-import { fork } from "node:child_process";
+import { spawn } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
@@ -42,15 +42,26 @@ const WORKER = path.join(process.cwd(), "scripts", "cutout-worker.mjs");
  */
 function runInWorker(sourcePath: string, outPath: string): Promise<boolean> {
   return new Promise((resolve) => {
-    let child: ReturnType<typeof fork>;
+    let child: ReturnType<typeof spawn>;
     try {
-      child = fork(WORKER, [sourcePath, outPath], {
-        // execArgv is emptied deliberately. A worker thread was tried first and
-        // could not load the model at all — Next registers module-resolution
-        // hooks that a thread inherits, and the import came back as "Failed to
-        // load external module". A forked process with no inherited loader
-        // flags resolves the package the ordinary Node way.
-        execArgv: [],
+      /*
+       * spawn(node, [script]) rather than fork(script).
+       *
+       * fork() takes a module path, and Turbopack statically analyses that
+       * argument and tries to pull the target into the build graph — the
+       * production build failed with "Can't resolve './ROOT/scripts/
+       * cutout-worker.mjs'", and it kept failing when the path was assembled at
+       * runtime, because it then tried to resolve the whole directory. Passing
+       * the script as an ordinary argv entry gives the bundler nothing that
+       * looks like an import. "ipc" in stdio keeps the message channel fork()
+       * would have set up.
+       *
+       * A worker thread was tried before either: Next registers
+       * module-resolution hooks that a thread inherits, and the model import
+       * came back "Failed to load external module". A separate process with no
+       * inherited loader flags resolves it the ordinary Node way.
+       */
+      child = spawn(process.execPath, [WORKER, sourcePath, outPath], {
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       });
     } catch {
@@ -62,7 +73,7 @@ function runInWorker(sourcePath: string, outPath: string): Promise<boolean> {
     const finish = (value: boolean) => {
       if (settled) return;
       settled = true;
-      if (child.connected) child.kill();
+      child.kill();
       resolve(value);
     };
 
