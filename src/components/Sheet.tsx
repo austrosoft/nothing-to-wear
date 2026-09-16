@@ -47,7 +47,23 @@ export default function Sheet({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end">
+    /*
+     * The sheet bottoms out above the keyboard, not behind it.
+     *
+     * `--kb` as padding on the container, and the panel's max height reduced by
+     * the same amount. Without both, `max-h-[88dvh]` measured the whole screen:
+     * in the Build picker the sheet ran 333→932 while the keyboard covered
+     * everything below 552, so tapping the search box showed the field and hid
+     * every garment underneath it. That is what "I can't scroll" was — the
+     * scroll container was fine, its contents were off-screen.
+     *
+     * One change covers the item picker, the Add category and season sheets,
+     * and the delete confirmation, because all of them are this component.
+     */
+    <div
+      className="fixed inset-0 z-50 flex flex-col justify-end"
+      style={{ paddingBottom: "var(--kb, 0px)" }}
+    >
       <button
         aria-label="Close"
         // Literal black, not `--ink`: the ink token flips to near-white in dark
@@ -60,7 +76,15 @@ export default function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl
+        /*
+         * Inline, not a Tailwind arbitrary value. `max-h-[calc(88dvh-var(--kb))]`
+         * compiled to nothing — CSS calc() requires whitespace around its
+         * operators, and the class simply did not apply, silently. Measured
+         * max-height was `none`. Nothing here needs to override it, so a style
+         * attribute is both simpler and impossible to get subtly wrong.
+         */
+        style={{ maxHeight: "calc(88dvh - var(--kb, 0px))" }}
+        className="relative flex w-full flex-col overflow-hidden rounded-t-3xl
                    border border-edge bg-canvas shadow-[0_-8px_40px_rgb(0_0_0/0.18)]
                    sm:mx-auto sm:mb-6 sm:max-w-lg sm:rounded-3xl"
       >

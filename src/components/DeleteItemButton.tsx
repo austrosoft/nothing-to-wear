@@ -54,6 +54,10 @@ export default function DeleteItemButton({ id, name }: { id: string; name: strin
           aria-modal="true"
           aria-label="Delete this piece?"
           className="scrim z-50 flex items-end"
+          /* Bottom-anchored, so it has to clear the keyboard like every other
+             bottom-anchored thing in the app. This one is hand-rolled rather
+             than a <Sheet>, which is exactly why it was missed. */
+          style={{ paddingBottom: "var(--kb, 0px)" }}
           onClick={() => !busy && setAsking(false)}
         >
           {/* A sheet from the bottom: the confirm buttons land under the thumb. */}

@@ -481,7 +481,10 @@ function Capture({
 
   return (
     <div
-      className="card flex min-h-[calc(100dvh-var(--header-h)-var(--tabs-h)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2.5rem)]
+      /* Subtract --kb as well: 100dvh does not shrink for the keyboard on iOS,
+         so without it this card stays taller than the visible area and the
+         sticky action bar overlaps its contents while typing. */
+      className="card flex min-h-[calc(100dvh-var(--kb,0px)-var(--header-h)-var(--tabs-h)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2.5rem)]
                  flex-col items-center justify-center gap-3 border-dashed px-6 py-10 text-center"
     >
       <span className="flex size-20 items-center justify-center rounded-full bg-accent text-accent-ink">
