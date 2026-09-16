@@ -11,10 +11,12 @@
  * that survives a restart would be more machinery than the problem needs. A
  * missed cutout is regenerated the next time the image is asked for.
  */
+import path from "node:path";
+import { fork } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
-import { hasVariant, readVariant, writeVariant } from "@/lib/storage/images";
+import { UPLOADS_DIR, hasVariant, readVariant, writeVariant } from "@/lib/storage/images";
 import { cutout } from "./cutout";
 
 /** Images being worked on right now, so a burst of requests starts one job. */
@@ -24,9 +26,71 @@ const declined = new Set<string>();
 
 /** How many cutouts may run at once. Each pegs a core for several seconds. */
 const MAX_CONCURRENT = 2;
+
+const WORKER = path.join(process.cwd(), "scripts", "cutout-worker.mjs");
+
+/**
+ * Runs the model in a worker thread.
+ *
+ * In the server process this work blocks the event loop, and the symptom is not
+ * a slow cutout: navigations fail with "Failed to fetch RSC payload", chunks
+ * fail to load, and the app appears broken — during a bulk import, which is
+ * exactly when a dozen of these are queued at once.
+ *
+ * Resolves false rather than throwing when the worker cannot run at all (no
+ * model installed, no worker file), so the caller falls back in-process.
+ */
+function runInWorker(sourcePath: string, outPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof fork>;
+    try {
+      child = fork(WORKER, [sourcePath, outPath], {
+        // execArgv is emptied deliberately. A worker thread was tried first and
+        // could not load the model at all — Next registers module-resolution
+        // hooks that a thread inherits, and the import came back as "Failed to
+        // load external module". A forked process with no inherited loader
+        // flags resolves the package the ordinary Node way.
+        execArgv: [],
+        stdio: ["ignore", "ignore", "pipe", "ipc"],
+      });
+    } catch {
+      resolve(false);
+      return;
+    }
+
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (child.connected) child.kill();
+      resolve(value);
+    };
+
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr += String(chunk).slice(0, 500);
+    });
+
+    child.on("message", (msg) => {
+      const m = msg as { ok: boolean; coverage?: number; error?: string };
+      if (!m.ok) console.warn(`[cutout] model declined: ${m.error}`);
+      finish(Boolean(m.ok));
+    });
+    child.on("error", (err: Error) => {
+      console.warn("[cutout] worker error:", err.message);
+      finish(false);
+    });
+    child.on("exit", (code) => {
+      if (!settled && code !== 0 && stderr) console.warn(`[cutout] worker exited ${code}: ${stderr}`);
+      finish(false);
+    });
+  });
+}
+
 let running = 0;
 const waiting: (() => void)[] = [];
 
+/** Caps how many cutouts run at once, so a bulk import does not fork twelve. */
 async function slot<T>(work: () => Promise<T>): Promise<T> {
   if (running >= MAX_CONCURRENT) {
     await new Promise<void>((resolve) => waiting.push(resolve));
@@ -63,6 +127,16 @@ export function ensureCutout(imageId: string): Promise<boolean> {
 
     // From the original, never the rendition: the rendition is lossy and may
     // already carry a rotation, and both would be baked into the cut.
+    const originalExt = await originalExtFor(imageId);
+    const sourcePath = originalExt
+      ? path.join(UPLOADS_DIR, `${imageId}.original.${originalExt}`)
+      : path.join(UPLOADS_DIR, `${imageId}.full.webp`);
+    const outPath = path.join(UPLOADS_DIR, `${imageId}.cutout.png`);
+
+    if (await runInWorker(sourcePath, outPath)) return true;
+
+    // The worker could not run, or the model declined. Fall back in-process:
+    // the flood fill is fast enough that blocking briefly does not matter.
     const source = (await readVariant(imageId, "original")) ?? (await readVariant(imageId, "full"));
     if (!source) return false;
 
@@ -86,6 +160,16 @@ export function ensureCutout(imageId: string): Promise<boolean> {
 
   inFlight.set(imageId, job);
   return job;
+}
+
+async function originalExtFor(imageId: string): Promise<string | null> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ ext: t.images.originalExt })
+    .from(t.images)
+    .where(eq(t.images.id, imageId))
+    .limit(1);
+  return row?.ext ?? null;
 }
 
 /** Queues every stored photo that has no cutout yet. */

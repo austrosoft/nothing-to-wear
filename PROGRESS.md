@@ -568,3 +568,35 @@ claim should have been verified in the first place: uninstall the package, build
 (passes, on the model). `serverExternalPackages` is also set, but that only
 keeps ~130MB of weights out of the bundle — it does not make anything optional,
 and the comment saying otherwise has been corrected.
+
+
+## 21. The cutout blocked the whole app, not just the cutout
+
+From a live run on the user's machine, five cutouts in flight:
+
+```
+GET /api/images/...?v=cutout 200 in 4.0s (next.js: 1196ms)
+[browser] Failed to fetch RSC payload for /stylist. TypeError: Load failed   x6
+[browser] ChunkLoadError: Failed to load chunk ... hmr-client
+```
+
+Moving the cutout off the *upload path* (§13) fixed the wait on capture but left
+the work on the server's thread, where it is CPU-bound for three seconds a
+photo. The symptom is not a slow cutout: navigations fail, chunks fail to load,
+and the app looks broken — during a bulk import, which is precisely when a dozen
+of these queue up. `next.js: 1196ms` of framework overhead on an image request
+is the event loop being unable to get a turn.
+
+The model now runs in a **forked child process**. Measured with a warm route and
+a cutout running: `/closet` answers in 40-110ms throughout, and the cut is the
+model's (53.8% removed on the rug photo, identical to the in-process result —
+and the flood fill *declines* on that photo, so a cutout existing at all proves
+which strategy ran).
+
+A worker thread was tried first and could not load the model at all: Next
+registers module-resolution hooks that a thread inherits, and the import came
+back `Failed to load external module @imgly/background-removal-node-06c00023`.
+A forked process with `execArgv: []` resolves it the ordinary Node way. The
+~100ms spawn is nothing against three seconds of inference, and it buys real
+isolation — including keeping the package's own bundled libvips out of the
+server process, which was producing a duplicate-class warning on macOS.
