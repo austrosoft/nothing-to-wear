@@ -587,7 +587,7 @@ and the app looks broken — during a bulk import, which is precisely when a doz
 of these queue up. `next.js: 1196ms` of framework overhead on an image request
 is the event loop being unable to get a turn.
 
-The model now runs in a **forked child process**. Measured with a warm route and
+The model now runs in a **separate child process**. Measured with a warm route and
 a cutout running: `/closet` answers in 40-110ms throughout, and the cut is the
 model's (53.8% removed on the rug photo, identical to the in-process result —
 and the flood fill *declines* on that photo, so a cutout existing at all proves
@@ -596,7 +596,18 @@ which strategy ran).
 A worker thread was tried first and could not load the model at all: Next
 registers module-resolution hooks that a thread inherits, and the import came
 back `Failed to load external module @imgly/background-removal-node-06c00023`.
-A forked process with `execArgv: []` resolves it the ordinary Node way. The
-~100ms spawn is nothing against three seconds of inference, and it buys real
-isolation — including keeping the package's own bundled libvips out of the
+A separate process with no inherited loader flags resolves it the ordinary Node
+way. The ~100ms spawn is nothing against three seconds of inference, and it buys
+real isolation — including keeping the package's own bundled libvips out of the
 server process, which was producing a duplicate-class warning on macOS.
+
+`fork()` was the obvious way to start it and it broke the production build.
+`fork()`'s first argument is a module path, Turbopack statically analyses it,
+and `next build` failed with `Can't resolve './ROOT/scripts/cutout-worker.mjs'`
+— assembling the path at runtime only turned that into a dynamic resolve of the
+whole `scripts` directory. `spawn(process.execPath, [WORKER, ...])` passes the
+script as an ordinary argv entry, which the bundler has no reason to inspect,
+and `"ipc"` in `stdio` keeps the message channel `fork()` would have set up.
+
+That broken build was *pushed*, because `npm run check` was piped into `grep`
+and the pipeline reported grep's exit status, not the build's. Run it bare.
