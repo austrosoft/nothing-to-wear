@@ -4,6 +4,17 @@
 
 Decided 2026-09-15. Revisit before the first deploy that other people can reach.
 
+> **2026-09-16 — that deploy has happened.** Clother is live on Railway at
+> `<your-app>.up.railway.app`, auto-deploying the working branch, with
+> no authentication in front of it. The first trigger below is therefore
+> **tripped**: the URL is public, so anyone who has it can open the app, browse
+> the wardrobe, and spend the owner's Anthropic credits through `/api/analyze`.
+> Traffic was zero at the time of writing. The GitHub repository is private, so
+> the fourth trigger is not tripped.
+>
+> This is a note, not a resolution. It stays here until the app is either put
+> behind auth, or the dependency is swapped, or both.
+
 ## What was decided
 
 Garment cutouts use `@imgly/background-removal-node`, which is **AGPL-3.0**.
