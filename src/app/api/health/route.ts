@@ -24,15 +24,39 @@ export const dynamic = "force-dynamic";
  * It answers on a public URL, so it reports whether things are configured and
  * never what they are: no key material and no wardrobe contents.
  */
+/**
+ * A healthcheck must never hang. A deploy that gets no answer sits in
+ * DEPLOYING until the platform's timeout, and because nothing is logged it
+ * looks identical to a check that was never run — which is exactly how an hour
+ * went missing once, with production serving nothing the whole time.
+ *
+ * Whatever the cause, a slow database becomes a fast, logged 503 here.
+ */
+const PROBE_TIMEOUT_MS = 8_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`health probe exceeded ${ms}ms`)), ms).unref?.(),
+    ),
+  ]);
+}
+
 export async function GET() {
   try {
     const { count } = await import("drizzle-orm");
     const { getDb, schema, DATA_DIR } = await import("@/lib/db");
 
-    const db = await getDb();
     // A count over items is the cheapest query that proves the schema applied;
     // the number itself is the owner's business and is not reported.
-    await db.select({ n: count() }).from(schema.items);
+    await withTimeout(
+      (async () => {
+        const db = await getDb();
+        await db.select({ n: count() }).from(schema.items);
+      })(),
+      PROBE_TIMEOUT_MS,
+    );
 
     return ok({
       status: "ok",
