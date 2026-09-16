@@ -5,6 +5,7 @@ import * as t from "@/lib/db/schema";
 import type { OutfitRow } from "@/lib/db/schema";
 import type { OutfitSlot } from "@/lib/taxonomy";
 import { getItem, type Item } from "@/lib/items/repo";
+import { DuplicatePieceError, isUniqueConstraintError } from "@/lib/errors";
 import type { BoardItem } from "@/lib/render/types";
 
 export interface OutfitPiece {
@@ -28,10 +29,62 @@ export interface OutfitInput {
   pieces: OutfitPiece[];
 }
 
+/**
+ * `outfit_items` is keyed on (outfit_id, item_id), so the same garment twice in
+ * one outfit is a primary-key violation — which SQLite reports as an opaque
+ * constraint failure and which therefore used to surface as a 500.
+ *
+ * The guard lives here, at the one place the table is written, rather than in a
+ * route schema: `/api/outfits` validated it and `/api/style` did not, and the
+ * unguarded one is the path the stylist UI actually uses. Anything that writes
+ * pieces from now on inherits this.
+ */
+function assertNoDuplicatePieces(pieces: OutfitPiece[]) {
+  const seen = new Set<string>();
+  for (const piece of pieces) {
+    if (seen.has(piece.itemId)) throw new DuplicatePieceError(piece.itemId);
+    seen.add(piece.itemId);
+  }
+}
+
+/**
+ * The only writer of `outfit_items`. Checks first — so a rejected outfit never
+ * leaves a half-written row behind — and still translates a constraint failure
+ * from the database, in case one arrives by a route this code cannot see.
+ */
+async function insertPieces(
+  db: Awaited<ReturnType<typeof getDb>>,
+  outfitId: string,
+  pieces: OutfitPiece[],
+) {
+  assertNoDuplicatePieces(pieces);
+  if (!pieces.length) return;
+
+  try {
+    await db.insert(t.outfitItems).values(
+      pieces.map((piece, i) => ({
+        outfitId,
+        itemId: piece.itemId,
+        slot: piece.slot,
+        sortOrder: piece.sortOrder ?? i,
+        styleNote: piece.styleNote ?? null,
+      })),
+    );
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      throw new DuplicatePieceError(pieces[0].itemId, err instanceof Error ? err.message : undefined);
+    }
+    throw err;
+  }
+}
+
 export async function createOutfit(input: OutfitInput): Promise<Outfit> {
   const db = await getDb();
   const now = Math.floor(Date.now() / 1000);
   const id = nanoid(12);
+
+  // Before the outfit row exists: a rejected outfit should leave nothing.
+  assertNoDuplicatePieces(input.pieces);
 
   await db.insert(t.outfits).values({
     id,
@@ -44,17 +97,7 @@ export async function createOutfit(input: OutfitInput): Promise<Outfit> {
     updatedAt: now,
   });
 
-  if (input.pieces.length) {
-    await db.insert(t.outfitItems).values(
-      input.pieces.map((piece, i) => ({
-        outfitId: id,
-        itemId: piece.itemId,
-        slot: piece.slot,
-        sortOrder: piece.sortOrder ?? i,
-        styleNote: piece.styleNote ?? null,
-      })),
-    );
-  }
+  await insertPieces(db, id, input.pieces);
 
   const outfit = await getOutfit(id);
   if (!outfit) throw new Error("outfit vanished immediately after creation");
@@ -124,18 +167,10 @@ export async function updateOutfit(
   if (!row) return null;
 
   if (pieces) {
+    // Checked before the delete, so a rejected edit cannot empty the outfit.
+    assertNoDuplicatePieces(pieces);
     await db.delete(t.outfitItems).where(eq(t.outfitItems.outfitId, id));
-    if (pieces.length) {
-      await db.insert(t.outfitItems).values(
-        pieces.map((piece, i) => ({
-          outfitId: id,
-          itemId: piece.itemId,
-          slot: piece.slot,
-          sortOrder: piece.sortOrder ?? i,
-          styleNote: piece.styleNote ?? null,
-        })),
-      );
-    }
+    await insertPieces(db, id, pieces);
   }
 
   return getOutfit(id);

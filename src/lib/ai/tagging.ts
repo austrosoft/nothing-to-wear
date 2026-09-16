@@ -5,6 +5,8 @@ import { hasVariant, readVariant, toClaudeImageSource } from "@/lib/storage/imag
 import { extractPalette, type PaletteEntry } from "@/lib/vision/palette";
 import {
   CATEGORIES,
+  COLOR_NAMES,
+  dedupeColors,
   FITS,
   FORMALITY_LABELS,
   PATTERNS,
@@ -24,6 +26,7 @@ Controlled vocabularies — use these exact values:
 - pattern: ${PATTERNS.join(", ")}
 - fit: ${FITS.join(", ")}, or null
 - seasons: any of ${SEASONS.join(", ")}
+- colors[].name: ${COLOR_NAMES.join(", ")}
 - formality: ${Object.entries(FORMALITY_LABELS)
   .map(([n, label]) => `${n} ${label.toLowerCase()}`)
   .join(", ")}
@@ -36,6 +39,7 @@ Rules:
 - Never invent a brand, size or care instruction. Report those only when text is legible in the photo; otherwise null.
 - Seasons means genuinely wearable, not theoretically possible. A linen shirt is spring and summer, not all four.
 - styleDescription is the field that matters most. It is the only thing the stylist sees when deciding whether this piece belongs in an outfit, so write about silhouette, texture, how the colour behaves next to other colours, and the occasions it suits. Avoid restating the structured fields.
+- Colour has two halves and they do different jobs. The name is a bucket the owner taps in a list of twenty, so pick the nearest one and stop — "near-black navy" is navy, "oatmeal" is cream or beige. The hex is the shade as it really is, so keep it exact. Two shades that land in the same bucket are one entry, the more prominent one; use multicolour only when no two or three names would describe the piece. If the piece has a shade worth a better word than the bucket — dusty rose, oatmeal, forest — say that word in styleDescription, where the stylist reads it and its length costs nothing.
 - Set confidence below 0.5 when the photo is blurry, badly lit, or the garment is folded such that you are guessing at its shape.
 - uprightRotation is about the garment, not the photo. Cameras record which way they were held; nothing records which way a jumper was lying on a rug. Say what turn would put its neckline or waistband at the top, so every piece in the closet hangs the same way.`;
 
@@ -44,7 +48,7 @@ function paletteHint(palette: PaletteEntry[]) {
   const measured = palette
     .map((p) => `${p.hex} (${Math.round(p.weight * 100)}% of the garment)`)
     .join(", ");
-  return `\n\nColours measured from the pixels of this garment: ${measured}. Use these hex values verbatim in the colors field, ordered as given, and supply the human-readable name for each. Drop any that are clearly background or shadow rather than the garment itself.`;
+  return `\n\nColours measured from the pixels of this garment: ${measured}. Use these hex values verbatim in the colors field, ordered as given, and give each one the nearest name from the colour vocabulary. Drop any that are clearly background or shadow rather than the garment itself, and where two measured shades share a vocabulary name keep only the first.`;
 }
 
 export interface AnalyzeOptions {
@@ -113,5 +117,10 @@ export async function analyzeGarment(
   if (!response.parsed_output) {
     throw new Error("Claude returned no structured analysis for this garment");
   }
-  return response.parsed_output;
+  // The schema closes the vocabulary but cannot stop two photos of one garment
+  // yielding "navy" twice. Collapse here, so nothing downstream has to.
+  return {
+    ...response.parsed_output,
+    colors: dedupeColors(response.parsed_output.colors).slice(0, 6),
+  };
 }

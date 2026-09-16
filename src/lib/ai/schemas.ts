@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CATEGORIES, FITS, PATTERNS, SEASONS } from "@/lib/taxonomy";
+import { CATEGORIES, COLOR_NAMES, FITS, PATTERNS, SEASONS } from "@/lib/taxonomy";
 
 /**
  * Shape the vision pass returns for a single garment. Kept to plain
@@ -18,11 +18,25 @@ export const GarmentAnalysisSchema = z.object({
   colors: z
     .array(
       z.object({
-        name: z.string().describe("Human colour name, e.g. 'charcoal', 'dusty rose'."),
-        hex: z.string().describe("Hex code, '#rrggbb'."),
+        name: z
+          .enum([...COLOR_NAMES])
+          .describe(
+            "The closest colour in the vocabulary. Never a compound or a shade of your own.",
+          ),
+        hex: z
+          .string()
+          .describe(
+            "Hex '#rrggbb' of the colour as it actually appears on this garment — the " +
+              "measured value when one was supplied, otherwise your own reading. This is " +
+              "the true shade, not the vocabulary's swatch.",
+          ),
       }),
     )
-    .describe("Dominant colours, most prominent first. One entry for a solid piece."),
+    .describe(
+      "Dominant colours, most prominent first, at most three. One entry for a solid " +
+        "piece. Never list the same vocabulary colour twice: if two measured shades fall " +
+        "under one name, keep the more prominent one only.",
+    ),
   pattern: z.enum([...PATTERNS]),
   material: z.string().nullable().describe("Best guess at fabric, e.g. 'cotton', 'wool blend'."),
   formality: z

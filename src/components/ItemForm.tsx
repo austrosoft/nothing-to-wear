@@ -4,13 +4,18 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   CATEGORIES,
   CATEGORY_LABELS,
+  COLORS,
+  dedupeColors,
   FITS,
   FORMALITY_LABELS,
+  isLightColor,
   ITEM_STATUSES,
+  normalizeColorName,
   PATTERNS,
   SEASONS,
   WARMTH_LABELS,
   type Category,
+  type ColorName,
   type Season,
 } from "@/lib/taxonomy";
 import type { Item, ItemColor } from "@/lib/items/repo";
@@ -91,12 +96,6 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         : [...value.seasons, season],
     );
 
-  const setColor = (i: number, next: Partial<ItemColor>) =>
-    set(
-      "colors",
-      value.colors.map((c, j) => (j === i ? { ...c, ...next } : c)),
-    );
-
   return (
     <div className="space-y-4">
       <div>
@@ -121,55 +120,7 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
 
       <div>
         <span className="label">Colours</span>
-        <div className="scroll-row py-0.5">
-          {value.colors.map((color, i) => (
-            <span
-              key={i}
-              className="inline-flex h-11 items-center gap-1 rounded-full border border-edge bg-surface pl-1.5 pr-1"
-            >
-              {/* The swatch is the colour picker: tapping it opens the system one. */}
-              <span
-                className="relative size-8 shrink-0 rounded-full ring-1 ring-black/10"
-                style={{ backgroundColor: color.hex }}
-              >
-                <input
-                  type="color"
-                  value={color.hex}
-                  aria-label={`Shade for ${color.name || "colour"}`}
-                  className="absolute inset-0 size-full cursor-pointer opacity-0"
-                  onChange={(e) => setColor(i, { hex: e.target.value })}
-                />
-              </span>
-              <input
-                className="min-w-0 bg-transparent text-[15px] outline-none"
-                style={{ width: `${Math.min(14, Math.max(5, color.name.length + 1))}ch` }}
-                value={color.name}
-                aria-label={`Name for colour ${i + 1}`}
-                placeholder="colour"
-                autoCapitalize="none"
-                onChange={(e) => setColor(i, { name: e.target.value })}
-              />
-              <button
-                type="button"
-                className="flex size-9 shrink-0 items-center justify-center rounded-full text-[18px] leading-none text-muted active:bg-sunk"
-                aria-label={`Remove ${color.name || "colour"}`}
-                onClick={() => set("colors", value.colors.filter((_, j) => j !== i))}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          <button
-            type="button"
-            className="chip tap"
-            onClick={() =>
-              set("colors", [...value.colors, { name: "", hex: "#808080" }].slice(0, 6))
-            }
-            disabled={value.colors.length >= 6}
-          >
-            + Colour
-          </button>
-        </div>
+        <ColorGrid value={value.colors} onChange={(next) => set("colors", next)} />
       </div>
 
       <div>
@@ -334,6 +285,105 @@ function Scales({
   );
 }
 
+/** What the API stores and the closet card has room to show. */
+const MAX_COLORS = 6;
+
+/**
+ * The whole colour vocabulary, wrapped into a grid, every entry on screen.
+ *
+ * Deliberately not a `.scroll-row`: that row grew with the colours on the item
+ * and pushed its own "+ Colour" button off the right edge — measured 84px past
+ * the viewport with two colours present — so adding a third required
+ * discovering that the row scrolled sideways. A closed vocabulary has a fixed
+ * height instead of a growing width, so nothing can ever be off-screen.
+ *
+ * Tapping toggles, and that is the entire interaction. No add button, no ×, no
+ * system colour picker: typing and hitting a small × are the two worst things
+ * to ask of a thumb, and neither is needed once the list is closed.
+ *
+ * The circle shows the vocabulary's canonical hex. The hex kept on the item is
+ * the one `palette.ts` measured from the garment's own pixels, which is what
+ * search and the outfit board want — the user picks the bucket, the data keeps
+ * the truth.
+ */
+function ColorGrid({
+  value,
+  onChange,
+}: {
+  value: ItemColor[];
+  onChange: (next: ItemColor[]) => void;
+}) {
+  // Deselecting must not destroy the measured shade: a mis-tap would silently
+  // replace it with the vocabulary's stand-in on the way back in.
+  const measured = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const color of value) measured.current.set(color.name, color.hex);
+  }, [value]);
+
+  const selected = new Set(value.map((c) => c.name));
+  const atCap = value.length >= MAX_COLORS;
+
+  const toggle = (name: ColorName, canonicalHex: string) => {
+    if (selected.has(name)) {
+      onChange(value.filter((c) => c.name !== name));
+    } else if (!atCap) {
+      onChange([...value, { name, hex: measured.current.get(name) ?? canonicalHex }]);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-5 gap-x-1 gap-y-1">
+      {COLORS.map((entry) => {
+        const on = selected.has(entry.name);
+        const muted = !on && atCap;
+        return (
+          <button
+            key={entry.name}
+            type="button"
+            aria-pressed={on}
+            disabled={muted}
+            title={muted ? "Six colours is the limit — deselect one first" : undefined}
+            onClick={() => toggle(entry.name, entry.hex)}
+            className={`tap flex w-full flex-col items-center gap-1 rounded-xl py-1
+                        ${muted ? "opacity-35" : "active:bg-sunk"}`}
+          >
+            <span
+              className={`flex size-11 shrink-0 items-center justify-center rounded-full
+                          ${on ? "ring-2 ring-accent" : ""}`}
+            >
+              <span
+                className="flex size-10 items-center justify-center rounded-full border border-edge"
+                style={{ background: entry.swatch ?? entry.hex }}
+              >
+                {on && (
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`size-5 ${isLightColor(entry.hex) ? "text-black/75" : "text-white"}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d="m5 13 4 4 10-10" />
+                  </svg>
+                )}
+              </span>
+            </span>
+            <span
+              className={`w-full truncate text-center text-[11px] leading-tight
+                          ${on ? "font-semibold text-ink" : "text-muted"}`}
+            >
+              {entry.name}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Thirteen categories will not fit across 430px, so they scroll — and the
  * chosen one is pulled into view rather than left off the right edge.
@@ -483,6 +533,21 @@ function Select({
   );
 }
 
+/**
+ * Colours onto the vocabulary, keeping each one's measured hex. Items
+ * catalogued before the vocabulary existed carry prose names — "near-black
+ * navy" — and this is what lands them on a real swatch instead of dropping
+ * them from the form. Repeats collapse: two photos of one garment can both
+ * report navy.
+ */
+function toVocabulary(colors: ItemColor[]): ItemColor[] {
+  return dedupeColors(
+    colors
+      .filter((c) => c.name.trim() || c.hex)
+      .map((c) => ({ name: normalizeColorName(c.name, c.hex), hex: c.hex })),
+  ).slice(0, MAX_COLORS);
+}
+
 /** Empty strings mean "not known" to the API, which wants null. */
 export function toApiPayload(v: ItemFormValues) {
   const blank = (s: string) => (s.trim() ? s.trim() : null);
@@ -491,8 +556,7 @@ export function toApiPayload(v: ItemFormValues) {
     category: v.category,
     subcategory: blank(v.subcategory),
     brand: blank(v.brand),
-    // A half-typed colour has no name yet; the API rejects one, so drop it.
-    colors: v.colors.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), hex: c.hex })),
+    colors: toVocabulary(v.colors),
     pattern: blank(v.pattern),
     material: blank(v.material),
     formality: v.formality,
@@ -513,7 +577,7 @@ export function itemToFormValues(item: Item): ItemFormValues {
     category: item.category as Category,
     subcategory: item.subcategory ?? "",
     brand: item.brand ?? "",
-    colors: item.colors,
+    colors: toVocabulary(item.colors),
     pattern: item.pattern ?? "solid",
     material: item.material ?? "",
     formality: item.formality,

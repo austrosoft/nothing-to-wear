@@ -99,18 +99,40 @@ export async function saveImage(input: Buffer, mimeType = "image/jpeg") {
   const id = nanoid(16);
   const originalExt = EXT_FOR_MIME[mimeType] ?? "bin";
 
+  /*
+   * Decode before writing anything. This throws on a file that is not an image,
+   * which the route turns into a 400 — and doing it first means a rejected
+   * upload leaves nothing behind. Writing the original first read more tidily
+   * and left an orphaned file for every junk upload, referenced by no row and
+   * therefore never cleaned up.
+   *
+   * metadata() describes the stored pixels; auto-orientation will change them,
+   * so record the dimensions it will actually produce.
+   */
+  const meta = await sharp(input, { failOn: "none" }).metadata();
+  const width = meta.autoOrient?.width ?? meta.width ?? 0;
+  const height = meta.autoOrient?.height ?? meta.height ?? 0;
+  if (!width || !height) {
+    throw new Error("Input buffer contains unsupported image format");
+  }
+
   // Keep the upload. Every later derivation — a background cutout, an
   // orientation correction, a better model — works from this rather than from
   // a lossy rendition, and nothing has to be re-photographed.
   await fs.writeFile(variantPath(id, "original", originalExt), input);
 
-  // metadata() describes the stored pixels; auto-orientation will change them,
-  // so record the dimensions it will actually produce.
-  const meta = await sharp(input, { failOn: "none" }).metadata();
-  const width = meta.autoOrient?.width ?? meta.width ?? 0;
-  const height = meta.autoOrient?.height ?? meta.height ?? 0;
-
-  const { bytes } = await writeRenditions(id, input);
+  let bytes: number;
+  try {
+    ({ bytes } = await writeRenditions(id, input));
+  } catch (err) {
+    // Half a photo on disk is worse than none: nothing references these yet.
+    await Promise.all([
+      fs.rm(variantPath(id, "original", originalExt), { force: true }),
+      fs.rm(variantPath(id, "full"), { force: true }),
+      fs.rm(variantPath(id, "thumb"), { force: true }),
+    ]);
+    throw err;
+  }
 
   const [row] = await db
     .insert(schema.images)

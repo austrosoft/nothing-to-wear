@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import path from "node:path";
 import sharp from "sharp";
 import { ingestPhoto } from "@/lib/pipeline/ingest";
 import { applyUprightRotation } from "@/lib/storage/images";
@@ -144,6 +145,23 @@ async function main() {
     `upright rotation: ${beforeRotate.width}x${beforeRotate.height} -> ${afterRotate.width}x${afterRotate.height}, stale cutout dropped`,
   );
   await ensureCutout(wideIngest.image.id);
+
+  // ---- a junk upload must leave nothing behind ----------------------------
+  // The original used to be written before sharp decoded it, so every
+  // unreadable upload left a file referenced by no row and cleaned up by
+  // nothing.
+  const uploadsDir = path.join(process.env.CLOTHER_DATA_DIR ?? "data", "uploads");
+  const filesBefore = (await fs.readdir(uploadsDir).catch(() => [])).length;
+  await assert.rejects(
+    () => ingestPhoto(Buffer.from("not an image at all"), "image/png"),
+    "an unreadable upload must be rejected",
+  );
+  assert.equal(
+    (await fs.readdir(uploadsDir).catch(() => [])).length,
+    filesBefore,
+    "a rejected upload must not leave files on disk",
+  );
+  console.log("junk upload: rejected, nothing left on disk");
 
   // Re-ingesting identical bytes must reuse the row rather than duplicate it.
   const again = await ingestPhoto(photo, "image/jpeg");

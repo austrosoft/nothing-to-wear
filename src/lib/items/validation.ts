@@ -1,13 +1,39 @@
 import { z } from "zod";
-import { CATEGORIES, FITS, ITEM_STATUSES, PATTERNS, SEASONS } from "@/lib/taxonomy";
+import {
+  CATEGORIES,
+  dedupeColors,
+  FITS,
+  ITEM_STATUSES,
+  normalizeColorName,
+  PATTERNS,
+  SEASONS,
+} from "@/lib/taxonomy";
 
-export const ColorSchema = z.object({
-  name: z.string().min(1).max(40),
-  hex: z
-    .string()
-    .regex(/^#[0-9a-fA-F]{6}$/, "must be a #rrggbb hex colour")
-    .transform((h) => h.toLowerCase()),
-});
+/**
+ * A colour is a vocabulary name plus the shade actually measured from the
+ * garment. The name is normalised rather than rejected: items catalogued before
+ * the vocabulary existed carry prose names like "near-black navy", and a PATCH
+ * that touches one of them must not 400 over a field the user did not edit.
+ */
+export const ColorSchema = z
+  .object({
+    name: z.string().min(1).max(40),
+    hex: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, "must be a #rrggbb hex colour")
+      .transform((h) => h.toLowerCase()),
+  })
+  .transform(({ name, hex }) => ({ name: normalizeColorName(name, hex), hex }));
+
+/**
+ * Two photos of one garment can both report "navy", so collapse before storing.
+ * Extras past six are dropped rather than rejected — the cap is a display
+ * budget, and failing a save over it would be the wrong trade.
+ */
+export const ColorsSchema = z
+  .array(ColorSchema)
+  .max(24)
+  .transform((colors) => dedupeColors(colors).slice(0, 6));
 
 /** Fields a user (or the review form) may set on an item. */
 export const ItemWriteSchema = z.object({
@@ -15,7 +41,7 @@ export const ItemWriteSchema = z.object({
   category: z.enum([...CATEGORIES]),
   subcategory: z.string().max(80).nullish(),
   brand: z.string().max(80).nullish(),
-  colors: z.array(ColorSchema).max(6).optional(),
+  colors: ColorsSchema.optional(),
   pattern: z.enum([...PATTERNS]).nullish(),
   material: z.string().max(80).nullish(),
   formality: z.number().int().min(1).max(5).optional(),

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { handleError, ok } from "@/lib/api";
+import { NotFoundError } from "@/lib/errors";
 import { analyzeGarment } from "@/lib/ai/tagging";
-import { applyUprightRotation } from "@/lib/storage/images";
+import { applyUprightRotation, hasVariant } from "@/lib/storage/images";
 import { forgetDeclined } from "@/lib/vision/queue";
 
 export const runtime = "nodejs";
@@ -16,6 +17,26 @@ const BodySchema = z.object({
 export async function POST(request: Request) {
   try {
     const { imageIds, hint } = BodySchema.parse(await request.json());
+
+    /*
+     * An id with no rendition behind it is a missing thing, not a broken
+     * server: deeper down it becomes "image X (full) not found on disk" from
+     * inside the vision call, which is a 500 and reads like a crash. Checked
+     * here, before anything is spent on it.
+     */
+    const missing: string[] = [];
+    for (const imageId of imageIds) {
+      if (!(await hasVariant(imageId, "full"))) missing.push(imageId);
+    }
+    if (missing.length) {
+      throw new NotFoundError(
+        missing.length > 1
+          ? "Those photos are no longer stored — re-take them."
+          : "That photo is no longer stored — re-take it.",
+        `unknown image id(s): ${missing.join(", ")}`,
+      );
+    }
+
     const analysis = await analyzeGarment(imageIds, { hint });
 
     /*

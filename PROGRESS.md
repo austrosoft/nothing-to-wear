@@ -221,8 +221,13 @@ the surrounding code.
 - **`markWorn` is not idempotent and has no undo.** "Wore it today" twice counts
   twice, on the outfit and on every piece in it.
 - **`outfit_items` has primary key `(outfit_id, item_id)`** — a garment can
-  appear once per outfit. The API rejects duplicates with a 422 rather than
-  letting the SQLite constraint surface as a 500.
+  appear once per outfit. Duplicates are rejected with a 422 rather than letting
+  the SQLite constraint surface as a 500. The guard lives in
+  `src/lib/outfits/repo.ts`, below the handlers, so every route that writes to
+  that table inherits it — which is the part that makes it durable. When this
+  was first written the guard was on `/api/outfits` only, and `/api/style` with
+  `action: "save"` — the path the stylist UI actually uses — still 500'd on the
+  same input.
 - **`CATEGORY_TO_SLOT` is not one-to-one**, so `GET /api/items?category=` cannot
   express "things that fit the top slot" (`activewear` also lands there;
   `swimwear` and `sleepwear` land in `dress`). The picker derives the category

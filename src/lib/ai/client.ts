@@ -1,4 +1,15 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, {
+  APIConnectionTimeoutError,
+  APIConnectionError,
+  APIError,
+  APIUserAbortError,
+  AuthenticationError,
+  BadRequestError,
+  InternalServerError,
+  NotFoundError as AnthropicNotFoundError,
+  PermissionDeniedError,
+  RateLimitError,
+} from "@anthropic-ai/sdk";
 
 /**
  * Every Claude call in the app goes through here so model choice and key
@@ -28,4 +39,135 @@ export function getClient(): Anthropic {
   if (!isAIConfigured()) throw new AINotConfiguredError();
   cached ??= new Anthropic();
   return cached;
+}
+
+/** What the mapping layer needs to answer a request. Mirrors `MappedError`. */
+interface AIErrorMapping {
+  status: number;
+  message: string;
+  detail?: string;
+}
+
+/**
+ * The message Anthropic put in the response body, which is the part worth
+ * keeping for the operator. `err.message` is the SDK's rendering of it —
+ * `429 {"type":"error",...}` — which is exactly what must not reach the user.
+ */
+function upstreamDetail(err: APIError): string {
+  const body = err.error as { error?: { message?: unknown } } | undefined;
+  const inner = body?.error?.message;
+  const text = typeof inner === "string" && inner ? inner : err.message;
+  const status = typeof err.status === "number" ? `${err.status} ` : "";
+  const type = err.type ? `${err.type}: ` : "";
+  // Never includes credentials: the SDK does not echo the key into errors and
+  // we take only the status, the error type and Anthropic's own sentence.
+  return `${status}${type}${text}`;
+}
+
+/** Out of credits arrives as a 400 whose body type is `billing_error`. */
+function isBillingError(err: APIError): boolean {
+  if (err.type === "billing_error") return true;
+  return /credit balance/i.test(upstreamDetail(err));
+}
+
+/**
+ * Turns an SDK exception into a status and a sentence. Typed classes first —
+ * most specific to least — and a status check only where the SDK has no class
+ * of its own (529 overloaded arrives as `InternalServerError`).
+ *
+ * Returns null for anything that did not come from the Claude call, so the
+ * caller can keep looking.
+ */
+export function classifyAnthropicError(err: unknown): AIErrorMapping | null {
+  if (err instanceof AINotConfiguredError) {
+    return { status: 503, message: err.message };
+  }
+
+  if (err instanceof RateLimitError) {
+    return {
+      status: 429,
+      message: "Too many requests, try again in a minute.",
+      detail: upstreamDetail(err),
+    };
+  }
+
+  if (err instanceof BadRequestError) {
+    if (isBillingError(err)) {
+      return {
+        status: 402,
+        message: "Clother is out of API credits — top up at console.anthropic.com.",
+        detail: upstreamDetail(err),
+      };
+    }
+    return {
+      status: 502,
+      message: "Claude rejected that request.",
+      detail: upstreamDetail(err),
+    };
+  }
+
+  if (err instanceof AuthenticationError || err instanceof PermissionDeniedError) {
+    return {
+      status: 503,
+      message: "Clother's Anthropic API key was rejected — check the key in .env.local.",
+      detail: upstreamDetail(err),
+    };
+  }
+
+  if (err instanceof AnthropicNotFoundError) {
+    return {
+      status: 502,
+      message: `Claude does not know the model "${MODEL}" — check CLOTHER_MODEL.`,
+      detail: upstreamDetail(err),
+    };
+  }
+
+  if (err instanceof InternalServerError) {
+    // 529 is Anthropic's "overloaded", and it is a wait-and-retry, not a fault.
+    if (err.status === 529 || err.type === "overloaded_error") {
+      return {
+        status: 503,
+        message: "Claude is busy, try again shortly.",
+        detail: upstreamDetail(err),
+      };
+    }
+    return {
+      status: 502,
+      message: "Claude had a problem at its end, try again shortly.",
+      detail: upstreamDetail(err),
+    };
+  }
+
+  if (err instanceof APIConnectionTimeoutError) {
+    return {
+      status: 504,
+      message: "Claude took too long to answer — try again.",
+      detail: err.message,
+    };
+  }
+
+  if (err instanceof APIUserAbortError) {
+    return { status: 499, message: "That request was cancelled.", detail: err.message };
+  }
+
+  if (err instanceof APIConnectionError) {
+    return {
+      status: 503,
+      message: "Couldn't reach Claude — check this machine's connection.",
+      detail: err.message,
+    };
+  }
+
+  // Anything else the SDK threw with a status on it: a 4xx is ours to fix, a
+  // 5xx is theirs, and neither should arrive as raw JSON.
+  if (err instanceof APIError) {
+    const status = typeof err.status === "number" && err.status >= 500 ? 502 : 500;
+    return {
+      status,
+      message: "Claude couldn't complete that request.",
+      detail: upstreamDetail(err),
+    };
+  }
+
+  return null;
 }
