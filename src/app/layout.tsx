@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { BottomTabs } from "@/components/Nav";
+import KeyboardManager from "@/components/KeyboardManager";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,6 +21,19 @@ export const viewport: Viewport = {
   // Without viewport-fit: cover every env(safe-area-inset-*) resolves to 0, and
   // the tab bar ends up under the home indicator on every notched iPhone.
   viewportFit: "cover",
+  /*
+   * Ask the browser to shrink the layout viewport when the keyboard opens.
+   *
+   * By default iOS overlays the keyboard on the visual viewport and leaves the
+   * layout viewport at full height, so `dvh`, `vh` and `position: fixed` all
+   * keep measuring the whole screen — a sheet at 88dvh keeps its bottom third
+   * underneath the keyboard, unreachable, which is what "I can't scroll" meant.
+   *
+   * Support is uneven, so `useKeyboardInset` publishes --kb from
+   * visualViewport as well. This costs one line and degrades to today's
+   * behaviour where it is not honoured.
+   */
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
     { media: "(prefers-color-scheme: dark)", color: "#16140f" },
@@ -46,6 +60,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           its own compact <PageHeader/> instead.
         */}
         {children}
+        {/* Keyboard behaviour is app-wide on purpose: a field you can escape on
+            one screen and not another is exactly the guessing this removes. */}
+        <KeyboardManager />
         <BottomTabs />
       </body>
     </html>

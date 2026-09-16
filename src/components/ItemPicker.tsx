@@ -130,8 +130,17 @@ export default function ItemPicker({
 
           {/* 16px, like every text field in the app: anything smaller and iOS
               zooms the page on focus and never zooms back. */}
+          {/*
+            No autoFocus, deliberately.
+
+            It raised the keyboard the instant the sheet opened, leaving about
+            two and a half garments visible between the chips and the keyboard
+            — before the user had asked to do anything. The sheet is called
+            "Your closet" and the common case is browsing it and tapping a
+            garment, not typing. Tapping the field still raises the keyboard,
+            for the times when searching IS the intent.
+          */}
           <input
-            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="field"
