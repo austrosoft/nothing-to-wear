@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb, sqlClient } from "@/lib/db";
 import { deleteImage } from "@/lib/storage/images";
+import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
 import type { Category, ItemStatus, Season } from "@/lib/taxonomy";
@@ -102,7 +103,13 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
     if (!matchedIds.length) return [];
   }
 
+  // Every read is scoped to the current closet. A missed scope here does not
+  // throw — it quietly shows someone else's garments — so it goes in the base
+  // condition list rather than being added per call site.
+  const accountId = await currentAccountId();
+
   const conditions = [
+    eq(t.items.accountId, accountId),
     filters.category ? eq(t.items.category, filters.category) : undefined,
     filters.status ? eq(t.items.status, filters.status) : undefined,
     matchedIds ? inArray(t.items.id, matchedIds) : undefined,
@@ -158,7 +165,14 @@ export async function searchItemIds(query: string, limit = 100): Promise<string[
 
 export async function getItem(id: string): Promise<Item | null> {
   const db = await getDb();
-  const [row] = await db.select().from(t.items).where(eq(t.items.id, id)).limit(1);
+  const accountId = await currentAccountId();
+  // Scoped, so a garment id from the test closet 404s in the main one rather
+  // than rendering — otherwise a stale link or a guessed id crosses closets.
+  const [row] = await db
+    .select()
+    .from(t.items)
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .limit(1);
   if (!row) return null;
   const images = await imageIdsFor([id]);
   return hydrate(row, images.get(id) ?? []);
@@ -175,11 +189,15 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
   const db = await getDb();
   const now = Math.floor(Date.now() / 1000);
   const id = nanoid(12);
+  // A garment lands in whichever closet is being looked at, so a tester adding
+  // items while switched to the test closet never touches the real wardrobe.
+  const accountId = await currentAccountId();
 
   const [row] = await db
     .insert(t.items)
     .values({
       id,
+      accountId,
       name: input.name ?? "Untitled",
       category: input.category ?? "other",
       subcategory: input.subcategory ?? null,
@@ -222,7 +240,13 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
     patch[key] = key === "colors" || key === "seasons" ? JSON.stringify(value) : value;
   }
 
-  const [row] = await db.update(t.items).set(patch).where(eq(t.items.id, id)).returning();
+  // Scoped, like every other write: an id alone must not reach another closet.
+  const accountId = await currentAccountId();
+  const [row] = await db
+    .update(t.items)
+    .set(patch)
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .returning();
   if (!row) return null;
 
   await syncFts(row);
@@ -245,6 +269,14 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
  */
 export async function deleteItem(id: string): Promise<boolean> {
   const db = await getDb();
+  // Scoped: deleting by id must not reach across closets.
+  const accountId = await currentAccountId();
+  const [owned] = await db
+    .select({ id: t.items.id })
+    .from(t.items)
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .limit(1);
+  if (!owned) return false;
 
   // Read the links before the cascade removes them.
   const linked = await db
@@ -272,9 +304,11 @@ export async function deleteItem(id: string): Promise<boolean> {
 /** Counts per category, for the closet filter bar. */
 export async function categoryCounts(): Promise<Record<string, number>> {
   const db = await getDb();
+  const accountId = await currentAccountId();
   const rows = await db
     .select({ category: t.items.category, n: sql<number>`count(*)` })
     .from(t.items)
+    .where(eq(t.items.accountId, accountId))
     .groupBy(t.items.category);
   return Object.fromEntries(rows.map((r) => [r.category, Number(r.n)]));
 }

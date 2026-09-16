@@ -1,6 +1,7 @@
 import Link from "next/link";
 import ItemCard from "@/components/ItemCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
+import ClosetSwitch, { currentClosetName } from "@/components/ClosetSwitch";
 import { categoryCounts, listItems } from "@/lib/items/repo";
 import { CATEGORIES, CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
 
@@ -17,11 +18,19 @@ export default async function ClosetPage({ searchParams }: Props) {
   const [items, counts] = await Promise.all([listItems({ q, category: active }), categoryCounts()]);
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const closet = await currentClosetName();
   const present = CATEGORIES.filter((c) => counts[c]);
 
   return (
     <>
-      <PageHeader title="Closet" subtitle={`${total} ${total === 1 ? "piece" : "pieces"}`} />
+      <PageHeader
+        title="Closet"
+        // Names the closet you are in as well as the count. Without it, the
+        // only way to tell a test closet from a real one is to recognise the
+        // garments — which is exactly the confusion this feature exists to end.
+        subtitle={`${closet} · ${total} ${total === 1 ? "piece" : "pieces"}`}
+        action={<ClosetSwitch next="/closet" />}
+      />
 
       <Screen>
         {/* A plain GET form: search survives a refresh and needs no JavaScript.

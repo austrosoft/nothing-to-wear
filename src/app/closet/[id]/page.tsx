@@ -1,9 +1,10 @@
-import { notFound } from "next/navigation";
+import Link from "next/link";
 import DeleteItemButton from "@/components/DeleteItemButton";
 import ItemEditor from "@/components/ItemEditor";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { imageUrl } from "@/lib/images/url";
 import { getItem } from "@/lib/items/repo";
+import { currentClosetName } from "@/components/ClosetSwitch";
 import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,40 @@ export const dynamic = "force-dynamic";
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const item = await getItem(id);
-  if (!item) notFound();
+
+  /*
+   * An explicit screen rather than notFound().
+   *
+   * This route is force-dynamic and has a loading.tsx, so it streams: the
+   * shell — including the skeleton — is already flushed with a 200 by the time
+   * the lookup finishes. Calling notFound() at that point cannot change the
+   * status and its content never arrived either, leaving the page stuck on
+   * "Loading" forever. A garment that is not here rendered a spinner that
+   * never resolved.
+   *
+   * It also says the useful thing. Garments are scoped to a closet now, so the
+   * most likely reason you cannot see one is that it lives in the other closet
+   * — which a generic 404 would never tell you.
+   */
+  if (!item) {
+    const closet = await currentClosetName();
+    return (
+      <>
+        <PageHeader title="Not here" back={{ href: "/closet" }} />
+        <Screen>
+          <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <p className="text-[15px] font-medium">This piece isn&apos;t in {closet}.</p>
+            <p className="text-[13px] leading-snug text-muted">
+              It may have been deleted, or it may belong to your other closet.
+            </p>
+            <Link href="/closet" className="btn-primary mt-1">
+              Back to the closet
+            </Link>
+          </div>
+        </Screen>
+      </>
+    );
+  }
 
   const photos = item.imageIds.length
     ? item.imageIds

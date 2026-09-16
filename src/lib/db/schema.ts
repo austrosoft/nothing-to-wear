@@ -29,6 +29,17 @@ export const images = sqliteTable(
   (t) => [index("images_sha256_idx").on(t.sha256)],
 );
 
+/**
+ * A separate closet. Not a user: there is one person here and the password gate
+ * in middleware still guards everything. This partitions what you see, so a
+ * test run and a real wardrobe can share a deployment without sharing a closet.
+ */
+export const accounts = sqliteTable("accounts", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
 export const items = sqliteTable(
   "items",
   {
@@ -59,8 +70,17 @@ export const items = sqliteTable(
     aiGenerated: integer("ai_generated").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
+    /** Which closet this belongs to. See `accounts`. */
+    accountId: text("account_id")
+      .notNull()
+      .default("main")
+      .references(() => accounts.id),
   },
-  (t) => [index("items_category_idx").on(t.category), index("items_status_idx").on(t.status)],
+  (t) => [
+    index("items_category_idx").on(t.category),
+    index("items_status_idx").on(t.status),
+    index("items_account_idx").on(t.accountId),
+  ],
 );
 
 export const itemImages = sqliteTable(
@@ -97,8 +117,16 @@ export const outfits = sqliteTable(
     lastWornAt: integer("last_worn_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
+    /** Which closet this belongs to. See `accounts`. */
+    accountId: text("account_id")
+      .notNull()
+      .default("main")
+      .references(() => accounts.id),
   },
-  (t) => [index("outfits_source_idx").on(t.source)],
+  (t) => [
+    index("outfits_source_idx").on(t.source),
+    index("outfits_account_idx").on(t.accountId),
+  ],
 );
 
 export const outfitItems = sqliteTable(

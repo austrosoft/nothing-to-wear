@@ -1,6 +1,7 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
+import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
 import type { OutfitRow } from "@/lib/db/schema";
 import type { OutfitSlot } from "@/lib/taxonomy";
@@ -83,11 +84,15 @@ export async function createOutfit(input: OutfitInput): Promise<Outfit> {
   const now = Math.floor(Date.now() / 1000);
   const id = nanoid(12);
 
+  // An outfit lands in whichever closet is being looked at.
+  const accountId = await currentAccountId();
+
   // Before the outfit row exists: a rejected outfit should leave nothing.
   assertNoDuplicatePieces(input.pieces);
 
   await db.insert(t.outfits).values({
     id,
+    accountId,
     name: input.name,
     occasion: input.occasion ?? null,
     rationale: input.rationale ?? null,
@@ -106,7 +111,12 @@ export async function createOutfit(input: OutfitInput): Promise<Outfit> {
 
 export async function getOutfit(id: string): Promise<Outfit | null> {
   const db = await getDb();
-  const [row] = await db.select().from(t.outfits).where(eq(t.outfits.id, id)).limit(1);
+  const accountId = await currentAccountId();
+  const [row] = await db
+    .select()
+    .from(t.outfits)
+    .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, accountId)))
+    .limit(1);
   if (!row) return null;
 
   const links = await db
@@ -140,9 +150,11 @@ export async function getOutfit(id: string): Promise<Outfit | null> {
 
 export async function listOutfits(limit = 100): Promise<Outfit[]> {
   const db = await getDb();
+  const accountId = await currentAccountId();
   const rows = await db
     .select()
     .from(t.outfits)
+    .where(eq(t.outfits.accountId, accountId))
     .orderBy(desc(t.outfits.createdAt))
     .limit(limit);
 
