@@ -199,6 +199,23 @@ export type ItemInput = Partial<
   seasons?: Season[];
 };
 
+/**
+ * One line per write, naming the closet it landed in.
+ *
+ * This exists because of an hour spent on a false alarm. Four DELETEs appeared
+ * in the production access log from a `curl` client, and nothing anywhere could
+ * say WHICH closet they hit — the logs carry the path and the status and no
+ * account at all, so a tester cleaning up after itself and someone destroying
+ * an irreplaceable wardrobe are the same four lines. It had to be escalated to
+ * the owner and answered by querying both closets by hand.
+ *
+ * The account id, not the cookie: which closet, never who. Enough to attribute
+ * a deletion in seconds at three in the morning, and nothing more.
+ */
+function logWrite(action: string, accountId: string, id: string) {
+  console.log(`[items] ${action} account=${accountId} item=${id}`);
+}
+
 export async function createItem(input: ItemInput, imageIds: string[] = []): Promise<Item> {
   const db = await getDb();
   const now = Math.floor(Date.now() / 1000);
@@ -242,6 +259,7 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
   }
 
   await syncFts(row);
+  logWrite("create", accountId, id);
 
   // Attach whatever the model said about these photos to the garment they
   // became. The answers were written on the analyse path, minutes and one edit
@@ -270,6 +288,7 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
   if (!row) return null;
 
   await syncFts(row);
+  logWrite("update", accountId, id);
   const images = await imageIdsFor([id]);
   return hydrate(row, images.get(id) ?? []);
 }
@@ -318,6 +337,7 @@ export async function deleteItem(id: string): Promise<boolean> {
     }
   }
 
+  logWrite(rows.length > 0 ? "delete" : "delete-miss", accountId, id);
   return rows.length > 0;
 }
 
