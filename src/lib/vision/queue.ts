@@ -24,8 +24,20 @@ const inFlight = new Map<string, Promise<boolean>>();
 /** Images that produced no clean cut; retrying on every page view is waste. */
 const declined = new Set<string>();
 
-/** How many cutouts may run at once. Each pegs a core for several seconds. */
-const MAX_CONCURRENT = 2;
+/**
+ * How many cutouts may run at once.
+ *
+ * One, not two, and the reason is memory rather than CPU. Each job spawns a
+ * worker that loads ~149MB of matting weights plus an ONNX runtime, and the
+ * production container has 1GB for everything including the Next server. Two
+ * at once does not fit, and the way it does not fit is the OOM killer taking
+ * the server down mid-upload — which surfaces to whoever is photographing
+ * their wardrobe as a 502, and looks exactly like a failed deploy.
+ *
+ * Raise it only alongside the container's memory, and measure rather than
+ * assume: the ceiling here is RSS, not cores.
+ */
+const MAX_CONCURRENT = 1;
 
 const WORKER = path.join(process.cwd(), "scripts", "cutout-worker.mjs");
 
@@ -185,10 +197,18 @@ export function ensureCutout(imageId: string): Promise<boolean> {
 
     // The worker could not run, or the model declined. Fall back in-process:
     // the flood fill is fast enough that blocking briefly does not matter.
+    //
+    // "floodfill" is passed explicitly, and that word is the whole point. This
+    // call used to pass nothing, which let cutout() re-read CLOTHER_CUTOUT,
+    // find "auto", and load the matting model into the SERVER process — the
+    // one thing the worker above exists to prevent. So the worker would be
+    // OOM-killed for being too large, and the fallback would then pull the
+    // same weights in here and take the server with it. The isolation was
+    // defeated by its own fallback path. Never let this line run the model.
     const source = (await readVariant(imageId, "original")) ?? (await readVariant(imageId, "full"));
     if (!source) return false;
 
-    const result = await cutout(source);
+    const result = await cutout(source, { strategy: "floodfill" });
     if (!result) {
       declined.add(imageId);
       return false;

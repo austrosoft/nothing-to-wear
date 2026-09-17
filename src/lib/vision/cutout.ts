@@ -168,16 +168,50 @@ const STRATEGIES: Record<string, CutoutStrategy> = {
   floodfill: floodFillStrategy,
 };
 
+export interface CutoutOptions {
+  /**
+   * Force one strategy regardless of CLOTHER_CUTOUT.
+   *
+   * The caller that matters is the queue's in-process fallback. The matting
+   * model is isolated in a worker process precisely because ~149MB of weights
+   * does not fit alongside the server — but the fallback that runs when that
+   * worker fails used to call this function with no override, which re-read
+   * CLOTHER_CUTOUT, saw "auto", and loaded the very same model INSIDE the
+   * server. The worker was killed for being too big and the fallback then
+   * made the server too big. Passing "floodfill" is what makes the isolation
+   * real rather than decorative.
+   */
+  strategy?: string;
+}
+
 /**
  * Runs the configured strategy. Returns null when no clean cut was found —
  * callers fall back to the original photo rather than showing a mangled one.
  * Set `CLOTHER_CUTOUT=none` to disable, or name a strategy to force it.
  */
-export async function cutout(input: Buffer): Promise<CutoutResult | null> {
+export async function cutout(
+  input: Buffer,
+  options: CutoutOptions = {},
+): Promise<CutoutResult | null> {
   // Default "none", not "auto". The model OOM-killed the production container
   // on every upload, so this stays off unless someone deliberately asks for it.
   const configured = (process.env.CLOTHER_CUTOUT ?? "none").trim().toLowerCase();
   if (configured === "none" || configured === "off" || configured === "") return null;
+
+  // An explicit strategy wins over the environment. It is a deliberate choice
+  // by a caller that knows something the variable does not — see CutoutOptions.
+  const forced = options.strategy?.trim().toLowerCase();
+  if (forced) {
+    const strategy = STRATEGIES[forced];
+    if (!strategy) return null;
+    if (!strategy.isAvailable()) return null;
+    try {
+      return await strategy.run(input);
+    } catch (err) {
+      console.warn(`[cutout] ${strategy.name} failed:`, err);
+      return null;
+    }
+  }
 
   // `auto` tries the model first and falls back to the flood fill, which still
   // does well on the plain background the model is overkill for — and is the
