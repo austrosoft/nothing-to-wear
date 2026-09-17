@@ -97,16 +97,16 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
   const db = await getDb();
   const limit = filters.limit ?? 500;
 
-  let matchedIds: string[] | null = null;
-  if (filters.q?.trim()) {
-    matchedIds = await searchItemIds(filters.q, limit);
-    if (!matchedIds.length) return [];
-  }
-
   // Every read is scoped to the current closet. A missed scope here does not
   // throw — it quietly shows someone else's garments — so it goes in the base
   // condition list rather than being added per call site.
   const accountId = await currentAccountId();
+
+  let matchedIds: string[] | null = null;
+  if (filters.q?.trim()) {
+    matchedIds = await searchItemIds(filters.q, accountId, limit);
+    if (!matchedIds.length) return [];
+  }
 
   const conditions = [
     eq(t.items.accountId, accountId),
@@ -134,8 +134,18 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
  * Item ids matching a free-text query, best match first.
  * Bare words get a prefix wildcard so "blu" finds "blue"; if the user types
  * fts5 syntax themselves (quotes, OR, NOT) it is passed through untouched.
+ *
+ * Scoped to one closet by joining back to `items`. The caller intersects the
+ * result with the same account anyway, so an unscoped search never *showed* the
+ * wrong closet — it spent the LIMIT on it. Search "black" in a closet of ten
+ * while the test closet holds two hundred black garments and the hundred ids
+ * that come back can be entirely someone else's, leaving your own matches out.
  */
-export async function searchItemIds(query: string, limit = 100): Promise<string[]> {
+export async function searchItemIds(
+  query: string,
+  accountId: string,
+  limit = 100,
+): Promise<string[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
@@ -153,8 +163,11 @@ export async function searchItemIds(query: string, limit = 100): Promise<string[
 
   try {
     const result = await sqlClient.execute({
-      sql: "SELECT item_id FROM items_fts WHERE items_fts MATCH ? ORDER BY rank LIMIT ?",
-      args: [expression, limit],
+      sql: `SELECT items_fts.item_id FROM items_fts
+              JOIN items ON items.id = items_fts.item_id
+             WHERE items_fts MATCH ? AND items.account_id = ?
+             ORDER BY rank LIMIT ?`,
+      args: [expression, accountId, limit],
     });
     return result.rows.map((r) => String(r.item_id));
   } catch {
