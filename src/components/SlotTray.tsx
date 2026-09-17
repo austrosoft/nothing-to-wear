@@ -2,7 +2,6 @@
 
 import {
   CATEGORY_LABELS,
-  MULTI_SLOTS,
   OUTFIT_SLOTS,
   type Category,
   type OutfitSlot,
@@ -66,7 +65,6 @@ function SlotTile({
   onRemove: (itemId: string) => void;
 }) {
   const label = CATEGORY_LABELS[slot as Category];
-  const multi = MULTI_SLOTS.has(slot);
   const lead = items[0];
   const filled = Boolean(lead);
   const imageId = lead ? (lead.primaryImageId ?? lead.imageIds[0]) : undefined;
@@ -137,7 +135,7 @@ function SlotTile({
           filled ? "text-ink" : "text-muted"
         }`}
       >
-        {multi && !filled ? `${label}+` : label}
+        {label}
       </p>
     </div>
   );
