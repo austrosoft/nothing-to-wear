@@ -15,6 +15,10 @@
  *
  * Run: npx tsx scripts/cutout-isolation.mts
  */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import sharp from "sharp";
 import { cutout } from "../src/lib/vision/cutout";
 import { cutoutsEnabled, modelWanted } from "../src/lib/vision/queue";
@@ -86,6 +90,78 @@ check(
   cutoutsEnabled() === true,
   "cutoutsEnabled() === true",
 );
+
+/*
+ * And the same property measured on the real code path, because everything
+ * above tests the pieces rather than the call.
+ *
+ * Deleting `{ strategy: "floodfill" }` from the fallback in queue.ts — which is
+ * exactly the bug that took production down — passes every assertion above.
+ * They prove `cutout()` CAN be forced and that `modelWanted()` maps correctly;
+ * none of them proves the fallback actually forces it. So this runs
+ * `ensureCutout` for real with the worker made unavailable, and measures what
+ * the fallback costs the server in memory. Measured on this machine:
+ *
+ *   flood fill        9.4 MB
+ *   the model       802.8 MB      <- in a 1GB container, with Next in it too
+ *
+ * The gap is not subtle, which is what makes RSS a good assertion here rather
+ * than a flaky one. 802MB is also the real answer to "why did every upload
+ * 502": not the 149MB of weights alone, but the weights plus the ONNX runtime
+ * plus its working buffers, all inside the process serving the request.
+ *
+ * The worker is made unavailable by running from a directory that has no
+ * `scripts/` in it, because queue.ts builds the worker path from cwd. A worker
+ * that cannot spawn is precisely the failure the fallback exists for.
+ */
+const MAX_FALLBACK_RSS_MB = 100;
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "cutout-guard-"));
+try {
+  const root = path.resolve(import.meta.dirname, "..");
+  fs.writeFileSync(
+    path.join(sandbox, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        module: "esnext",
+        moduleResolution: "bundler",
+        target: "es2022",
+        baseUrl: ".",
+        paths: { "@/*": [path.join(root, "src", "*")] },
+      },
+    }),
+  );
+  // Everything the app reads from cwd, EXCEPT scripts/ — that omission is the test.
+  fs.symlinkSync(path.join(root, "node_modules"), path.join(sandbox, "node_modules"));
+  fs.symlinkSync(path.join(root, "migrations"), path.join(sandbox, "migrations"));
+
+  const out = execFileSync(
+    process.execPath,
+    [path.join(root, "node_modules", "tsx", "dist", "cli.mjs"), path.join(root, "scripts", "cutout-fallback-rss.mts")],
+    {
+      cwd: sandbox,
+      env: {
+        ...process.env,
+        CLOTHER_CUTOUT: "auto",
+        CLOTHER_DATA_DIR: path.join(sandbox, "data"),
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
+  const line = out.trim().split("\n").filter((l) => l.startsWith("{")).pop() ?? "{}";
+  const { produced, rssDeltaMB } = JSON.parse(line) as { produced: boolean; rssDeltaMB: number };
+
+  check(
+    "the in-process fallback does not load the model",
+    typeof rssDeltaMB === "number" && rssDeltaMB < MAX_FALLBACK_RSS_MB,
+    `the server grew ${rssDeltaMB}MB running it (budget ${MAX_FALLBACK_RSS_MB}MB; the model costs ~800MB)`,
+  );
+  check("the fallback still produces a cutout", produced === true, `produced === ${produced}`);
+} catch (err) {
+  check("the in-process fallback could be measured", false, String(err).split("\n")[0]);
+} finally {
+  fs.rmSync(sandbox, { recursive: true, force: true });
+}
 
 if (failures.length) {
   console.error(`\n${failures.length} failed: ${failures.join(", ")}`);
