@@ -12,8 +12,10 @@
 import fs from "node:fs/promises";
 import sharp from "sharp";
 
-const [file, widthArg] = process.argv.slice(2);
+const [file, widthArg, modelArg] = process.argv.slice(2);
 const width = Number(widthArg);
+// "small" | "medium" | "large"; omitted means the package default.
+const model = modelArg && modelArg !== "default" ? modelArg : undefined;
 
 const { removeBackground } = await import("@imgly/background-removal-node");
 
@@ -26,10 +28,17 @@ const meta = await sharp(input).metadata();
 const started = Date.now();
 const blob = await removeBackground(new Blob([new Uint8Array(input)], { type: "image/jpeg" }), {
   output: { format: "image/png" },
+  ...(model ? { model } : {}),
 });
 const png = Buffer.from(await blob.arrayBuffer());
 const elapsed = Date.now() - started;
 
 const status = await fs.readFile("/proc/self/status", "utf8");
 const peakKb = Number(/VmHWM:\s+(\d+)/.exec(status)?.[1] ?? 0);
-console.log(JSON.stringify({ px: `${meta.width}x${meta.height}`, peakMB: Math.round(peakKb / 1024), elapsed, out: png.length }));
+// Coverage tells us whether a cheaper model still finds the garment, because
+// "fits in memory" is worthless if the cut is unusable.
+const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+let opaque = 0;
+for (let i = 3; i < data.length; i += info.channels) if (data[i] > 128) opaque += 1;
+const kept = opaque / (info.width * info.height);
+console.log(JSON.stringify({ px: `${meta.width}x${meta.height}`, peakMB: Math.round(peakKb / 1024), elapsed, kept: Math.round(kept * 1000) / 1000 }));
