@@ -17,6 +17,7 @@
  */
 import sharp from "sharp";
 import { cutout } from "../src/lib/vision/cutout";
+import { cutoutsEnabled, modelWanted } from "../src/lib/vision/queue";
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="900">
   <rect width="700" height="900" fill="#efece6"/>
@@ -58,6 +59,32 @@ check(
   "an unknown strategy returns null rather than falling through to the model",
   (await cutout(buf, { strategy: "nonsense" })) === null,
   "unknown name returned null",
+);
+
+// The worker (scripts/cutout-worker.mjs) is model-only, and the queue used to
+// spawn it for every job whatever CLOTHER_CUTOUT said. So "floodfill" — the
+// setting whose entire purpose is keeping the model out of a 1GB container —
+// loaded the model anyway. Asking for the flood fill must mean the model never
+// loads at all.
+for (const [value, wanted] of [
+  ["floodfill", false],
+  ["auto", true],
+  ["model", true],
+  ["none", false],
+] as const) {
+  process.env.CLOTHER_CUTOUT = value;
+  check(
+    `CLOTHER_CUTOUT=${value} ${wanted ? "spawns" : "never spawns"} the model worker`,
+    modelWanted() === wanted,
+    `modelWanted() === ${modelWanted()}`,
+  );
+}
+
+process.env.CLOTHER_CUTOUT = "floodfill";
+check(
+  "floodfill still counts as cutouts being enabled",
+  cutoutsEnabled() === true,
+  "cutoutsEnabled() === true",
 );
 
 if (failures.length) {

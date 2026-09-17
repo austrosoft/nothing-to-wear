@@ -173,6 +173,22 @@ export function cutoutsEnabled(): boolean {
 }
 
 /**
+ * Whether the configured strategy actually wants the matting model.
+ *
+ * The worker below is model-only — scripts/cutout-worker.mjs imports the
+ * weights and does nothing else. It used to be spawned for every job whatever
+ * CLOTHER_CUTOUT said, so setting "floodfill" — the cheap strategy chosen
+ * precisely to keep the model out of a 1GB container — still loaded the model
+ * anyway, in a child process, and could still be OOM-killed. Asking for the
+ * flood fill has to mean the model never loads at all, or the setting is
+ * decoration.
+ */
+export function modelWanted(): boolean {
+  const configured = process.env.CLOTHER_CUTOUT?.trim().toLowerCase() ?? "none";
+  return configured === "auto" || configured === "model";
+}
+
+/**
  * Ensures a cutout exists, starting one if needed. Safe to call repeatedly and
  * from several requests at once. Resolves true when a cutout is on disk.
  */
@@ -193,7 +209,7 @@ export function ensureCutout(imageId: string): Promise<boolean> {
       : path.join(UPLOADS_DIR, `${imageId}.full.webp`);
     const outPath = path.join(UPLOADS_DIR, `${imageId}.cutout.png`);
 
-    if (await runInWorker(sourcePath, outPath)) return true;
+    if (modelWanted() && (await runInWorker(sourcePath, outPath))) return true;
 
     // The worker could not run, or the model declined. Fall back in-process:
     // the flood fill is fast enough that blocking briefly does not matter.
