@@ -96,8 +96,36 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         : [...value.seasons, season],
     );
 
+  /**
+   * Enter and Escape on a phone keyboard.
+   *
+   * Every text field here already carries enterKeyHint="done", so iOS paints a
+   * Done key — and nothing was listening for it, so pressing it did nothing and
+   * the keyboard stayed up over whatever you were trying to read next. Blurring
+   * is what actually lowers it.
+   *
+   * One handler on the wrapper rather than a prop on every field, because
+   * keydown bubbles and the alternative is remembering to wire this up on each
+   * input somebody adds later — which is exactly how it came to be missing.
+   *
+   * Enter is deliberately ignored inside a textarea: styleDescription is prose,
+   * and there a return means a new line, not "I am finished". Escape lowers the
+   * keyboard without reverting anything — undo is a different feature, and
+   * silently discarding what someone just typed is a worse bug than the one
+   * being fixed.
+   */
+  const dismissOnDone = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const tag = target.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+    if (e.key === "Escape" || (e.key === "Enter" && tag === "INPUT")) {
+      e.preventDefault();
+      target.blur();
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onKeyDown={dismissOnDone}>
       <div>
         <label className="label" htmlFor={id("name")}>
           Name
