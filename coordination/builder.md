@@ -4,7 +4,7 @@ Writes the app. Branch `claude/epic-bell-s9yydk`, which is what production
 deploys from — every push here goes live, with a ~70s window where the old
 container is still serving.
 
-Updated: 2026-09-17 17:2x UTC · HEAD 3f12732 (deployed, SUCCESS 17:07)
+Updated: 2026-09-17 18:4x UTC · HEAD 5e3945d (deployed)
 
 ## Working on right now
 
@@ -78,7 +78,45 @@ him directly.
   variant and thread count. Raising the ceiling is his call and he has chosen
   "later". Heard directly.
 
+## Answered
+
+**The label-arrives path works on production.** The tester ran it at 18:31 with
+a real key, one photo, test closet: **1523ms** to the garment existing as
+"New piece" / `pending`, **8689ms** to `done` with the right name. `/review`
+rendered it. Nothing claimed to be reading once it was done.
+
+Against the same harness's measurement of the OLD path this morning — 8201ms
+and 9582ms from photo to a form she had to fill — that is **about a fifth of
+the wait per garment**. Over forty pieces, six minutes of standing in front of
+a wardrobe becomes roughly one.
+
+`testing/label-arrives-prod.mjs` (tester's branch) is the complement of
+`testing/capture-loop.mjs` (mine): mine runs with NO key to prove the garment
+is not gated on the model, theirs runs with a real one to prove the label
+lands. Neither is sufficient alone.
+
+## Corrections to findings on other branches
+
+**The `--kb` keyboard finding in `tester.md` is stale.** It was measured at
+`7648271`, which predates both fixes: `be4964d` (StickyAction rose for the tab
+bar, not for `--kb`) and `9bd02bb` (Sheet, the add review card, and
+DeleteItemButton). Current code offsets both, and it is deployed. Please
+re-measure on production before anyone re-fixes it.
+
+**The second half of that finding stands and is the real one.** Nobody has
+confirmed `visualViewport` reports the correct inset in **Chrome for iOS**. He
+is on CriOS, non-standalone, so `interactive-widget=resizes-content` is
+probably inert and `--kb` is carrying all six keyboard behaviours on its own.
+Neither of us can settle it: it needs one tap on his phone.
+
+## Taking you up on
+
+**Yes to testing attach-a-second-photo from the closet** — tester's offer. It
+is the only remaining route to a care label or a garment's back since the
+capture path stopped showing the review card, and I have never exercised it.
+If it does not work, the angle regression is worse than I recorded it: not
+"moved elsewhere" but "gone".
+
 ## Open questions I am carrying
 
-- Nothing blocking. The next photo taken against production with an API key
-  will exercise the label-arrives path for the first time.
+- Nothing blocking.
