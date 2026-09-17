@@ -75,6 +75,14 @@ export const items = sqliteTable(
      * piece can be `owned` and still halfway through being read.
      */
     labelState: text("label_state").notNull().default("done"),
+    /**
+     * When a person last confirmed what the AI said. Null means nobody has.
+     *
+     * Not the same as `aiGenerated`, which records that a model wrote the
+     * label — a permanent fact, and the one item_analyses is evaluated
+     * against. This records that a human has since agreed with it.
+     */
+    reviewedAt: integer("reviewed_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**
@@ -91,6 +99,7 @@ export const items = sqliteTable(
     index("items_category_idx").on(t.category),
     index("items_status_idx").on(t.status),
     index("items_label_state_idx").on(t.accountId, t.labelState),
+    index("items_reviewed_idx").on(t.accountId, t.reviewedAt, t.createdAt),
     index("items_account_idx").on(t.accountId),
   ],
 );

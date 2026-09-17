@@ -134,6 +134,39 @@ fails the build and the catch never runs. That import carries a
 future optional dependency needs the same, and needs testing by uninstalling
 it — `npm run check` with the package removed is the only thing that proves it.
 
+**Photographing is a loop, so the garment comes first and the label follows.**
+`POST /api/capture` creates the item the instant the photo lands and hands the
+reading to a job that outlives the request. Three photos take under a second;
+the old flow, which waited for the model before the garment existed, took 7-20
+seconds *each* and meant standing in front of the wardrobe watching a spinner.
+
+That trade only holds if the outstanding work is visible, so three things carry
+it and all three have to keep working:
+
+- `label_state` on the item — `pending` | `done` | `failed`. NOT the `status`
+  column, which is where a garment is in her life; a piece can be `owned` and
+  still halfway through being read.
+- `reviewed_at` — null until a person confirms the label. NOT `ai_generated`,
+  which records that a model wrote it: that is a permanent fact and the thing
+  `item_analyses` is evaluated against, so repurposing it would corrupt the
+  eval set.
+- `<ProgressBar/>` in `layout.tsx`, `/review`, and the closet's state chips.
+
+`applyLabel` writes only while the garment is still `pending`, so a slow model
+can never overwrite a person who gave up waiting and typed it herself. A failed
+read is marked `failed` rather than left pending — a spinner that never
+resolves is the version of this that makes the app look broken, which is the
+thing it exists to prevent.
+
+```bash
+node testing/capture-loop.mjs   # photo -> closet, timed, with no API key
+node testing/review-flow.mjs    # the bar, the deck, and agreeing once
+```
+
+Both need a dev server on 3100. `capture-loop` runs without a key ON PURPOSE:
+the label then cannot arrive at all, so if the garments still land immediately
+it is genuinely not gated on the model.
+
 **`item_analyses` is append-only, and that is the whole feature.** It stores
 what the model said about a garment, written on the analyse path *before* the
 edit screen exists, and never updated afterwards. `items` holds only a garment's

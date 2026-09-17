@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb, sqlClient } from "@/lib/db";
 import { deleteImage } from "@/lib/storage/images";
@@ -279,6 +279,13 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
     patch[key] = key === "colors" || key === "seasons" ? JSON.stringify(value) : value;
   }
 
+  /*
+   * Editing a garment IS reviewing it. The only caller of this is a person
+   * changing fields — the AI writes through applyLabel, which is a different
+   * query precisely so that a model can never mark its own work as checked.
+   */
+  patch.reviewedAt ??= Math.floor(Date.now() / 1000);
+
   // Scoped, like every other write: an id alone must not reach another closet.
   const accountId = await currentAccountId();
   const [row] = await db
@@ -470,4 +477,80 @@ export async function pendingItemForImages(
     )
     .limit(1);
   return rows[0]?.itemId ?? null;
+}
+
+export interface ClosetProgress {
+  /** Garments the AI is still reading. */
+  reading: number;
+  /** Garments it has read that nobody has confirmed yet. */
+  toReview: number;
+  /** Garments it could not read at all. */
+  failed: number;
+}
+
+/**
+ * The three numbers the capture loop needs to be legible.
+ *
+ * One query rather than three, because this is polled while she is
+ * photographing — the moment the app can least afford to be chatty.
+ */
+export async function closetProgress(): Promise<ClosetProgress> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const [row] = await db
+    .select({
+      reading: sql<number>`sum(case when ${t.items.labelState} = 'pending' then 1 else 0 end)`,
+      failed: sql<number>`sum(case when ${t.items.labelState} = 'failed' then 1 else 0 end)`,
+      toReview: sql<number>`sum(case when ${t.items.labelState} = 'done'
+        and ${t.items.aiGenerated} = 1
+        and ${t.items.reviewedAt} is null then 1 else 0 end)`,
+    })
+    .from(t.items)
+    .where(eq(t.items.accountId, accountId));
+
+  return {
+    reading: Number(row?.reading ?? 0),
+    failed: Number(row?.failed ?? 0),
+    toReview: Number(row?.toReview ?? 0),
+  };
+}
+
+/**
+ * Garments the AI has labelled that nobody has confirmed, oldest first.
+ *
+ * Oldest first on purpose: this is a queue to be worked through, and starting
+ * at the newest means the pieces photographed first are the ones that never
+ * get looked at.
+ */
+export async function reviewQueue(limit = 50): Promise<Item[]> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const rows = await db
+    .select()
+    .from(t.items)
+    .where(
+      and(
+        eq(t.items.accountId, accountId),
+        eq(t.items.labelState, "done"),
+        eq(t.items.aiGenerated, 1),
+        isNull(t.items.reviewedAt),
+      ),
+    )
+    .orderBy(t.items.createdAt)
+    .limit(limit);
+
+  const images = await imageIdsFor(rows.map((r) => r.id));
+  return rows.map((r) => hydrate(r, images.get(r.id) ?? []));
+}
+
+/** Marks a garment as confirmed by a person, so it leaves the review queue. */
+export async function markReviewed(id: string): Promise<boolean> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const rows = await db
+    .update(t.items)
+    .set({ reviewedAt: Math.floor(Date.now() / 1000) })
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .returning({ id: t.items.id });
+  return rows.length > 0;
 }

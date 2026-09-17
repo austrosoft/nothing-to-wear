@@ -3,24 +3,43 @@ import ItemCard from "@/components/ItemCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import ClosetSwitch, { currentClosetName } from "@/components/ClosetSwitch";
 import PendingWatcher from "@/components/PendingWatcher";
-import { categoryCounts, listItems } from "@/lib/items/repo";
+import { categoryCounts, closetProgress, listItems } from "@/lib/items/repo";
 import { CATEGORIES, CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: Promise<{ q?: string; category?: string }>;
+  searchParams: Promise<{ q?: string; category?: string; state?: string }>;
 }
 
 export default async function ClosetPage({ searchParams }: Props) {
-  const { q, category } = await searchParams;
+  const { q, category, state } = await searchParams;
+  // "reading" | "check" — a view of what the AI still owes, not a category.
+  const stateFilter = state === "reading" || state === "check" ? state : undefined;
   const active = CATEGORIES.includes(category as Category) ? (category as Category) : undefined;
 
-  const [items, counts] = await Promise.all([listItems({ q, category: active }), categoryCounts()]);
+  const [all, counts, progress] = await Promise.all([
+    listItems({ q, category: active }),
+    categoryCounts(),
+    closetProgress(),
+  ]);
+
+  /*
+   * Filtered here rather than in SQL because these are views of the SAME list
+   * she is already looking at, and the counts in the chips have to agree with
+   * what a tap produces. A second query would let them drift.
+   */
+  const items =
+    stateFilter === "reading"
+      ? all.filter((i) => i.labelState === "pending")
+      : stateFilter === "check"
+        ? all.filter((i) => i.labelState === "failed" || (i.aiGenerated === 1 && !i.reviewedAt))
+        : all;
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   // Drives the self-refresh: a garment that says "Reading" has to stop saying it.
-  const pending = items.filter((i) => i.labelState === "pending").length;
+  const pending = progress.reading;
+  const toCheck = progress.toReview + progress.failed;
   const closet = await currentClosetName();
   const present = CATEGORIES.filter((c) => counts[c]);
 
@@ -71,14 +90,33 @@ export default async function ClosetPage({ searchParams }: Props) {
           />
         </form>
 
-        {present.length > 0 && (
+        {(present.length > 0 || pending > 0 || toCheck > 0) && (
           <div className="scroll-row mt-2.5 py-0.5">
-            <Chip href={href({ q })} on={!active} label="All" count={total} />
+            {/* The AI's own state leads the row: it is what changes minute to
+                minute, and an action inside a .scroll-row goes first or walks
+                off the right edge once there are enough categories. */}
+            {pending > 0 && (
+              <Chip
+                href={href({ q, category: active, state: "reading" })}
+                on={stateFilter === "reading"}
+                label="Reading"
+                count={pending}
+              />
+            )}
+            {toCheck > 0 && (
+              <Chip
+                href={href({ q, category: active, state: "check" })}
+                on={stateFilter === "check"}
+                label="To check"
+                count={toCheck}
+              />
+            )}
+            <Chip href={href({ q })} on={!active && !stateFilter} label="All" count={total} />
             {present.map((c) => (
               <Chip
                 key={c}
                 href={href({ q, category: c })}
-                on={active === c}
+                on={active === c && !stateFilter}
                 label={CATEGORY_LABELS[c]}
                 count={counts[c]}
               />

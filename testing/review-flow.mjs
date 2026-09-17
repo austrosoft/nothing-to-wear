@@ -1,0 +1,120 @@
+/**
+ * The afterwards: a bar that says what is outstanding, and a deck to clear it.
+ *
+ * The capture loop moved checking to after the fact, which only works if the
+ * outstanding work is visible and cheap to clear. So this drives it the way she
+ * would: land some AI-labelled garments, see the count, open the deck, agree
+ * with one, and watch it leave the queue.
+ *
+ * Needs no API key. The labels are written straight into the database the way
+ * the job would, because what is under test is the reviewing, not the model.
+ *
+ * Run:
+ *   CLOTHER_DATA_DIR=/tmp/clother-rev npx next dev -p 3100
+ *   node testing/review-flow.mjs
+ */
+import os from "node:os";
+import { chromium } from "playwright";
+
+const BASE = "http://localhost:3100";
+const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
+const fails = [];
+const check = (n, ok, d = "") => {
+  console.log(`${ok ? "ok  " : "FAIL"}  ${n}${d ? " — " + d : ""}`);
+  if (!ok) fails.push(n);
+};
+
+const browser = await chromium.launch({ executablePath: EXE });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
+
+const api = (path, init) =>
+  page.evaluate(
+    async ([p, i]) => {
+      const r = await fetch(p, i);
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
+    [path, init],
+  );
+
+await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+await page.waitForResponse((r) => r.url().includes("/api/log"), { timeout: 60000 }).catch(() => {});
+
+const before = (await api("/api/progress")).body.data;
+
+// Three garments the AI has labelled and nobody has confirmed.
+const made = [];
+for (const name of ["ZZ-REV navy tee", "ZZ-REV tan trouser", "ZZ-REV grey coat"]) {
+  const r = await api("/api/items", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name, category: "top", aiGenerated: 1 }),
+  });
+  made.push(r.body.data.id);
+}
+
+const after = (await api("/api/progress")).body.data;
+check(
+  "the progress endpoint counts what needs checking",
+  after.toReview - before.toReview === 3,
+  `${before.toReview} -> ${after.toReview}`,
+);
+
+// The bar has to appear, on whatever page she is on, and say so.
+await page.reload({ waitUntil: "domcontentloaded" });
+await page.waitForTimeout(1500);
+const bar = page.locator('a[href="/review"]').first();
+check("a bar appears saying what is waiting", await bar.isVisible().catch(() => false));
+check("it says how many", /to check/.test((await bar.textContent().catch(() => "")) ?? ""), (await bar.textContent().catch(() => "")) ?? "");
+
+// The closet must let her separate them from everything else.
+const toCheckChip = page.getByRole("link", { name: /^To check/ }).first();
+check("the closet can filter to what needs checking", await toCheckChip.isVisible().catch(() => false));
+
+// One at a time, and agreeing is one tap.
+await bar.click();
+await page.waitForURL(/\/review$/, { timeout: 20000 }).catch(() => {});
+check("the bar opens the review deck", page.url().endsWith("/review"), page.url());
+await page.waitForTimeout(800);
+
+const remaining = await page.getByText(/\d+ left/).first().textContent().catch(() => "");
+check("the deck shows one garment with a count", /\d+ left/.test(remaining ?? ""), remaining ?? "none");
+
+const looksRight = page.getByRole("button", { name: /looks right/i }).first();
+check("agreeing is one tap", await looksRight.isVisible().catch(() => false));
+/*
+ * Wait for the WRITE, not for a duration.
+ *
+ * The tap is optimistic — the card advances immediately and the server is told
+ * in the background, which is the whole point — so a fixed sleep races it. The
+ * first version of this test waited 1200ms against a request that took 1299ms
+ * and reported a product bug that did not exist.
+ */
+const written = page.waitForResponse(
+  (r) => /\/api\/items\/[^/]+\/review$/.test(new URL(r.url()).pathname) && r.request().method() === "POST",
+  { timeout: 30000 },
+);
+await looksRight.click();
+const reviewRes = await written.catch(() => null);
+check("the acceptance reaches the server", reviewRes?.status() === 200, `status ${reviewRes?.status() ?? "none"}`);
+
+const cleared = (await api("/api/progress")).body.data;
+check(
+  "agreeing removes it from the queue",
+  cleared.toReview === after.toReview - 1,
+  `${after.toReview} -> ${cleared.toReview}`,
+);
+
+check("no uncaught page errors", errors.length === 0, errors[0] ?? "none");
+
+for (const id of made) await api(`/api/items/${id}`, { method: "DELETE" }).catch(() => {});
+await page.screenshot({ path: `${os.tmpdir()}/clother-review.png` }).catch(() => {});
+await browser.close();
+
+if (fails.length) {
+  console.error(`\n${fails.length} failed: ${fails.join(", ")}`);
+  process.exit(1);
+}
+console.log("\nall good");

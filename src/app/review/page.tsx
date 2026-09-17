@@ -1,0 +1,64 @@
+import Link from "next/link";
+import { PageHeader, Screen } from "@/components/PageHeader";
+import ReviewDeck from "./ReviewDeck";
+import { closetProgress, listItems, reviewQueue } from "@/lib/items/repo";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Everything the AI labelled that nobody has confirmed, one at a time.
+ *
+ * The capture loop moved the checking to afterwards — she photographs a dozen
+ * pieces and walks away, and the labels land behind her. This is the
+ * afterwards. Without it, "the AI will do it in the background" ends with a
+ * closet full of labels nobody ever looked at, which is how a wardrobe becomes
+ * a pile of guesses.
+ *
+ * Failed reads come first in the same deck rather than in a screen of their
+ * own: from where she is standing they are the same job — a garment whose
+ * label needs a person.
+ */
+export default async function ReviewPage() {
+  const [queue, failed, progress] = await Promise.all([
+    reviewQueue(),
+    listItems({ limit: 50 }).then((items) => items.filter((i) => i.labelState === "failed")),
+    closetProgress(),
+  ]);
+
+  // Needs-a-name first: an unlabelled garment is less use than a mislabelled one.
+  const deck = [...failed, ...queue];
+
+  return (
+    <>
+      <PageHeader
+        title="Review"
+        subtitle={
+          deck.length
+            ? `${deck.length} to check${progress.reading ? ` · reading ${progress.reading}` : ""}`
+            : progress.reading
+              ? `Reading ${progress.reading}`
+              : "Nothing waiting"
+        }
+      />
+      <Screen>
+        {deck.length === 0 ? (
+          <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <p className="text-[15px] font-medium">
+              {progress.reading > 0 ? "Still reading." : "Everything is checked."}
+            </p>
+            <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
+              {progress.reading > 0
+                ? "Labels land here as they finish. You can keep photographing in the meantime."
+                : "Every garment the AI labelled has been looked at."}
+            </p>
+            <Link href={progress.reading > 0 ? "/add" : "/closet"} className="btn-primary mt-1">
+              {progress.reading > 0 ? "Add another" : "Open the closet"}
+            </Link>
+          </div>
+        ) : (
+          <ReviewDeck items={deck} />
+        )}
+      </Screen>
+    </>
+  );
+}
