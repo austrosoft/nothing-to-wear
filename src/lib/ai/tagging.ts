@@ -61,10 +61,25 @@ export interface AnalyzeOptions {
  * Uses the cutout rendition when one exists — a garment on a transparent
  * background is read far more reliably than one on a patterned duvet.
  */
+/**
+ * The answer, plus the conditions it was produced under.
+ *
+ * The conditions travel with the answer because they change it — the same
+ * photo at a smaller size lost a brand label the same model read at full size —
+ * and because they are not recoverable afterwards: `MODEL` can be repointed and
+ * whether a cutout existed depends on what had finished processing at the time.
+ */
+export interface AnalysisResult {
+  analysis: GarmentAnalysis;
+  model: string;
+  /** The rendition the model was shown. */
+  variant: string;
+}
+
 export async function analyzeGarment(
   imageIds: string[],
   options: AnalyzeOptions = {},
-): Promise<GarmentAnalysis> {
+): Promise<AnalysisResult> {
   if (!imageIds.length) throw new Error("analyzeGarment requires at least one image");
 
   const client = getClient();
@@ -120,7 +135,13 @@ export async function analyzeGarment(
   // The schema closes the vocabulary but cannot stop two photos of one garment
   // yielding "navy" twice. Collapse here, so nothing downstream has to.
   return {
-    ...response.parsed_output,
-    colors: dedupeColors(response.parsed_output.colors).slice(0, 6),
+    analysis: {
+      ...response.parsed_output,
+      colors: dedupeColors(response.parsed_output.colors).slice(0, 6),
+    },
+    model: MODEL,
+    // Every photo in a pass gets the same treatment, so the primary's variant
+    // describes the request.
+    variant: primaryVariant,
   };
 }

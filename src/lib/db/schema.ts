@@ -175,7 +175,40 @@ export const profile = sqliteTable("profile", {
   updatedAt: integer("updated_at").notNull(),
 });
 
+/**
+ * What the model said about a garment, at the moment it said it.
+ *
+ * Append-only by construction: rows are inserted on the analyse path and the
+ * answer is never updated. `itemId` is the one field that is ever filled in
+ * afterwards, and only from null, when the garment the photos became is saved.
+ * See migrations/005_analyses.sql for why this is a table and not a column.
+ */
+export const itemAnalyses = sqliteTable(
+  "item_analyses",
+  {
+    id: text("id").primaryKey(),
+    /** Null until the draft is saved; the analysis happens before the item exists. */
+    itemId: text("item_id").references(() => items.id, { onDelete: "cascade" }),
+    accountId: text("account_id").notNull(),
+    /** The model that produced the answer, and the rendition it was shown. */
+    model: text("model").notNull(),
+    variant: text("variant").notNull(),
+    /** JSON array of image ids. */
+    imageIds: text("image_ids").notNull(),
+    /** Whatever the user had already typed — part of the prompt. */
+    hint: text("hint"),
+    /** The structured answer, verbatim JSON. Never edited. */
+    analysis: text("analysis").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("item_analyses_item_idx").on(t.itemId),
+    index("item_analyses_account_idx").on(t.accountId, t.createdAt),
+  ],
+);
+
 export type ImageRow = typeof images.$inferSelect;
+export type ItemAnalysisRow = typeof itemAnalyses.$inferSelect;
 export type ItemRow = typeof items.$inferSelect;
 export type OutfitRow = typeof outfits.$inferSelect;
 export type OutfitItemRow = typeof outfitItems.$inferSelect;

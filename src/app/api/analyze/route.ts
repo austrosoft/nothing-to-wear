@@ -2,6 +2,7 @@ import { z } from "zod";
 import { handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
 import { analyzeGarment } from "@/lib/ai/tagging";
+import { recordAnalysis } from "@/lib/items/analyses";
 import { applyUprightRotation, hasVariant } from "@/lib/storage/images";
 import { forgetDeclined } from "@/lib/vision/queue";
 
@@ -37,7 +38,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const analysis = await analyzeGarment(imageIds, { hint });
+    const { analysis, model, variant } = await analyzeGarment(imageIds, { hint });
+
+    /*
+     * Keep what the model said, here, before the edit screen exists.
+     *
+     * This is the only moment the model's own answer is on its own. From the
+     * next screen onwards it is whatever survived being corrected, and the
+     * correction is the valuable half: a human answer to a question the model
+     * has already answered, about a real garment. `items` holds one row per
+     * garment, so without this the disagreement is overwritten the instant it
+     * happens.
+     *
+     * Deliberately not awaited into the response's critical path any further
+     * than this, and deliberately unable to fail it — recordAnalysis swallows
+     * its own errors. A label that took twenty seconds must not be lost to a
+     * bookkeeping write.
+     */
+    await recordAnalysis({ model, variant, imageIds, hint }, analysis);
 
     /*
      * Stand the garment up. Every photo is re-derived from its retained

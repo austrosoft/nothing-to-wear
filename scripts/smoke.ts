@@ -14,6 +14,11 @@ import { applyUprightRotation } from "@/lib/storage/images";
 import { ensureCutout } from "@/lib/vision/queue";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import {
+  analysesForItem,
+  linkAnalysesToItem,
+  recordAnalysis,
+} from "@/lib/items/analyses";
 import * as tbl from "@/lib/db/schema";
 
 async function getImageRow(id: string) {
@@ -70,6 +75,30 @@ async function rotatedGarmentPhoto() {
     .withMetadata({ orientation: 6 })
     .toBuffer();
 }
+
+/**
+ * Enough of a GarmentAnalysis to be stored and read back. It is deliberately
+ * NOT the real schema's output — this test is about whether the record resists
+ * being overwritten, not about what the model says.
+ */
+const ANALYSIS_FIXTURE = {
+  name: "Rust overshirt",
+  category: "outerwear",
+  subcategory: null,
+  brand: null,
+  colors: [{ name: "rust", hex: "#b7410e" }],
+  pattern: null,
+  material: null,
+  formality: 2,
+  warmth: 3,
+  seasons: ["autumn"],
+  fit: null,
+  size: null,
+  care: null,
+  styleDescription: null,
+  confidence: 0.9,
+  uprightRotation: 0,
+} as unknown as Parameters<typeof recordAnalysis>[1];
 
 async function main() {
   const photo = await fakeGarmentPhoto();
@@ -247,10 +276,49 @@ async function main() {
   assert.ok((await listItems({ category: "outerwear" })).some((i) => i.id === item.id));
   assert.equal((await listItems({ category: "shoes" })).length, 0);
 
+  // ---- the model's answer survives being corrected ------------------------
+  //
+  // The whole point of item_analyses is that it disagrees with `items`. The
+  // item above has just been renamed twice, so if the recorded answer still
+  // reads what the model said, the record is doing its job; if it tracks the
+  // item, it is worthless and this fails.
+  const recordedId = await recordAnalysis(
+    { model: "test-model", variant: "cutout", imageIds: [ingested.image.id], hint: "mine" },
+    { ...ANALYSIS_FIXTURE, name: "Rust overshirt" },
+  );
+  assert.ok(recordedId, "an analysis must be recordable before any item exists");
+
+  // Linking is by photo, so it works for a client that knows nothing about it.
+  assert.equal(await linkAnalysesToItem(item.id, [ingested.image.id]), 1, "the answer must find its garment");
+
+  const [recorded] = await analysesForItem(item.id);
+  assert.ok(recorded, "the garment must carry its recorded answer");
+  assert.equal(JSON.parse(recorded.analysis).name, "Rust overshirt", "the model's name, not the item's");
+  assert.equal((await getItem(item.id))!.name, "Rust chore jacket", "the item kept the correction");
+  assert.equal(recorded.model, "test-model");
+  assert.equal(recorded.variant, "cutout");
+  assert.equal(recorded.hint, "mine");
+
+  // Write-once: a second correction must not touch the first record, and
+  // re-linking must not re-point an answer that already has a garment.
+  await updateItem(item.id, { name: "Corrected again" });
+  assert.equal(await linkAnalysesToItem(item.id, [ingested.image.id]), 0, "a linked answer is never relinked");
+  assert.equal(
+    JSON.parse((await analysesForItem(item.id))[0].analysis).name,
+    "Rust overshirt",
+    "a second correction must not reach the record",
+  );
+  console.log("analyses: the model's answer survived two corrections");
+
   // ---- delete cleans up the index ----------------------------------------
   assert.ok(await deleteItem(item.id));
   assert.equal(await getItem(item.id), null);
   assert.equal((await listItems({ q: "carhartt" })).length, 0, "delete must clear the index");
+
+  // Deleting a garment takes what the model said about it. This is a wardrobe,
+  // not a corpus: delete has to mean delete.
+  assert.equal((await analysesForItem(item.id)).length, 0, "delete must cascade to the analyses");
+  console.log("analyses: deleting the garment removed its record too");
 
   console.log("\nAll pipeline checks passed.");
 }

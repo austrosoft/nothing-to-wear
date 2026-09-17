@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { getDb, sqlClient } from "@/lib/db";
 import { deleteImage } from "@/lib/storage/images";
 import { currentAccountId } from "@/lib/accounts";
+import { linkAnalysesToItem } from "./analyses";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
 import type { Category, ItemStatus, Season } from "@/lib/taxonomy";
@@ -241,6 +242,12 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
   }
 
   await syncFts(row);
+
+  // Attach whatever the model said about these photos to the garment they
+  // became. The answers were written on the analyse path, minutes and one edit
+  // screen ago, and this is the first moment there is an item to hang them on.
+  await linkAnalysesToItem(id, imageIds);
+
   return hydrate(row, imageIds);
 }
 

@@ -134,6 +134,35 @@ fails the build and the catch never runs. That import carries a
 future optional dependency needs the same, and needs testing by uninstalling
 it — `npm run check` with the package removed is the only thing that proves it.
 
+**`item_analyses` is append-only, and that is the whole feature.** It stores
+what the model said about a garment, written on the analyse path *before* the
+edit screen exists, and never updated afterwards. `items` holds only a garment's
+current row, so without this the moment someone corrects a label the evidence
+that the model was wrong is destroyed — and that disagreement is the most
+valuable thing this app produces: a human answer to a question the model already
+answered, about a real wardrobe.
+
+It is a table rather than a column on `items` for reasons that are structural,
+not stylistic: at analyse time there is no item yet, one garment can be analysed
+more than once (adding a photo re-reads them all), and `updateItem` patches
+whatever it is handed — a column would sit one field name away from being
+overwritten. Nothing updates an answer. The only field ever filled in later is
+`item_id`, and only from null.
+
+The model and the variant are stored beside the answer because they change it:
+the same photo at a smaller size lost a brand label the same model read at full
+size. An answer without its conditions is much weaker evidence, and the
+conditions are not recoverable afterwards.
+
+Deleting a garment cascades and takes its answers. This is a wardrobe belonging
+to two people, not a corpus — delete has to mean delete, the same way removing a
+garment already removes its photos.
+
+```bash
+npx tsx scripts/analyses.ts          # how many pairs, and what gets corrected
+npx tsx scripts/analyses.ts export   # the labelled pairs, one JSON object a line
+```
+
 **Rendering an outfit goes through the renderer interface** in
 `src/lib/render/`. `collage` is the v1 implementation (composes the item photos
 into a board). A photoreal try-on renderer plugs in behind the same interface
