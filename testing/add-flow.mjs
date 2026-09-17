@@ -51,8 +51,30 @@ page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
 check("add page loads", await page.getByText("Photograph a garment").isVisible().catch(() => false));
 
+/*
+ * Wait for React to hydrate before touching the file input, and wait on
+ * something the CLIENT does rather than on a duration.
+ *
+ * setInputFiles on a server-rendered input that has not hydrated yet sets the
+ * file and fires an event with nothing listening: no upload, no draft, and
+ * then a two-minute wait for a form that is never going to appear. It looks
+ * exactly like a broken page and it is a race — it passes on a warm server and
+ * fails on a cold one, which is the worst way for a test to be wrong.
+ *
+ * The app posts to /api/log on mount, so that request IS the hydration signal.
+ */
+await page.waitForResponse((r) => r.url().includes("/api/log"), { timeout: 60000 });
+check("client hydrated", true, "mount logged");
+
 const a = await garment("/tmp/g1.jpg", "#2f4562");
 await page.setInputFiles("#capture-library", a);
+// If the upload does not start, say so here rather than timing out later on a
+// form whose absence is a symptom.
+const uploaded = await page
+  .waitForResponse((r) => r.url().includes("/api/images") && r.request().method() === "POST", { timeout: 60000 })
+  .then(() => true)
+  .catch(() => false);
+check("photo uploads", uploaded, uploaded ? "POST /api/images" : "the input never fired — hydration?");
 
 // Upload, then labelling, then a form to review.
 await page.getByLabel("Name", { exact: true }).waitFor({ timeout: 120000 });
