@@ -654,11 +654,36 @@ function Review({
           {draft.phase === "uploading" ? "Storing the photo…" : "Claude is reading the photo…"}
         </p>
       ) : draft.phase === "saved" ? (
-        <div className="card mt-3 flex items-center gap-3 p-3.5">
-          <p className="flex-1 text-[14px] font-medium">Saved to your closet.</p>
-          <Link href={`/closet/${draft.savedId}`} className="btn-ghost px-4">
-            View
-          </Link>
+        /*
+         * Cataloguing a wardrobe is a loop, not a single act, so the moment a
+         * garment is saved the next question is always "another one?". Leaving
+         * only a View link made the person hunt back up the page for the camera
+         * between every piece. The two ways out of this state are now the two
+         * things on it.
+         *
+         * "Add next" is a label rather than a button because the file inputs it
+         * drives live in Capture, which is always mounted above — reaching them
+         * by id costs nothing and avoids threading a ref through Review for a
+         * control the page already owns.
+         */
+        <div className="card mt-3 p-3.5">
+          <div className="flex items-center gap-3">
+            <p className="flex-1 text-[14px] font-medium">Saved to your closet.</p>
+            <Link
+              href={`/closet/${draft.savedId}`}
+              className="tap text-[14px] font-semibold text-accent"
+            >
+              View
+            </Link>
+          </div>
+          <div className="mt-3.5 flex gap-2">
+            <label htmlFor="capture-camera" className="btn-primary flex-1 cursor-pointer">
+              Add next
+            </label>
+            <Link href="/closet" className="btn-ghost flex-1">
+              Done
+            </Link>
+          </div>
         </div>
       ) : draft.phase === "failed" ? (
         <p className="card mt-3 border-danger/50 px-3.5 py-3 text-[13px] text-danger">
