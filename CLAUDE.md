@@ -163,6 +163,17 @@ npx tsx scripts/analyses.ts          # how many pairs, and what gets corrected
 npx tsx scripts/analyses.ts export   # the labelled pairs, one JSON object a line
 ```
 
+**What it is allowed to be used for, and that boundary is the owner's.** The
+corrections are authorised as golden/reference data for evaluation and
+training — deliberately, not as an incidental side-effect of storing a row.
+That authorisation covers that use and no other. Sharing the pairs outside this
+deployment, or keeping them under a different retention rule, is a *new*
+decision and needs asking first: the rows are a record of one person's
+judgement about her own clothes, and consent to measure a model against them is
+not consent to publish them. There is no export endpoint, no sync and no
+third-party call anywhere in this feature, and adding one is the moment to
+stop and ask rather than the moment to be clever.
+
 **Rendering an outfit goes through the renderer interface** in
 `src/lib/render/`. `collage` is the v1 implementation (composes the item photos
 into a board). A photoreal try-on renderer plugs in behind the same interface
