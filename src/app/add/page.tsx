@@ -190,6 +190,27 @@ export default function AddPage() {
   async function runAnalyze(key: string, imageId: string) {
     patch(key, { phase: "labelling", error: undefined });
     try {
+      /*
+       * Before paying for a run, ask whether one already finished.
+       *
+       * The server does not abandon labelling when the phone stops listening,
+       * so the overwhelmingly common case on resume — tab suspended mid-label,
+       * job completed anyway — is answered by a lookup rather than by a second
+       * 20-second wait and a second charge. "none" means nothing has been
+       * started for this photo and the POST below does the real work.
+       */
+      const existing = await collectAnalysis([imageId]);
+      if (existing) {
+        log("analyze recovered", { imageId, name: existing.name });
+        patch(key, {
+          phase: "ready",
+          values: toFormValues(existing),
+          confidence: existing.confidence,
+          error: undefined,
+        });
+        return;
+      }
+
       log("analyze start", { imageId });
       const analysis = await postJson<GarmentAnalysis>("/api/analyze", { imageIds: [imageId] });
       log("analyze ok", { name: analysis.name, confidence: analysis.confidence });
@@ -807,6 +828,33 @@ function src(draft: Draft, variant: "thumb" | "full") {
   if (!draft.imageId) return draft.preview;
   if (!draft.hasCutout) return imageUrl(draft.imageId, variant);
   return imageUrl(draft.imageId, variant === "thumb" ? "chip" : "detail");
+}
+
+/**
+ * The finished answer for these photos, if the server has one.
+ *
+ * Returns null when there is nothing yet, including while a job is still
+ * running — the caller's job is then to wait or to start one, and a null here
+ * must never be mistaken for "the model had nothing to say".
+ */
+async function collectAnalysis(imageIds: string[]): Promise<GarmentAnalysis | null> {
+  try {
+    const res = await getJson<{ status: "done" | "running" | "none"; analysis?: GarmentAnalysis }>(
+      `/api/analyze?imageIds=${imageIds.join(",")}`,
+    );
+    return res.status === "done" && res.analysis ? res.analysis : null;
+  } catch {
+    // A lookup that fails must not break labelling; fall through to a real run.
+    return null;
+  }
+}
+
+/** Unwraps the `{ ok, data }` envelope every API route returns. */
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  const payload = await response.json();
+  if (!payload.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  return payload.data as T;
 }
 
 /** Unwraps the `{ ok, data }` envelope every API route returns. */

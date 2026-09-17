@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
+import type { AccountId } from "@/lib/accounts";
 
 /**
  * The record of what the model said, before anyone corrected it.
@@ -21,6 +22,15 @@ export interface AnalysisContext {
   variant: string;
   imageIds: string[];
   hint?: string;
+  /**
+   * The closet this belongs to, captured by the caller.
+   *
+   * Required, because the caller that matters — the analysis job — outlives
+   * its request, and `currentAccountId()` reads a cookie that only exists
+   * inside one. Falling back to the default there would file her garment in
+   * the wrong closet silently, which is worse than not recording it.
+   */
+  accountId: AccountId;
 }
 
 /**
@@ -43,7 +53,7 @@ export async function recordAnalysis(
     await db.insert(t.itemAnalyses).values({
       id,
       itemId: null,
-      accountId: await currentAccountId(),
+      accountId: context.accountId,
       model: context.model,
       variant: context.variant,
       imageIds: JSON.stringify(context.imageIds),
@@ -123,3 +133,38 @@ export async function analysesForItem(itemId: string): Promise<t.ItemAnalysisRow
     .orderBy(t.itemAnalyses.createdAt);
 }
 
+
+/**
+ * The answer already on record for exactly these photos, if there is one.
+ *
+ * This is what makes an abandoned labelling run worth having: the phone comes
+ * back, asks whether the work finished, and gets the answer instead of paying
+ * for a second one.
+ *
+ * Matched on the set of photos rather than on a stored key, so the order the
+ * angles arrive in does not matter, and only against rows not yet attached to
+ * a garment — once it is saved, this draft is over.
+ */
+export async function recordedAnalysisFor(imageIds: string[]): Promise<GarmentAnalysis | null> {
+  if (!imageIds.length) return null;
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const rows = await db
+    .select()
+    .from(t.itemAnalyses)
+    .where(and(eq(t.itemAnalyses.accountId, accountId), isNull(t.itemAnalyses.itemId)))
+    .orderBy(desc(t.itemAnalyses.createdAt))
+    .limit(50);
+
+  const wanted = [...imageIds].sort().join(",");
+  for (const row of rows) {
+    if (safeIds(row.imageIds).sort().join(",") !== wanted) continue;
+    try {
+      return JSON.parse(row.analysis) as GarmentAnalysis;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}

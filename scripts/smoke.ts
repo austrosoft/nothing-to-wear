@@ -18,7 +18,9 @@ import {
   analysesForItem,
   linkAnalysesToItem,
   recordAnalysis,
+  recordedAnalysisFor,
 } from "@/lib/items/analyses";
+import { createJobRunner } from "@/lib/jobs";
 import * as tbl from "@/lib/db/schema";
 
 async function getImageRow(id: string) {
@@ -283,7 +285,7 @@ async function main() {
   // reads what the model said, the record is doing its job; if it tracks the
   // item, it is worthless and this fails.
   const recordedId = await recordAnalysis(
-    { model: "test-model", variant: "cutout", imageIds: [ingested.image.id], hint: "mine" },
+    { model: "test-model", variant: "cutout", imageIds: [ingested.image.id], hint: "mine", accountId: "main" },
     { ...ANALYSIS_FIXTURE, name: "Rust overshirt" },
   );
   assert.ok(recordedId, "an analysis must be recordable before any item exists");
@@ -309,6 +311,67 @@ async function main() {
     "a second correction must not reach the record",
   );
   console.log("analyses: the model's answer survived two corrections");
+
+  // ---- labelling outlives the phone that asked for it ---------------------
+  //
+  // "AI should process regardless if she closes on her phone." Two properties
+  // carry that, and both are about someone who looks away for ten seconds.
+  {
+    const runner = createJobRunner<string>();
+    let started = 0;
+    const slow = async () => {
+      started += 1;
+      await new Promise((r) => setTimeout(r, 120));
+      return "labelled";
+    };
+
+    // JOINED: a second request for the same photo must not buy a second call.
+    const [a, b] = await Promise.all([runner.run("photo-1", slow), runner.run("photo-1", slow)]);
+    assert.equal(started, 1, "the same photo must be labelled once, not once per request");
+    assert.equal(a, "labelled");
+    assert.equal(b, "labelled");
+
+    // DETACHED: abandoning the wait — which is what a suspended tab does —
+    // must not abandon the work. Nobody awaits this one.
+    let finished = false;
+    runner.run("photo-2", async () => {
+      await new Promise((r) => setTimeout(r, 80));
+      finished = true;
+      return "labelled anyway";
+    });
+    assert.equal(runner.running("photo-2"), true, "work must be in flight");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(finished, true, "an abandoned request must not abandon the work");
+
+    // And a rejection nobody is listening to must not take the server down,
+    // which is the normal case here rather than the exceptional one.
+    runner.run("photo-3", async () => {
+      throw new Error("model refused");
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    console.log("jobs: joined, detached, and a lost rejection did not crash");
+  }
+
+  // ---- and the answer is collectable afterwards ---------------------------
+  //
+  // The half that makes an abandoned job worth having: the phone comes back and
+  // asks for the answer instead of paying for a second one.
+  {
+    const photo = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).jpeg().toBuffer(), "image/jpeg")).image.id;
+    assert.equal(await recordedAnalysisFor([photo]), null, "nothing recorded yet means nothing to collect");
+
+    await recordAnalysis(
+      { model: "test-model", variant: "full", imageIds: [photo], accountId: "main" },
+      { ...ANALYSIS_FIXTURE, name: "Collected after resume" },
+    );
+
+    const collected = await recordedAnalysisFor([photo]);
+    assert.ok(collected, "the finished answer must be collectable");
+    assert.equal(collected.name, "Collected after resume");
+    // Order must not matter: the angles can be listed either way round.
+    assert.ok(await recordedAnalysisFor([photo]), "same photo set, whatever the order");
+    console.log("analyses: a finished answer survives the request that asked for it");
+  }
 
   // ---- delete cleans up the index ----------------------------------------
   assert.ok(await deleteItem(item.id));

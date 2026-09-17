@@ -48,33 +48,39 @@ const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 
+/**
+ * Hand a photo to the page, and do not proceed until the upload has actually
+ * started.
+ *
+ * setInputFiles on an input React has not hydrated yet sets the file and fires
+ * an event with nothing listening: no upload, no draft, and then a two-minute
+ * wait for a form that will never appear. It is a race — it passes on a warm
+ * server and fails on a cold one, where /add takes seconds to compile — which
+ * is the worst way for a test to be wrong, because the result is decided by
+ * the machine rather than by the code.
+ *
+ * Waits on something the CLIENT does rather than on a duration: the app posts
+ * to /api/log when it mounts, so that request IS the hydration signal. Every
+ * navigation to /add needs this, which is why it is a function and not a line
+ * copied to the two places that happen to need it today.
+ */
+async function attach(file, label) {
+  await page.waitForResponse((r) => r.url().includes("/api/log"), { timeout: 60000 }).catch(() => {});
+  await page.setInputFiles("#capture-library", file);
+  const uploaded = await page
+    .waitForResponse((r) => r.url().includes("/api/images") && r.request().method() === "POST", {
+      timeout: 60000,
+    })
+    .then(() => true)
+    .catch(() => false);
+  check(`${label} uploads`, uploaded, uploaded ? "POST /api/images" : "the input never fired — hydration?");
+}
+
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
 check("add page loads", await page.getByText("Photograph a garment").isVisible().catch(() => false));
 
-/*
- * Wait for React to hydrate before touching the file input, and wait on
- * something the CLIENT does rather than on a duration.
- *
- * setInputFiles on a server-rendered input that has not hydrated yet sets the
- * file and fires an event with nothing listening: no upload, no draft, and
- * then a two-minute wait for a form that is never going to appear. It looks
- * exactly like a broken page and it is a race — it passes on a warm server and
- * fails on a cold one, which is the worst way for a test to be wrong.
- *
- * The app posts to /api/log on mount, so that request IS the hydration signal.
- */
-await page.waitForResponse((r) => r.url().includes("/api/log"), { timeout: 60000 });
-check("client hydrated", true, "mount logged");
-
 const a = await garment("/tmp/g1.jpg", "#2f4562");
-await page.setInputFiles("#capture-library", a);
-// If the upload does not start, say so here rather than timing out later on a
-// form whose absence is a symptom.
-const uploaded = await page
-  .waitForResponse((r) => r.url().includes("/api/images") && r.request().method() === "POST", { timeout: 60000 })
-  .then(() => true)
-  .catch(() => false);
-check("photo uploads", uploaded, uploaded ? "POST /api/images" : "the input never fired — hydration?");
+await attach(a, "first garment");
 
 // Upload, then labelling, then a form to review.
 await page.getByLabel("Name", { exact: true }).waitFor({ timeout: 120000 });
@@ -113,7 +119,7 @@ check("'Add next' opens the photo picker", await chooser);
 
 // And "Done" must land in the closet with the garment in it.
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
-await page.setInputFiles("#capture-library", await garment("/tmp/g2.jpg", "#7a5c3a"));
+await attach(await garment("/tmp/g2.jpg", "#7a5c3a"), "second garment");
 await page.getByLabel("Name", { exact: true }).waitFor({ timeout: 120000 });
 await page.getByLabel("Name", { exact: true }).fill("Tan wide-leg trouser");
 await page.getByRole("button", { name: /save to closet/i }).click();

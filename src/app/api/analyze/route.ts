@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
-import { analyzeGarment } from "@/lib/ai/tagging";
-import { recordAnalysis } from "@/lib/items/analyses";
-import { applyUprightRotation, hasVariant } from "@/lib/storage/images";
-import { forgetDeclined } from "@/lib/vision/queue";
+import { ensureAnalysis, analysisRunning } from "@/lib/ai/analysis-queue";
+import { recordedAnalysisFor } from "@/lib/items/analyses";
+import { currentAccountId } from "@/lib/accounts";
+import { hasVariant } from "@/lib/storage/images";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -38,41 +38,44 @@ export async function POST(request: Request) {
       );
     }
 
-    const { analysis, model, variant } = await analyzeGarment(imageIds, { hint });
-
     /*
-     * Keep what the model said, here, before the edit screen exists.
+     * Handed to a job that is NOT tied to this request.
      *
-     * This is the only moment the model's own answer is on its own. From the
-     * next screen onwards it is whatever survived being corrected, and the
-     * correction is the valuable half: a human answer to a question the model
-     * has already answered, about a real garment. `items` holds one row per
-     * garment, so without this the disagreement is overwritten the instant it
-     * happens.
-     *
-     * Deliberately not awaited into the response's critical path any further
-     * than this, and deliberately unable to fail it — recordAnalysis swallows
-     * its own errors. A label that took twenty seconds must not be lost to a
-     * bookkeeping write.
+     * Labelling runs 7-20 seconds and she is holding a phone in front of a
+     * wardrobe, so the tab gets backgrounded and iOS kills the request. What
+     * used to happen then was a second full run on return: another wait,
+     * another paid call, for an answer the first run had probably already
+     * produced. Now abandoning this await abandons only the await — the job
+     * finishes and records its answer, and the phone collects it with GET.
      */
-    await recordAnalysis({ model, variant, imageIds, hint }, analysis);
-
-    /*
-     * Stand the garment up. Every photo is re-derived from its retained
-     * original, so this is lossless and repeatable — and it is the only fix for
-     * a garment lying at an angle, which no EXIF tag describes.
-     */
-    const degrees = Number(analysis.uprightRotation);
-    if (degrees) {
-      for (const imageId of imageIds) {
-        const rotated = await applyUprightRotation(imageId, degrees);
-        // The previous cut, if any, was of the old orientation.
-        if (rotated) forgetDeclined(imageId);
-      }
-    }
+    const analysis = (await ensureAnalysis(imageIds, { hint, accountId: await currentAccountId() }))
+      .analysis;
 
     return ok(analysis);
   } catch (err) {
     return handleError(err);
   }
 }
+
+/**
+ * Did the labelling finish while the phone was asleep?
+ *
+ * The companion to the job queue. A backgrounded tab loses its request but not
+ * the work, so on return the phone asks here before it considers paying for a
+ * second run. Three answers: the finished analysis, "still running", or
+ * "nothing" — which means start one.
+ */
+export async function GET(request: Request) {
+  try {
+    const raw = new URL(request.url).searchParams.get("imageIds") ?? "";
+    const imageIds = QuerySchema.parse(raw.split(",").filter(Boolean));
+
+    const analysis = await recordedAnalysisFor(imageIds);
+    if (analysis) return ok({ status: "done" as const, analysis });
+    return ok({ status: analysisRunning(imageIds) ? ("running" as const) : ("none" as const) });
+  } catch (err) {
+    return handleError(err);
+  }
+}
+
+const QuerySchema = z.array(z.string().min(1)).min(1).max(3);
