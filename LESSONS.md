@@ -80,3 +80,34 @@ A healthcheck path was pointed at a deliberately non-existent route as a
 negative control, could not be reverted, and was then pushed over. Every
 subsequent redeploy added another container contending for a single-attach
 volume. Whoever holds a piece of infrastructure drives it; the other relays.
+
+## `curl` cannot see a bug that only exists when you navigate
+
+"When you click All, it doesn't show all — then I click Tops and the rest
+appear." The obvious reading is that the query is wrong, and every server-side
+check agreed it wasn't: `curl /api/items` returned all three garments, the
+repository scoped both reads identically, `/closet` server-rendered correctly.
+
+The bug was in the browser. The tab bar's Links carried `prefetch` — which is
+`prefetch={true}`, a *full* prefetch that stores the rendered page **with its
+data** and replays it for five minutes, `force-dynamic` or not. Tapping Closet
+replayed the closet as it stood when the tab scrolled into view. A category chip
+was a URL nothing had prefetched, so it came from the server and was correct.
+Two screenshots of the same closet, minutes apart, said "3 pieces" and "1 piece"
+— and *that* disagreement, not the missing garments, was the thing that pointed
+at a cache rather than a query.
+
+`curl`, `page.goto()` and every server test fetch a URL. A router cache only
+exists for a *client-side navigation*, so none of them can reach this bug. The
+check has to write on the server and then arrive at the page by clicking, which
+is what `scripts/freshness.mjs` does.
+
+**When the server is demonstrably right and the screen is demonstrably wrong,
+stop re-reading the query.** Something between them is holding an old copy.
+
+### And: a guard written after the fix proves nothing until it fails
+
+`freshness.mjs` passed the moment it was written, which was worth exactly
+nothing — it was written against a fixed build. Reverting the one-word fix,
+rebuilding, and watching it report `showed 0, closet holds 2` is what made it a
+test. Both directions, every time.

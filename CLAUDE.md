@@ -170,8 +170,31 @@ visible. It is now 173px. That is the standard.
   another continent the screen sits unchanged for most of a second and the
   button reads as broken. Use `useLinkStatus()` for the pending state, an
   `:active` style for the press, and give every route a `loading.tsx` so there
-  is a Suspense boundary to paint instead of a blank wait. Prefetch the tab
-  destinations — after that, tapping a tab no longer touches the network.
+  is a Suspense boundary to paint instead of a blank wait.
+- **Never `prefetch` a page whose data can change.** `<Link prefetch>` means
+  `prefetch={true}`, and that is a *full* prefetch: Next captures the rendered
+  page **including its data** and replays that copy for five minutes, even on a
+  `force-dynamic` route. The tab bar had it. So tapping Closet showed the
+  closet as it stood when the tab scrolled into view: add two garments and the
+  grid still showed one, while a category chip — a URL nothing had prefetched —
+  showed all three. It was reported as "when you click All, it doesn't show
+  all", and nothing was wrong with the query. The default (`auto`) already
+  prefetches the route's JavaScript and its `loading.tsx` shell, which is
+  everything that makes the tap feel instant; measured against the full
+  prefetch, feedback was unchanged. Prefetching the data bought nothing and
+  cost correctness.
+
+  This class of bug is invisible to `curl` and to every server-side test,
+  because both fetch the page instead of navigating to it. Only a browser that
+  taps holds a router cache at all:
+
+```bash
+node scripts/freshness.mjs http://127.0.0.1:3000   # or https://<host> PASSWORD
+```
+
+  It adds garments through the API, then walks back to the closet the way a
+  thumb does, and fails if the screen disagrees with the server. It works in
+  the test closet and deletes what it made, so it is safe against production.
 - **A closed vocabulary wraps; filters and navigation scroll.** This rule used
   to read "rows of options scroll, never wrap", and it was wrong in a way that
   cost real usability twice. If the user must pick one of a fixed set — the

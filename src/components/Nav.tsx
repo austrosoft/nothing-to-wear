@@ -108,9 +108,25 @@ export function BottomTabs() {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                // The tab bar is five destinations the user will reach
-                // constantly; prefetching them is exactly what prefetch is for.
-                prefetch
+                /*
+                 * Auto, NOT `prefetch` (which means `prefetch={true}`).
+                 *
+                 * `prefetch={true}` is a *full* prefetch: it captures the
+                 * rendered page including its data and keeps that copy for
+                 * five minutes, even for a `force-dynamic` route. So the
+                 * closet you tapped into was the closet as it stood when the
+                 * tab happened to scroll into view — add two garments and the
+                 * grid still showed one, while a category chip (a URL that was
+                 * never prefetched) showed all three. That is the "All doesn't
+                 * show all" bug: nothing was wrong with the query, the page
+                 * was simply minutes old.
+                 *
+                 * Auto still prefetches everything that makes a tap feel
+                 * instant — the route's JavaScript and its `loading.tsx`
+                 * shell — and stops short of the data, which is the one part
+                 * that must never be stale. Feedback is unchanged; only the
+                 * data is fetched on tap.
+                 */
                 className="block active:opacity-60 active:scale-[0.97] transition-transform duration-75"
               >
                 <TabBody Icon={Icon} label={label} active={active} />

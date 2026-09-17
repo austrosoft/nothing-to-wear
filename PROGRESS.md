@@ -760,3 +760,51 @@ milliseconds *per card*, which is what "choppy" meant.
 `scripts/seed.ts` now generates textured garments for exactly this reason. Flat
 fixtures reported an 8x saving where photographic ones report 77x, and the
 difference is the whole bug.
+
+## 25. "All" wasn't showing all, and the query was innocent
+
+Reported from the phone: *"when you click All, it doesn't actually show all. It
+only shows one thing, and then when I click Tops, it shows the rest."* Two
+screenshots of the same closet, taken a minute apart, disagreed with each other
+— one header read **3 pieces** with an `Outerwear 2` chip, the other read
+**1 piece** with no Outerwear chip at all. Same closet, same account, same
+build. Nothing that reads the database can produce both of those.
+
+That disagreement was the whole diagnosis. The garments were never missing; one
+of the two renders was minutes old.
+
+The tab bar's Links carried `prefetch`, which in the App Router means
+`prefetch={true}` — documented in Next's own types as "Always prefetch the full
+route **and data**", held for five minutes, and it does not care that the page
+is `force-dynamic`. So tapping **Closet** replayed the closet as it stood when
+the tab happened to scroll into view. Tapping **Tops** went to
+`/closet?category=top`, a URL nothing had prefetched, so it came fresh from the
+server — which is why filtering appeared to *fix* the bug, and why the header
+total jumped around.
+
+Reproduced in a browser on the first attempt: seed one garment, open the closet,
+walk to another tab, add two garments through the API, tap Closet. Server: three
+garments. Screen: one. Every route in — the tab, the All chip, even a category
+chip that didn't exist in the cached copy — showed the stale closet.
+
+The fix is the removal of one word. The default (`auto`) still prefetches each
+route's JavaScript and its `loading.tsx` shell, which is the entire reason taps
+feel instant; it just stops short of the data. Measured either way under the
+usual +180ms RTT and 4x CPU emulation:
+
+```
+                 full prefetch      auto (fixed)
+Closet feedback      171ms             182ms
+Closet settled       277ms             214ms
+```
+
+Within noise on feedback, and *better* on settled. Prefetching the data bought
+nothing measurable and cost correctness.
+
+`scripts/freshness.mjs` is the guard, and it exists because no server-side test
+could ever have caught this: `curl` and `page.goto()` fetch a URL, and a router
+cache only exists for a client-side navigation. It writes through the API, then
+arrives at the closet by tapping, and fails when the screen disagrees with the
+server. Proven in both directions — it reports `showed 0, closet holds 2` when
+the `prefetch` is put back. It works in the test closet and cleans up after
+itself, so it can be run against production.
