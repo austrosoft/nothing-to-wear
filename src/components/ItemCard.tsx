@@ -28,15 +28,36 @@ export default function ItemCard({ item }: { item: Item }) {
             No photo
           </div>
         )}
-        {item.aiGenerated === 1 && (
+        {/*
+          * Three states, one badge slot, in priority order. A garment being read
+          * is the most interesting thing the card can say — it is the reason she
+          * can walk away from the wardrobe instead of watching a spinner — so it
+          * outranks "check this label", which outranks nothing at all.
+          */}
+        {item.labelState === "pending" ? (
+          <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-ink/80 px-2 py-0.5 text-[10px] font-semibold text-canvas backdrop-blur-sm">
+            <span className="size-1.5 animate-pulse rounded-full bg-canvas" aria-hidden />
+            Reading
+          </span>
+        ) : item.labelState === "failed" ? (
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-danger px-2 py-0.5 text-[10px] font-semibold text-white">
+            Needs you
+          </span>
+        ) : item.aiGenerated === 1 ? (
           <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-ink">
             Check
           </span>
-        )}
+        ) : null}
       </div>
 
       <div className="px-2.5 py-2">
-        <p className="truncate text-[13px] font-medium leading-tight">{item.name}</p>
+        <p
+          className={`truncate text-[13px] font-medium leading-tight ${
+            item.labelState === "pending" ? "text-muted" : ""
+          }`}
+        >
+          {item.labelState === "pending" ? "Reading the photo…" : item.name}
+        </p>
         <div className="mt-1 flex items-center gap-1.5">
           {item.colors.slice(0, 3).map((c, i) => (
             <span

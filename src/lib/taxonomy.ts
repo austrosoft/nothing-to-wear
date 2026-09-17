@@ -76,6 +76,14 @@ export const WARMTH_LABELS: Record<number, string> = {
 export const ITEM_STATUSES = ["owned", "laundry", "stored", "wishlist", "archived"] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
+/**
+ * How far the AI has got with a garment. Not to be confused with ITEM_STATUSES,
+ * which is where the piece is in her life — a garment can be `owned` and still
+ * be `pending`.
+ */
+export const LABEL_STATES = ["pending", "done", "failed"] as const;
+export type LabelState = (typeof LABEL_STATES)[number];
+
 /** Slots an outfit is assembled from. `accessory` may repeat; the others are single. */
 export const OUTFIT_SLOTS = [
   "top",

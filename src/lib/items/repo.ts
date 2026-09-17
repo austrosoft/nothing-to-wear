@@ -247,6 +247,7 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
       styleDescription: input.styleDescription ?? null,
       primaryImageId: input.primaryImageId ?? imageIds[0] ?? null,
       aiGenerated: input.aiGenerated ?? 0,
+      labelState: input.labelState ?? "done",
       createdAt: now,
       updatedAt: now,
     })
@@ -378,4 +379,95 @@ export async function createItemFromAnalysis(
     },
     imageIds,
   );
+}
+
+/**
+ * Puts a finished label onto a garment that was already in the closet.
+ *
+ * A photo becomes a garment immediately now, so by the time the model answers
+ * there is a row waiting for it. Applied only while the garment is still
+ * `pending`: once a person has touched it, or a previous pass has filled it in,
+ * the model's answer is late and hers wins. Late arrivals are common here —
+ * she may well have typed the name herself rather than wait.
+ *
+ * The analysis itself is still recorded either way, in item_analyses, so a
+ * label that lost this race is not lost as evidence.
+ */
+export async function applyLabel(
+  itemId: string,
+  accountId: string,
+  analysis: GarmentAnalysis,
+): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db
+    .update(t.items)
+    .set({
+      name: analysis.name,
+      category: analysis.category,
+      subcategory: analysis.subcategory,
+      brand: analysis.brand,
+      colors: JSON.stringify(analysis.colors ?? []),
+      pattern: analysis.pattern,
+      material: analysis.material,
+      formality: analysis.formality,
+      warmth: analysis.warmth,
+      seasons: JSON.stringify(analysis.seasons ?? []),
+      fit: analysis.fit,
+      size: analysis.size,
+      care: analysis.care,
+      styleDescription: analysis.styleDescription,
+      aiGenerated: 1,
+      labelState: "done",
+      updatedAt: Math.floor(Date.now() / 1000),
+    })
+    .where(
+      and(
+        eq(t.items.id, itemId),
+        eq(t.items.accountId, accountId),
+        eq(t.items.labelState, "pending"),
+      ),
+    )
+    .returning();
+
+  if (!row) return false;
+  await syncFts(row);
+  logWrite("label", accountId, itemId);
+  return true;
+}
+
+/** Records that the AI could not read this one, so the closet can say so. */
+export async function markLabelFailed(itemId: string, accountId: string): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(t.items)
+    .set({ labelState: "failed", updatedAt: Math.floor(Date.now() / 1000) })
+    .where(
+      and(
+        eq(t.items.id, itemId),
+        eq(t.items.accountId, accountId),
+        eq(t.items.labelState, "pending"),
+      ),
+    );
+}
+
+/** The garment these photos belong to, if one is waiting for its label. */
+export async function pendingItemForImages(
+  imageIds: string[],
+  accountId: string,
+): Promise<string | null> {
+  if (!imageIds.length) return null;
+  const db = await getDb();
+  const rows = await db
+    .select({ itemId: t.itemImages.itemId })
+    .from(t.itemImages)
+    .innerJoin(t.items, eq(t.items.id, t.itemImages.itemId))
+    .where(
+      and(
+        inArray(t.itemImages.imageId, imageIds),
+        eq(t.items.accountId, accountId),
+        eq(t.items.labelState, "pending"),
+      ),
+    )
+    .limit(1);
+  return rows[0]?.itemId ?? null;
 }

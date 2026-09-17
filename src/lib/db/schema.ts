@@ -68,6 +68,13 @@ export const items = sqliteTable(
     lastWornAt: integer("last_worn_at"),
     /** 1 while the AI's guesses are still unconfirmed by the user. */
     aiGenerated: integer("ai_generated").notNull().default(0),
+    /**
+     * "pending" | "done" | "failed" — whether the AI has read this yet.
+     *
+     * Separate from `status`, which is where the garment is in her life. A
+     * piece can be `owned` and still halfway through being read.
+     */
+    labelState: text("label_state").notNull().default("done"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**
@@ -83,6 +90,7 @@ export const items = sqliteTable(
   (t) => [
     index("items_category_idx").on(t.category),
     index("items_status_idx").on(t.status),
+    index("items_label_state_idx").on(t.accountId, t.labelState),
     index("items_account_idx").on(t.accountId),
   ],
 );

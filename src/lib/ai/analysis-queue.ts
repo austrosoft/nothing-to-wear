@@ -2,6 +2,7 @@ import { analyzeGarment, type AnalysisResult } from "./tagging";
 import { applyUprightRotation } from "@/lib/storage/images";
 import { forgetDeclined } from "@/lib/vision/queue";
 import { recordAnalysis } from "@/lib/items/analyses";
+import { applyLabel, markLabelFailed, pendingItemForImages } from "@/lib/items/repo";
 import { createJobRunner } from "@/lib/jobs";
 import type { AccountId } from "@/lib/accounts";
 
@@ -65,7 +66,20 @@ export function analysisRunning(imageIds: string[]): boolean {
 }
 
 async function run(imageIds: string[], options: StartOptions): Promise<AnalysisResult> {
-  const result = await analyzeGarment(imageIds, { hint: options.hint });
+  let result;
+  try {
+    result = await analyzeGarment(imageIds, { hint: options.hint });
+  } catch (err) {
+    /*
+     * The garment is already in her closet, marked as still being read. If the
+     * model cannot answer, that has to show up there rather than leaving a
+     * piece that says "reading…" for ever — a spinner that never resolves is
+     * the version of this feature that makes the app look broken.
+     */
+    const waiting = await pendingItemForImages(imageIds, options.accountId);
+    if (waiting) await markLabelFailed(waiting, options.accountId);
+    throw err;
+  }
 
   /*
    * Recorded here rather than in the route, because the route may already be
@@ -81,6 +95,17 @@ async function run(imageIds: string[], options: StartOptions): Promise<AnalysisR
     },
     result.analysis,
   );
+
+  /*
+   * And onto the garment itself, if one is waiting. This is the half that lets
+   * her walk away: the photo became a garment the moment she took it, and the
+   * label catches up with it here, whether or not anything is still watching.
+   *
+   * applyLabel refuses if she has already edited it, so a slow answer never
+   * overwrites a person.
+   */
+  const waiting = await pendingItemForImages(imageIds, options.accountId);
+  if (waiting) await applyLabel(waiting, options.accountId, result.analysis);
 
   /*
    * Standing the garment up belongs to the job for the same reason. It rewrites

@@ -21,6 +21,7 @@ import {
   recordedAnalysisFor,
 } from "@/lib/items/analyses";
 import { createJobRunner } from "@/lib/jobs";
+import { applyLabel, markLabelFailed, pendingItemForImages } from "@/lib/items/repo";
 import * as tbl from "@/lib/db/schema";
 
 async function getImageRow(id: string) {
@@ -371,6 +372,57 @@ async function main() {
     // Order must not matter: the angles can be listed either way round.
     assert.ok(await recordedAnalysisFor([photo]), "same photo set, whatever the order");
     console.log("analyses: a finished answer survives the request that asked for it");
+  }
+
+  // ---- a photo becomes a garment before the AI has read it ----------------
+  //
+  // The capture loop: she photographs a piece and keeps going. The garment has
+  // to be in the closet immediately, say it is still being read, and take the
+  // label whenever it turns up — including after she has closed the app.
+  {
+    const shot = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).jpeg().toBuffer(), "image/jpeg")).image.id;
+    const pendingItem = await createItem({ name: "Reading…", labelState: "pending" }, [shot]);
+
+    assert.equal(pendingItem.labelState, "pending", "a fresh capture is waiting to be read");
+    assert.ok(
+      (await listItems({})).some((i) => i.id === pendingItem.id),
+      "it must be in the closet straight away, before any label exists",
+    );
+    assert.equal(await pendingItemForImages([shot], "main"), pendingItem.id, "the job must find it by photo");
+
+    // The label lands later, from the job, with nothing watching.
+    assert.equal(
+      await applyLabel(pendingItem.id, "main", { ...ANALYSIS_FIXTURE, name: "Rust linen overshirt" }),
+      true,
+      "the label must land on the waiting garment",
+    );
+    const labelled = (await getItem(pendingItem.id))!;
+    assert.equal(labelled.name, "Rust linen overshirt");
+    assert.equal(labelled.labelState, "done", "it must stop saying it is being read");
+    assert.ok(
+      (await listItems({ q: "overshirt" })).some((i) => i.id === pendingItem.id),
+      "a late label must be searchable, so the fts index has to be rebuilt too",
+    );
+
+    // A second answer must not overwrite her. This is the race that matters:
+    // she gives up waiting, types the name herself, and the model answers after.
+    await updateItem(pendingItem.id, { name: "Her own words" });
+    assert.equal(
+      await applyLabel(pendingItem.id, "main", { ...ANALYSIS_FIXTURE, name: "The model insists" }),
+      false,
+      "a late label must not overwrite a garment that is no longer pending",
+    );
+    assert.equal((await getItem(pendingItem.id))!.name, "Her own words");
+
+    // And a model that cannot answer must say so rather than spin for ever.
+    const orphan = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).png().toBuffer(), "image/png")).image.id;
+    const stuck = await createItem({ name: "Reading…", labelState: "pending" }, [orphan]);
+    await markLabelFailed(stuck.id, "main");
+    assert.equal((await getItem(stuck.id))!.labelState, "failed", "a failed read must be visible, not eternal");
+
+    await deleteItem(pendingItem.id);
+    await deleteItem(stuck.id);
+    console.log("capture: garment first, label later, and she always wins");
   }
 
   // ---- delete cleans up the index ----------------------------------------

@@ -51,6 +51,8 @@ interface Draft {
   error?: string;
   confidence?: number;
   savedId?: string;
+  /** Saved, but the AI has not finished reading it yet. */
+  reading?: boolean;
 }
 
 export default function AddPage() {
@@ -60,11 +62,26 @@ export default function AddPage() {
   const [savingAll, setSavingAll] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const previews = useRef<string[]>([]);
+  // Both of these exist for the visibility listener below, which is registered
+  // once and must therefore reach the CURRENT drafts and the current analyze
+  // function rather than the closure from the render that registered it.
   const draftsRef = useRef<Draft[]>([]);
-  draftsRef.current = drafts;
-  // The visibility listener is registered once, so it must reach the current
-  // closure rather than the one from the render that registered it.
   const analyzeRef = useRef<(key: string, imageId: string) => void>(() => {});
+
+  /*
+   * Kept in sync AFTER render, not during it.
+   *
+   * `ref.current = x` in the render body is a write during render: with
+   * concurrent rendering a render can be thrown away, and the ref keeps the
+   * value from the attempt that never committed. An effect only runs for the
+   * render that did commit, which is the one the listener should see.
+   */
+  useEffect(() => {
+    draftsRef.current = drafts;
+  });
+  useEffect(() => {
+    analyzeRef.current = runAnalyze;
+  });
 
   // Object URLs outlive the component unless we hand them back.
   useEffect(() => {
@@ -176,8 +193,44 @@ export default function AddPage() {
       }
     }
 
+    /*
+     * Hand each photo straight to the closet. This is the loop she actually
+     * stands in: photograph, photograph, photograph, in front of an open
+     * wardrobe with dozens of pieces in it.
+     *
+     * It used to `await runAnalyze` here, one photo at a time, which meant 7-20
+     * seconds of watching a spinner PER GARMENT before the next one could be
+     * taken. /api/capture creates the garment immediately and starts the
+     * reading behind it, so this returns in the time of a database insert and
+     * the label catches up on its own.
+     */
     for (const { key, imageId } of uploaded) {
-      await runAnalyze(key, imageId);
+      await captureItem(key, imageId);
+    }
+  }
+
+  /**
+   * Puts one photo in the closet and lets the AI catch up with it.
+   *
+   * The garment exists the moment this returns, which is what lets her walk
+   * away. If the model never answers, the garment is still there with its
+   * photo, marked as needing her — the photograph is the irreplaceable half
+   * and it is never what gets lost.
+   */
+  async function captureItem(key: string, imageId: string) {
+    try {
+      log("capture start", { imageId });
+      const { item, labelling } = await postJson<{
+        item: { id: string };
+        labelling: boolean;
+      }>("/api/capture", { imageIds: [imageId] });
+      log("capture ok", { itemId: item.id, labelling });
+      patch(key, { phase: "saved", savedId: item.id, reading: labelling, error: undefined });
+    } catch (err) {
+      // The photo is stored even when this fails, so offer the manual path
+      // rather than losing it.
+      log("capture FAILED", { error: message(err) });
+      patch(key, { phase: "ready", error: message(err) });
     }
   }
 
@@ -307,7 +360,6 @@ export default function AddPage() {
     }
   }
 
-  analyzeRef.current = runAnalyze;
 
   async function save(draft: Draft): Promise<boolean> {
     if (!draft.imageId || !draft.values.name.trim()) return false;
@@ -689,7 +741,16 @@ function Review({
          */
         <div className="card mt-3 p-3.5">
           <div className="flex items-center gap-3">
-            <p className="flex-1 text-[14px] font-medium">Saved to your closet.</p>
+            <p className="flex-1 text-[14px] font-medium">
+              {draft.reading ? (
+                <>
+                  In your closet.{" "}
+                  <span className="font-normal text-muted">Claude is reading it.</span>
+                </>
+              ) : (
+                "Saved to your closet."
+              )}
+            </p>
             <Link
               href={`/closet/${draft.savedId}`}
               className="tap text-[14px] font-semibold text-accent"

@@ -19,6 +19,7 @@
  * Playwright is not a project dependency — this is a manual gate, not part of
  * `npm run check`, because it needs a browser and a running server.
  */
+import os from "node:os";
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { writeFile } from "node:fs/promises";
@@ -76,27 +77,37 @@ async function attach(file, label) {
   check(`${label} uploads`, uploaded, uploaded ? "POST /api/images" : "the input never fired — hydration?");
 }
 
+// Counted first, so the closet assertion is about what THIS run added rather
+// than about whatever a previous run happened to leave behind.
+await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(1000);
+const closetBefore = await page.locator("a[href^='/closet/']").count();
+
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
 check("add page loads", await page.getByText("Photograph a garment").isVisible().catch(() => false));
 
 const a = await garment("/tmp/g1.jpg", "#2f4562");
 await attach(a, "first garment");
 
-// Upload, then labelling, then a form to review.
-await page.getByLabel("Name", { exact: true }).waitFor({ timeout: 120000 });
-check("draft reaches a reviewable state", !(await page.getByText("Claude is reading the photo…").isVisible().catch(() => false)));
-
-// Name it by hand, the way she would after a failed label.
-const nameField = page.getByLabel("Name", { exact: true });
-await nameField.fill("Navy crew tee");
-await page.waitForTimeout(150);
-
-const saveBtn = page.getByRole("button", { name: /save to closet/i });
-check("save button present", await saveBtn.isVisible().catch(() => false));
-await saveBtn.click();
-
-await page.waitForSelector ("text=Saved to your closet.", { timeout: 30000 }).catch(() => {});
-check("reaches the saved state", await page.getByText("Saved to your closet.").isVisible().catch(() => false));
+/*
+ * The photo goes straight into the closet now. There is no review form and no
+ * Save button on this path any more: cataloguing a wardrobe is dozens of
+ * pieces and the old flow made her watch a 7-20 second spinner before each one
+ * existed. Correcting a label happens afterwards, in the closet, if she wants
+ * to — see testing/capture-loop.mjs for the timing this buys.
+ */
+await page
+  .waitForResponse((r) => r.url().includes("/api/capture") && r.request().method() === "POST", { timeout: 60000 })
+  .catch(() => {});
+await page.waitForTimeout(400);
+check(
+  "the garment lands in the closet without a review step",
+  await page.getByText(/In your closet|Saved to your closet/).first().isVisible().catch(() => false),
+);
+check(
+  "no spinner to wait on",
+  !(await page.getByText("Claude is reading the photo…").isVisible().catch(() => false)),
+);
 
 // The thing this change is for.
 const addNext = page.getByText("Add next", { exact: true });
@@ -120,20 +131,29 @@ check("'Add next' opens the photo picker", await chooser);
 // And "Done" must land in the closet with the garment in it.
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
 await attach(await garment("/tmp/g2.jpg", "#7a5c3a"), "second garment");
-await page.getByLabel("Name", { exact: true }).waitFor({ timeout: 120000 });
-await page.getByLabel("Name", { exact: true }).fill("Tan wide-leg trouser");
-await page.getByRole("button", { name: /save to closet/i }).click();
-await page.waitForSelector("text=Saved to your closet.", { timeout: 30000 });
+await page
+  .waitForResponse((r) => r.url().includes("/api/capture") && r.request().method() === "POST", { timeout: 60000 })
+  .catch(() => {});
+await page.waitForTimeout(400);
 await page.getByRole("link", { name: "Done", exact: true }).click();
 await page.waitForURL(/\/closet$/, { timeout: 20000 }).catch(() => {});
 check("'Done' lands on the closet", page.url().endsWith("/closet"), page.url());
 
-const body = await page.textContent("body");
-check("both saved garments are in the closet", body.includes("Navy crew tee") && body.includes("Tan wide-leg trouser"));
+// By count, not by name: nothing is typed on this path any more, so the names
+// are whatever the model said — or the placeholder, when there is no model.
+await page.waitForTimeout(800);
+const closetAfter = await page.locator("a[href^='/closet/']").count();
+check(
+  "both captured garments are in the closet",
+  closetAfter - closetBefore === 2,
+  `${closetBefore} before, ${closetAfter} after`,
+);
 
 check("no uncaught page errors", errors.length === 0, errors.join(" | "));
 
-await page.screenshot({ path: "/tmp/claude-0/-home-user-clother/edcdddd6-6f50-5697-9b36-7220e341c7ee/scratchpad/e2e/closet.png" });
+// The system temp directory: a hardcoded path from whichever machine wrote
+// this test is not a path that exists anywhere else.
+await page.screenshot({ path: `${os.tmpdir()}/clother-add-flow-closet.png` });
 await browser.close();
 
 console.log(fails.length ? `\n${fails.length} FAILED: ${fails.join(", ")}` : "\nall good");
