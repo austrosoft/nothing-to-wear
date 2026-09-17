@@ -10,6 +10,7 @@
  *   CLOTHER_DATA_DIR=/tmp/clother-e2e npx next dev -p 3100
  *   npm i playwright && node testing/build-flow.mjs
  */
+import os from "node:os";
 import { chromium } from "playwright";
 const BASE = "http://localhost:3100";
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
@@ -51,7 +52,10 @@ await page.getByRole("button", { name: /add tops/i }).click();
 await page.waitForTimeout(700);
 await page.getByText("Navy top", { exact: false }).first().click();
 await page.waitForTimeout(800);
-await page.screenshot({ path: "shot-build-filled.png" });
+// Into the system temp dir, not the repo. A test that leaves a file in the
+// working tree turns every later `git status` into a thing to look at, and
+// eventually somebody commits it.
+await page.screenshot({ path: `${os.tmpdir()}/clother-build-filled.png` });
 await b.close();
 console.log(fails.length ? `\n${fails.length} FAILED: ${fails.join(", ")}` : "\nall good");
 process.exit(fails.length ? 1 : 0);
