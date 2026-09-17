@@ -93,8 +93,46 @@ function init() {
   const ready = (async () => {
     await client.execute("PRAGMA foreign_keys = ON");
     await migrate(client);
+    await releaseOrphanedLabels(client);
   })();
   return { db, client, ready };
+}
+
+
+/**
+ * Frees garments that were being read when the process died.
+ *
+ * The labelling queue lives in memory: a job is a promise held in a module-level
+ * map. So when the container restarts — a deploy, a crash, an OOM kill — every
+ * row still marked `pending` is orphaned by definition. Nothing is reading them
+ * and nothing ever will, but the closet goes on saying "Reading" and the
+ * progress bar goes on polling, for ever.
+ *
+ * That is the exact failure this whole design was meant to avoid: a spinner
+ * that never resolves does not read as "the AI is working", it reads as "the
+ * app is broken". And on this project production redeploys several times a
+ * day, so a garment photographed at the wrong moment would hit it often.
+ *
+ * `failed` rather than re-enqueued, deliberately. Re-enqueueing would fire a
+ * batch of paid model calls at boot, unasked, and a deploy loop would multiply
+ * it. `failed` is visible, honest, and retryable by a person who can see what
+ * it is going to cost.
+ *
+ * This assumes ONE instance, which is what this service runs. With replicas,
+ * a boot would cancel another instance's live work, and this would need a
+ * heartbeat or an owner column instead.
+ */
+async function releaseOrphanedLabels(client: ReturnType<typeof createClient>) {
+  try {
+    const result = await client.execute(
+      "UPDATE items SET label_state = 'failed' WHERE label_state = 'pending'",
+    );
+    const freed = Number(result.rowsAffected ?? 0);
+    if (freed > 0) console.log(`[db] released ${freed} garment(s) orphaned mid-labelling`);
+  } catch (err) {
+    // Never block the app from starting over bookkeeping.
+    console.warn("[db] could not release orphaned labels:", err);
+  }
 }
 
 globalRef.__clotherDb ??= init();

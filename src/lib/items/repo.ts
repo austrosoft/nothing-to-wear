@@ -92,6 +92,19 @@ export interface ListFilters {
   /** Free-text query. Falsy means no text filter. */
   q?: string;
   limit?: number;
+  /**
+   * Only garments that actually carry a label.
+   *
+   * For the stylist and anything else that REASONS about a wardrobe. A garment
+   * still being read is "New piece" in category "other" with no colours, and
+   * feeding that to a model is worse than not having it: it does not say "I
+   * know nothing about this", it says "this is a nondescript other".
+   *
+   * Deliberately includes labels nobody has confirmed yet. Excluding those
+   * would make a batch of twenty photos useless until she had reviewed all
+   * twenty, which is the opposite of the point of labelling in the background.
+   */
+  labelledOnly?: boolean;
 }
 
 export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
@@ -114,6 +127,7 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
     filters.category ? eq(t.items.category, filters.category) : undefined,
     filters.status ? eq(t.items.status, filters.status) : undefined,
     matchedIds ? inArray(t.items.id, matchedIds) : undefined,
+    filters.labelledOnly ? eq(t.items.labelState, "done") : undefined,
   ].filter((c) => c !== undefined);
 
   const rows = await db
@@ -285,6 +299,17 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
    * query precisely so that a model can never mark its own work as checked.
    */
   patch.reviewedAt ??= Math.floor(Date.now() / 1000);
+
+  /*
+   * And it counts as labelled. A garment she has typed into is labelled by the
+   * best available authority, whether the model failed or never finished, so it
+   * must stop being excluded from the stylist and stop showing "Needs you".
+   *
+   * This also settles the race in her favour: applyLabel only writes while the
+   * state is `pending`, so promoting to `done` here means a model answering
+   * late finds the door shut.
+   */
+  patch.labelState ??= "done";
 
   // Scoped, like every other write: an id alone must not reach another closet.
   const accountId = await currentAccountId();

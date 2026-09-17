@@ -462,7 +462,7 @@ export async function suggestOutfits(
   const trimmed = request.trim();
   if (!trimmed) throw new Error("Describe the vibe or occasion you want dressing for");
 
-  const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT });
+  const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT, labelledOnly: true });
   const hints = deriveHints(trimmed);
   const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
 

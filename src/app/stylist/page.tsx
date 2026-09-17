@@ -14,7 +14,7 @@ export const metadata = {
 export default async function StylistPage() {
   // Owned only, deliberately: the stylist dresses you from what is in the
   // wardrobe, not from what you archived or put on a wishlist.
-  const owned = await listItems({ status: "owned" });
+  const owned = await listItems({ status: "owned", labelledOnly: true });
 
   return (
     <>

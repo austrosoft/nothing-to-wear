@@ -425,6 +425,47 @@ async function main() {
     console.log("capture: garment first, label later, and she always wins");
   }
 
+  // ---- what a garment without a label must not do --------------------------
+  //
+  // Making photos into garments before they are labelled means every surface
+  // that READS the closet now has to decide what an unlabelled row means. The
+  // stylist is the one where getting it wrong is silent: "New piece", category
+  // "other", no colours, is not read by a model as "I know nothing about this",
+  // it is read as "a nondescript other" and it goes into outfits.
+  {
+    const photo = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).jpeg().toBuffer(), "image/jpeg")).image.id;
+    const unread = await createItem({ name: "New piece", labelState: "pending" }, [photo]);
+
+    assert.ok(
+      (await listItems({})).some((i) => i.id === unread.id),
+      "the closet shows it — she took the photo and it is hers",
+    );
+    assert.ok(
+      !(await listItems({ labelledOnly: true })).some((i) => i.id === unread.id),
+      "anything that REASONS about the wardrobe must not see an unlabelled garment",
+    );
+
+    // Her own words are a label, by the best authority available. It must
+    // rejoin the stylist and stop asking to be checked.
+    await updateItem(unread.id, { name: "Charcoal wool scarf" });
+    const typed = (await getItem(unread.id))!;
+    assert.equal(typed.labelState, "done", "an edit is a label");
+    assert.ok(typed.reviewedAt, "an edit is also a review");
+    assert.ok(
+      (await listItems({ labelledOnly: true })).some((i) => i.id === unread.id),
+      "a garment she named herself belongs in the stylist",
+    );
+    // And the model answering late must now find the door shut.
+    assert.equal(
+      await applyLabel(unread.id, "main", { ...ANALYSIS_FIXTURE, name: "Too late" }),
+      false,
+      "promoting to done must close the race against a late label",
+    );
+
+    await deleteItem(unread.id);
+    console.log("labels: unlabelled stays out of the stylist, her words are a label");
+  }
+
   // ---- delete cleans up the index ----------------------------------------
   assert.ok(await deleteItem(item.id));
   assert.equal(await getItem(item.id), null);
