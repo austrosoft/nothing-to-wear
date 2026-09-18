@@ -165,12 +165,17 @@ it and all three have to keep working:
   `item_analyses` is evaluated against, so repurposing it would corrupt the
   eval set.
 - `reviewed_via` — HOW it stopped being outstanding. See below.
-- **Exactly two places say it, and they say different halves.** `<ProgressBar/>`
-  in `layout.tsx` says HOW MANY and carries "Dismiss"; the badge on each closet
-  card says WHICH. Dominik, on a closet that said it three times: "Technically
-  there can only be two. One, the top bar... And the per-card ones, if you want
-  to check one by one." The closet's "Reading" and "To check" chips were the
-  third copy and are gone — do not add a fourth.
+- **Three touch points, and the bar is not one of the two that act.**
+  `<ProgressBar/>` in `layout.tsx` says HOW MANY and opens the queue — nothing
+  else. The badge on each closet card says WHICH, and opening that garment is
+  itself the acknowledgement. "Dismiss all" is its own control, on `/review`.
+  Dominik, after first describing the bar as carrying the bulk action and then
+  moving it: "This dismiss all should be its own thing. The review thing just
+  takes you maybe to the page or just informs you... So technically there are
+  three touch points." The closet's "Reading" and "To check" chips were a
+  fourth copy of the count and are gone — do not add another, and do not put an
+  action back on the bar: it sits under the notch where a thumb reaches for the
+  header.
 - **The badges are never red and never green.** "Red is probably something is
   wrong. Any more neutral colour, maybe yellow. Green sounds like something is
   done, so I wouldn't do that." Nothing is broken about an unlabelled garment
@@ -196,9 +201,8 @@ it is genuinely not gated on the model.
 things take a garment out of review without anyone confirming a label: opening
 it marks it seen — "if I even just look at it, it should dismiss it, I
 shouldn't have to go click save" — and "Dismiss" clears the whole queue in one
-tap, from the bar beside the count ("you have six things to review, and you can
-dismiss them all at the same time") and from the `/review` header, which is the
-one screen the bar hides itself on. Both are right, and both make `reviewed_at` alone useless as evidence:
+tap, from its own control in the `/review` header — the one screen you can only
+have reached deliberately, which is what lets it skip a confirm. Both are right, and both make `reviewed_at` alone useless as evidence:
 a bulk dismissal would otherwise be indistinguishable from a considered yes.
 
 So `reviewed_via` records which it was, and `markReviewed` only ever moves UP

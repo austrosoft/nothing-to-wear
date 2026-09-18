@@ -84,11 +84,22 @@ different states — one has no label at all, the other has an unconfirmed one �
 but the old wording did not say how, which is why they looked like one thing in
 two colours.
 
-**How many affordances.** "Technically there can only be two. One, the top bar…
-And the per-card ones, if you want to check one by one." So the closet's
-"Reading" and "To check" chips are gone, and Dismiss moved onto the bar beside
-the count, where he describes it. `/review` keeps its own Dismiss because the
-bar hides itself on that one screen.
+**How many affordances.** Landed in two steps, and the second overrides the
+first. "Technically there can only be two… one, the top bar… and the per-card
+ones" removed the closet's "Reading" and "To check" chips and briefly put
+Dismiss on the bar. He then moved it off: "This dismiss all should be its own
+thing. The review thing just takes you maybe to the page or just informs you…
+So technically there are three touch points."
+
+Final: the bar informs and opens the queue and does nothing else; the card badge
+says which, and opening a garment is itself the acknowledgement; "Dismiss all N"
+is its own control in the `/review` header. `dismiss-flow` now asserts the
+NEGATIVE — that the closet offers no control that can clear the queue — because
+that bar sits under the notch where a thumb reaches for the header.
+
+No confirm on it, and the earlier worry about that is answered twice over: you
+can only be on `/review` deliberately, and `/closet?state=unseen` finds
+everything it cleared.
 
 Removing the "Reading" chip goes one step past what he was asked about — he
 ruled on the to-check duplication. I took it as the same rule: the bar says how

@@ -19,12 +19,20 @@ interface Progress {
  * visible. Otherwise "it's processing in the background" is indistinguishable
  * from "it forgot".
  *
- * ONE OF EXACTLY TWO PLACES THIS IS SAID. Dominik, ruling on a closet that was
- * saying it three times: "Technically there can only be two. One, the top bar,
- * which says hey FYI you have six things to review, and you can dismiss them
- * all at the same time. And the per-card ones, if you want to check one by
- * one." So the bar owns the COUNT and the bulk action; the card badge owns
- * WHICH garment; the closet's state chips were the third copy and are gone.
+ * THIS BAR INFORMS. IT DOES NOT ACT. Dominik settled the shape after first
+ * describing the bar as carrying the bulk action: "This dismiss all should be
+ * its own thing. The review thing just takes you maybe to the page or just
+ * informs you, right? There's a hit of six outstanding FYI... So technically
+ * there are three touch points. The top one, which just tells you how many
+ * there are, so you're just aware. The cards that are individual. And then
+ * somewhere that you can just dismiss all the cards."
+ *
+ * So: this says how many and opens the queue. The card badge says WHICH, and
+ * opening a garment is itself the acknowledgement. "Dismiss all" lives on
+ * /review, which is the one place you can only have reached on purpose — this
+ * row sits directly under the notch, where a thumb reaches for the header, and
+ * a stray tap there silently clearing six pending reviews is a poor way to
+ * find that out. The closet's state chips were a fourth copy and are gone.
  *
  * Three states, one line, in priority order:
  *   reading    work in flight. The reason she can walk away.
@@ -39,7 +47,6 @@ interface Progress {
  */
 export default function ProgressBar() {
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [dismissing, setDismissing] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -98,19 +105,6 @@ export default function ProgressBar() {
     if (progress && progress.reading === 0) router.refresh();
   }, [progress?.reading, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function dismissAll() {
-    setDismissing(true);
-    try {
-      await fetch("/api/review/dismiss", { method: "POST" });
-      // Optimistic enough to feel instant, and the next poll is the truth.
-      setProgress((p) => (p ? { ...p, toReview: 0, dismissed: p.dismissed + p.toReview } : p));
-    } catch {
-      // Nothing to say: the count stays where it is, which is what she sees.
-    }
-    router.refresh();
-    setDismissing(false);
-  }
-
   if (pathname === "/login" || pathname === "/review") return null;
   if (!progress) return null;
   const { reading, toReview, failed } = progress;
@@ -122,39 +116,20 @@ export default function ProgressBar() {
       ? `${failed} ${failed === 1 ? "piece needs" : "pieces need"} you`
       : `${toReview} to check`;
 
-  /*
-   * A row, not one big link. Dismiss has to be its own control and a link
-   * inside a link is invalid HTML that browsers silently unnest, so the tap
-   * target that opens the queue is the text and "Review", not the whole bar.
-   */
+  // One link and nothing else to hit: the whole row does the one safe thing.
   return (
-    <div className="flex min-h-11 items-center gap-1 border-b border-edge bg-sunk pl-4 pr-2 text-[13px]">
+    <Link
+      href="/review"
+      className="tap flex min-h-11 items-center gap-2 border-b border-edge bg-sunk px-4 text-[13px] active:opacity-70"
+    >
       {reading > 0 && (
         <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden />
       )}
-      <Link href="/review" className="tap flex min-w-0 flex-1 items-center gap-2 active:opacity-70">
-        <span className="flex-1 truncate font-medium">{body}</span>
-        {/* Only offered when there is actually something to work through. */}
-        {(toReview > 0 || failed > 0) && (
-          <span className="shrink-0 font-semibold text-accent">Review</span>
-        )}
-      </Link>
-      {/*
-        Beside the count because he describes them as one thing — "you have six
-        things to review, and you can dismiss them all at the same time".
-        Offered only for labels: a failed read has no label to decline, so when
-        the bar is only about those there is nothing here to tap.
-      */}
-      {toReview > 0 && (
-        <button
-          type="button"
-          onClick={dismissAll}
-          disabled={dismissing}
-          className="tap shrink-0 px-2 font-semibold text-muted active:text-ink disabled:opacity-50"
-        >
-          {dismissing ? "Dismissing…" : "Dismiss"}
-        </button>
+      <span className="flex-1 truncate font-medium">{body}</span>
+      {/* Only offered when there is actually something to work through. */}
+      {(toReview > 0 || failed > 0) && (
+        <span className="shrink-0 text-[13px] font-semibold text-accent">Review</span>
       )}
-    </div>
+    </Link>
   );
 }

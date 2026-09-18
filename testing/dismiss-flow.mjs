@@ -142,7 +142,7 @@ check(
 /* ---- dismiss all -------------------------------------------------------- */
 
 await page.goto(`${BASE}/review`, { waitUntil: "domcontentloaded" });
-const dismissBtn = page.getByRole("button", { name: /^Dismiss \d+$/ });
+const dismissBtn = page.getByRole("button", { name: /^Dismiss all \d+$/ });
 await dismissBtn.waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
 check("the review screen offers a way out of the queue", await dismissBtn.isVisible().catch(() => false));
 /*
@@ -155,7 +155,7 @@ check("the review screen offers a way out of the queue", await dismissBtn.isVisi
 const btnText = (await dismissBtn.textContent().catch(() => "")) ?? "";
 check(
   "it offers to dismiss only the labels, not the failed read",
-  btnText === `Dismiss ${afterLook.toReview}` && afterLook.failed > 0,
+  btnText === `Dismiss all ${afterLook.toReview}` && afterLook.failed > 0,
   `${btnText} with ${afterLook.failed} failed also in the deck`,
 );
 
@@ -164,20 +164,22 @@ const box = await dismissBtn.boundingBox();
 check("it is a real tap target", (box?.height ?? 0) >= 44, `${Math.round(box?.height ?? 0)}px tall`);
 
 /*
- * The sweep itself is done from the BAR, not from this header, because that is
- * where he put it: "One, the top bar, which says hey FYI you have six things to
- * review, and you can dismiss them all at the same time." The header keeps its
- * own copy for when she is already on /review — where the bar hides itself —
- * and the check above is what holds that copy in place.
+ * THE BAR MUST NOT BE ABLE TO DO THIS. It carried Dismiss for one commit and he
+ * moved it off: "The review thing just takes you maybe to the page or just
+ * informs you." The bar sits under the notch where a thumb reaches for the
+ * header, so the assertion is that the closet offers nothing that clears six
+ * reviews — not merely that /review offers something that does.
  */
 await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
-const bar = page.getByRole("button", { name: /^Dismiss/ }).first();
-await bar.waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
-check("the bar carries the count and the way to put it down", await bar.isVisible().catch(() => false));
-const barBox = await bar.boundingBox();
-check("and it is a real tap target too", (barBox?.height ?? 0) >= 44, `${Math.round(barBox?.height ?? 0)}px tall`);
+await page.getByRole("link", { name: /to check/ }).first().waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
+check(
+  "the bar informs and does not act",
+  (await page.getByRole("button", { name: /dismiss/i }).count()) === 0,
+  "no dismiss control on the closet",
+);
 
-const sweptRes = await tapUntilHeard(bar, (r) => r.url().includes("/api/review/dismiss"));
+await page.goto(`${BASE}/review`, { waitUntil: "domcontentloaded" });
+const sweptRes = await tapUntilHeard(dismissBtn, (r) => r.url().includes("/api/review/dismiss"));
 check("dismissing reaches the server", sweptRes?.status() === 200, `status ${sweptRes?.status() ?? "none"}`);
 
 const afterSweep = (await api("/api/progress")).body.data;
