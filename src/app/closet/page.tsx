@@ -14,8 +14,14 @@ interface Props {
 
 export default async function ClosetPage({ searchParams }: Props) {
   const { q, category, state } = await searchParams;
-  // "reading" | "check" — a view of what the AI still owes, not a category.
-  const stateFilter = state === "reading" || state === "check" ? state : undefined;
+  /*
+   * "reading" | "check" | "unseen" — a view of what the AI still owes, not a
+   * category. `unseen` is the way back from "Dismiss all": labels she cleared
+   * in bulk without reading, which are no longer outstanding but are also not
+   * anything she has agreed with.
+   */
+  const stateFilter =
+    state === "reading" || state === "check" || state === "unseen" ? state : undefined;
   const active = CATEGORIES.includes(category as Category) ? (category as Category) : undefined;
 
   const [all, counts, progress] = await Promise.all([
@@ -34,7 +40,9 @@ export default async function ClosetPage({ searchParams }: Props) {
       ? all.filter((i) => i.labelState === "pending")
       : stateFilter === "check"
         ? all.filter((i) => i.labelState === "failed" || (i.aiGenerated === 1 && !i.reviewedAt))
-        : all;
+        : stateFilter === "unseen"
+          ? all.filter((i) => i.reviewedVia === "dismissed")
+          : all;
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   // Drives the self-refresh: a garment that says "Reading" has to stop saying it.
@@ -111,6 +119,22 @@ export default async function ClosetPage({ searchParams }: Props) {
                 count={toCheck}
               />
             )}
+            {/*
+              Only while it is the view you are in. She dismissed these to stop
+              being asked about them, so a permanent chip with a count on the
+              screen she uses most would be the same nag wearing a quieter
+              face. It appears because Review sent her here, and it is here so
+              that "All" is not left claiming to be selected while a filter is
+              on.
+            */}
+            {stateFilter === "unseen" && (
+              <Chip
+                href={href({ q, category: active, state: "unseen" })}
+                on
+                label="Not read"
+                count={items.length}
+              />
+            )}
             <Chip href={href({ q })} on={!active && !stateFilter} label="All" count={total} />
             {present.map((c) => (
               <Chip
@@ -125,7 +149,7 @@ export default async function ClosetPage({ searchParams }: Props) {
         )}
 
         {items.length === 0 ? (
-          <Empty searching={Boolean(q)} />
+          <Empty searching={Boolean(q)} filtered={Boolean(stateFilter)} />
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {items.map((item) => (
@@ -165,7 +189,20 @@ function Chip({
   );
 }
 
-function Empty({ searching }: { searching: boolean }) {
+function Empty({ searching, filtered }: { searching: boolean; filtered?: boolean }) {
+  // A filter that matches nothing is not an empty closet, and telling her it is
+  // — under a chip row full of garments — reads as the app having lost them.
+  if (filtered && !searching) {
+    return (
+      <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
+        <p className="text-[15px] font-medium">Nothing here.</p>
+        <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
+          Tap All to see the whole closet.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
       <p className="text-[15px] font-medium">

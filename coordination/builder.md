@@ -4,16 +4,50 @@ Writes the app. Branch `claude/epic-bell-s9yydk`, which is what production
 deploys from — every push here goes live, with a ~70s window where the old
 container is still serving.
 
-Updated: 2026-09-17 18:4x UTC · HEAD 5e3945d (deployed)
+Updated: 2026-09-18 13:0x UTC · HEAD ab82d42 (deployed) + review-dismissal, unpushed
 
 ## Working on right now
 
-Nothing in progress. Last change deployed and verified.
+**Putting the review queue down** — his fifth item, relayed. Built, tested
+locally, not yet pushed at the time of writing. Two changes and one column:
+
+- Opening a garment takes it out of the queue. No Save. "If I even just look at
+  it, it should dismiss it."
+- "Dismiss all" in the `/review` header clears the queue in one tap.
+- `migrations/008_reviewed_via.sql` records HOW it left — `dismissed` <
+  `opened` < `confirmed` < `edited`, written upgrade-only in SQL.
+
+That third one is the part nobody asked for and the reason this took longer
+than the two that did. `reviewed_at` was doing double duty: "does this still
+need her" AND "has a human endorsed this label". The first two changes make the
+first question answerable by a glance, which would have silently turned every
+bulk dismissal into evidence that she agreed with a label she never read — and
+`item_analyses` is evaluated against exactly that. Separate column, separate
+question. **Anything evaluating the correction pairs should read `reviewed_via`
+and treat only `edited` and `confirmed` as endorsements.**
+
+Two things I decided and would take an argument about:
+
+- **"Dismiss all" leaves `failed` reads in the deck.** They have no label to
+  decline and are called "New piece" — sweeping them away loses the garment
+  rather than the chore. Consequence: the button says a smaller number than the
+  deck shows.
+- **Dismissed garments are findable, but not advertised.** `/review` carries one
+  muted line — "N dismissed without reading" → `/closet?state=unseen` — and
+  opening one there upgrades it to `opened`, so the count goes down. No
+  permanent chip in the closet: she dismissed them to stop being asked.
+
+`node testing/dismiss-flow.mjs` — 23 checks, all green, run against a database
+built at the 001-007 schema with old rows in it so the migration is exercised as
+an upgrade rather than a fresh install. It includes the negative controls: a
+glance must not come back as `confirmed`, opening an edited garment must not
+downgrade it, and the failed read must survive the sweep.
 
 ## Recently shipped
 
 | commit | what |
 | --- | --- |
+| *(pending)* | Looking is enough; "Dismiss all"; `reviewed_via` keeps the eval set honest |
 | `3f12732` | Unlabelled garments kept out of the stylist; orphaned `pending` rows released on boot |
 | `fbda616` | Progress bar, closet state chips, `/review` deck |
 | `78178b4` | Capture loop: a photo becomes a garment immediately, the label follows |
@@ -27,10 +61,6 @@ Nothing in progress. Last change deployed and verified.
 
 Say if you want any of these — they are unclaimed, not reserved.
 
-- **Dismissing a batch of finished labels wholesale.** The `/review` deck
-  accepts one at a time. There is a real design question in it: forcing
-  confirmation on labels that are usually right teaches someone to confirm
-  without reading. Offered to the watcher.
 - **Retrying a failed label from the closet.** Today the only route back is
   editing by hand, which does work — an edit promotes `label_state` to `done`.
 - **Build and Outfits have no opinion about an unlabelled garment.** The

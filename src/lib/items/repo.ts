@@ -299,6 +299,13 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
    * query precisely so that a model can never mark its own work as checked.
    */
   patch.reviewedAt ??= Math.floor(Date.now() / 1000);
+  /*
+   * And the strongest thing on the ladder. Set unconditionally rather than
+   * `??=`, because this route is only ever a person pressing Save: saving the
+   * form unchanged is still her answer, and an earlier `opened` must give way
+   * to it.
+   */
+  patch.reviewedVia = "edited";
 
   /*
    * And it counts as labelled. A garment she has typed into is labelled by the
@@ -511,6 +518,8 @@ export interface ClosetProgress {
   toReview: number;
   /** Garments it could not read at all. */
   failed: number;
+  /** Labels cleared in bulk that nobody has read. Recoverable, not outstanding. */
+  dismissed: number;
 }
 
 /**
@@ -529,6 +538,7 @@ export async function closetProgress(): Promise<ClosetProgress> {
       toReview: sql<number>`sum(case when ${t.items.labelState} = 'done'
         and ${t.items.aiGenerated} = 1
         and ${t.items.reviewedAt} is null then 1 else 0 end)`,
+      dismissed: sql<number>`sum(case when ${t.items.reviewedVia} = 'dismissed' then 1 else 0 end)`,
     })
     .from(t.items)
     .where(eq(t.items.accountId, accountId));
@@ -537,6 +547,7 @@ export async function closetProgress(): Promise<ClosetProgress> {
     reading: Number(row?.reading ?? 0),
     failed: Number(row?.failed ?? 0),
     toReview: Number(row?.toReview ?? 0),
+    dismissed: Number(row?.dismissed ?? 0),
   };
 }
 
@@ -568,16 +579,92 @@ export async function reviewQueue(limit = 50): Promise<Item[]> {
   return rows.map((r) => hydrate(r, images.get(r.id) ?? []));
 }
 
-/** Marks a garment as confirmed by a person, so it leaves the review queue. */
-export async function markReviewed(id: string): Promise<boolean> {
+/**
+ * How a garment left the review queue, weakest first.
+ *
+ * The order is the whole point: writes are upgrade-only, so a garment she
+ * edited on Tuesday and merely opened on Friday still reads `edited`. Anything
+ * else would let a glance quietly erase the record of a real correction, which
+ * is the evidence `item_analyses` exists to hold onto.
+ */
+export const REVIEW_VIA = ["dismissed", "opened", "confirmed", "edited"] as const;
+export type ReviewVia = (typeof REVIEW_VIA)[number];
+
+/** True for the two that are a person actually endorsing or answering a label. */
+export function isEndorsement(via: string | null): boolean {
+  return via === "confirmed" || via === "edited";
+}
+
+/**
+ * Takes a garment out of the review queue, recording how it got out.
+ *
+ * `reviewedAt` moves every time — it is "when did this stop being outstanding",
+ * and the queue is the only thing that reads it. `reviewedVia` only ever moves
+ * UP the REVIEW_VIA ladder, in SQL rather than read-then-write so two taps
+ * racing cannot land the weaker one last.
+ */
+export async function markReviewed(id: string, via: ReviewVia): Promise<boolean> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const rank = REVIEW_VIA.indexOf(via);
+  const rows = await db
+    .update(t.items)
+    .set({
+      reviewedAt: Math.floor(Date.now() / 1000),
+      reviewedVia: sql`case when ${rankExpr()} > ${rank}
+        then ${t.items.reviewedVia} else ${via} end`,
+    })
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .returning({ id: t.items.id });
+  return rows.length > 0;
+}
+
+/**
+ * The stored value's position on the ladder, as SQL.
+ *
+ * NULL and anything unrecognised rank -1, so a garment that has never left the
+ * queue always takes the incoming value. `CASE x WHEN ...` never matches NULL.
+ */
+function rankExpr() {
+  return sql`(case ${t.items.reviewedVia}
+    when 'dismissed' then 0 when 'opened' then 1
+    when 'confirmed' then 2 when 'edited' then 3 else -1 end)`;
+}
+
+/**
+ * Clears the whole unconfirmed queue at once.
+ *
+ * She asked for this directly: "there should be a button somewhere just like
+ * dismiss all, in case I'm not going to look through all of them because
+ * otherwise it's going to get annoying." A queue you cannot put down is a
+ * queue that trains you to ignore the badge.
+ *
+ * It touches only AI labels nobody has confirmed. Garments the model FAILED to
+ * read are deliberately left behind: those have no label to dismiss — they are
+ * called "New piece" and would be invisible in the closet forever — so
+ * dismissing them would be dropping work, not declining it.
+ *
+ * Every row is marked `dismissed`, which is what makes this recoverable: the
+ * closet can still show exactly these, and nothing downstream mistakes them for
+ * labels a person agreed with.
+ */
+export async function dismissReviewQueue(): Promise<number> {
   const db = await getDb();
   const accountId = await currentAccountId();
   const rows = await db
     .update(t.items)
-    .set({ reviewedAt: Math.floor(Date.now() / 1000) })
-    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .set({ reviewedAt: Math.floor(Date.now() / 1000), reviewedVia: "dismissed" })
+    .where(
+      and(
+        eq(t.items.accountId, accountId),
+        eq(t.items.labelState, "done"),
+        eq(t.items.aiGenerated, 1),
+        isNull(t.items.reviewedAt),
+      ),
+    )
     .returning({ id: t.items.id });
-  return rows.length > 0;
+  for (const row of rows) logWrite("dismiss", accountId, row.id);
+  return rows.length;
 }
 
 /**

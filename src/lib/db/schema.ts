@@ -83,6 +83,16 @@ export const items = sqliteTable(
      * against. This records that a human has since agreed with it.
      */
     reviewedAt: integer("reviewed_at"),
+    /**
+     * "edited" | "confirmed" | "opened" | "dismissed" — HOW it left the queue.
+     *
+     * `reviewedAt` answers a UI question ("does this still need her"), and
+     * since opening a garment and dismissing the queue in bulk both answer it,
+     * it can no longer say how much a human label is worth. This can: only
+     * `edited` and `confirmed` are endorsements, and item_analyses is
+     * evaluated against endorsements. Written upgrade-only — see markReviewed.
+     */
+    reviewedVia: text("reviewed_via"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**
@@ -100,6 +110,7 @@ export const items = sqliteTable(
     index("items_status_idx").on(t.status),
     index("items_label_state_idx").on(t.accountId, t.labelState),
     index("items_reviewed_idx").on(t.accountId, t.reviewedAt, t.createdAt),
+    index("items_reviewed_via_idx").on(t.accountId, t.reviewedVia),
     index("items_account_idx").on(t.accountId),
   ],
 );

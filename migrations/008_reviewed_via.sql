@@ -1,0 +1,41 @@
+-- HOW a garment left the review queue, not just that it did.
+--
+-- 007 added `reviewed_at`, and at the time it meant one thing: a person looked
+-- at what the model said and agreed with it, or corrected it. That was a strong
+-- signal, and `item_analyses` is evaluated against exactly that kind of signal
+-- — the model's answer beside a human answer about the same real garment.
+--
+-- Two changes make `reviewed_at` alone too weak to carry that meaning:
+--
+--   opening a garment now takes it out of the queue, because being made to tap
+--   "save" on a label you only wanted to glance at is the annoyance this
+--   change exists to remove; and
+--
+--   "Dismiss all" takes the whole queue out at once, which is a person saying
+--   "not now" about labels they have explicitly NOT read.
+--
+-- After those, `reviewed_at` means "stopped being outstanding". If nothing
+-- recorded the difference, a bulk dismissal would be indistinguishable in the
+-- data from a considered "yes, that is a navy linen shirt", and every such row
+-- would silently weaken the evaluation set. The label would still be there; the
+-- evidence that anyone endorsed it would be gone.
+--
+-- So the queue and the evidence get separate columns. `reviewed_at` answers
+-- "does this still need her", which is a UI question. `reviewed_via` answers
+-- "how much is this human label worth", which is the eval question.
+--
+--   'edited'     she saved the form herself. Strongest: an explicit answer,
+--                whether she changed a field or committed it as it stood.
+--   'confirmed'  she tapped "Looks right" on the review deck. An endorsement.
+--   'opened'     she opened the garment and typed nothing. Eyes passed over it.
+--   'dismissed'  cleared in bulk without being shown. No endorsement at all.
+--   NULL         still outstanding, or predates this column.
+--
+-- Writes are UPGRADE-ONLY along that order (see markReviewed): opening a
+-- garment she edited last week must not downgrade 'edited' to 'opened'. The
+-- strongest thing a person ever did with a label is the truthful record of it.
+ALTER TABLE items ADD COLUMN reviewed_via TEXT;
+
+-- "What did she dismiss without reading?" — the closet view that makes a bulk
+-- dismissal recoverable instead of a black hole.
+CREATE INDEX items_reviewed_via_idx ON items(account_id, reviewed_via);

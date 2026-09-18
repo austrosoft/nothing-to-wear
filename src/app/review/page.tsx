@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PageHeader, Screen } from "@/components/PageHeader";
+import DismissAll from "./DismissAll";
 import ReviewDeck from "./ReviewDeck";
 import { closetProgress, listItems, reviewQueue } from "@/lib/items/repo";
 
@@ -39,6 +40,13 @@ export default async function ReviewPage() {
               ? `Reading ${progress.reading}`
               : "Nothing waiting"
         }
+        /*
+         * Offered only when there is a label to decline. Failed reads are not
+         * in this count and cannot be dismissed — they have no label, so the
+         * deck keeps them afterwards and the button says a smaller number than
+         * the deck shows on purpose.
+         */
+        action={queue.length > 0 ? <DismissAll count={queue.length} /> : undefined}
       />
       <Screen>
         {deck.length === 0 ? (
@@ -54,9 +62,32 @@ export default async function ReviewPage() {
             <Link href={progress.reading > 0 ? "/add" : "/closet"} className="btn-primary mt-1">
               {progress.reading > 0 ? "Add another" : "Open the closet"}
             </Link>
+
           </div>
         ) : (
           <ReviewDeck items={deck} />
+        )}
+
+        {/*
+          What "Dismiss all" actually did, said on the screen it did it on.
+          Without it the button is a black hole — the labels leave and there is
+          nowhere to go and find them, which turns a postponement into a
+          decision nobody meant to make.
+
+          Under the deck rather than only in the empty state, because the deck
+          is not always empty afterwards: dismissing leaves failed reads behind,
+          so the one screen where this has to be findable is the one that still
+          has cards on it. And on Review rather than in the closet's chip row,
+          because this screen is only ever opened on purpose — it can carry the
+          reminder without following her everywhere.
+        */}
+        {progress.dismissed > 0 && (
+          <Link
+            href="/closet?state=unseen"
+            className="tap mt-3 block text-center text-[13px] text-muted active:opacity-60"
+          >
+            {progress.dismissed} dismissed without reading
+          </Link>
         )}
       </Screen>
     </>

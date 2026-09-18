@@ -1,6 +1,7 @@
 import Link from "next/link";
 import DeleteItemButton from "@/components/DeleteItemButton";
 import ItemEditor from "@/components/ItemEditor";
+import MarkOpened from "@/components/MarkOpened";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { imageUrl } from "@/lib/images/url";
 import { getItem } from "@/lib/items/repo";
@@ -71,6 +72,21 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       />
 
       <Screen>
+        {/*
+          Looking at it counts — for an AI label no person has actually read.
+
+          A failed read is excluded: it still has no name, so opening it and
+          typing nothing has to leave it in the queue. So is a label she has
+          already confirmed or edited, which has nothing left to record.
+          `dismissed` is INCLUDED, and that is the point: reading one of the
+          ones she cleared in bulk is exactly what should take it off that list,
+          and markReviewed only ever moves up the ladder.
+        */}
+        {item.aiGenerated === 1 &&
+          item.labelState === "done" &&
+          (item.reviewedVia === null || item.reviewedVia === "dismissed") && (
+            <MarkOpened id={item.id} />
+          )}
         {photos.length === 0 ? (
           <div className="card px-4 py-10 text-center text-[13px] text-muted">No photo</div>
         ) : photos.length === 1 ? (

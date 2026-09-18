@@ -160,10 +160,11 @@ it and all three have to keep working:
 - `label_state` on the item — `pending` | `done` | `failed`. NOT the `status`
   column, which is where a garment is in her life; a piece can be `owned` and
   still halfway through being read.
-- `reviewed_at` — null until a person confirms the label. NOT `ai_generated`,
+- `reviewed_at` — null while a garment is still outstanding. NOT `ai_generated`,
   which records that a model wrote it: that is a permanent fact and the thing
   `item_analyses` is evaluated against, so repurposing it would corrupt the
   eval set.
+- `reviewed_via` — HOW it stopped being outstanding. See below.
 - `<ProgressBar/>` in `layout.tsx`, `/review`, and the closet's state chips.
 
 `applyLabel` writes only while the garment is still `pending`, so a slow model
@@ -180,6 +181,43 @@ node testing/review-flow.mjs    # the bar, the deck, and agreeing once
 Both need a dev server on 3100. `capture-loop` runs without a key ON PURPOSE:
 the label then cannot arrive at all, so if the garments still land immediately
 it is genuinely not gated on the model.
+
+**Leaving the queue is easy; `reviewed_via` is what keeps that honest.** Two
+things take a garment out of review without anyone confirming a label: opening
+it marks it seen — "if I even just look at it, it should dismiss it, I
+shouldn't have to go click save" — and "Dismiss all" clears the whole queue in
+one tap. Both are right, and both make `reviewed_at` alone useless as evidence:
+a bulk dismissal would otherwise be indistinguishable from a considered yes.
+
+So `reviewed_via` records which it was, and `markReviewed` only ever moves UP
+this ladder:
+
+```
+dismissed  <  opened  <  confirmed  <  edited
+```
+
+`edited` and `confirmed` are endorsements; `opened` and `dismissed` are not.
+Anything evaluating `item_analyses` against a human label reads `reviewed_via`,
+never `reviewed_at`. A glance at a garment she corrected last week must not
+downgrade it — that is what upgrade-only means, and it is done in SQL so two
+taps racing cannot land the weaker one last.
+
+Two rules around the bulk button, both easy to get wrong:
+
+- **It does not touch `failed` reads.** They have no label to decline and no
+  name — dismissing them would drop the garment, not the chore. So the deck can
+  still have cards in it after "Dismiss all", and the button deliberately says a
+  smaller number than the deck shows.
+- **What it dismisses stays findable.** `/review` carries a line saying how many
+  were dismissed unread, linking to `/closet?state=unseen`; opening one there
+  upgrades it to `opened` and the count goes down. Without that the button is a
+  black hole and dismissing becomes a decision nobody meant to make. That chip
+  appears only while the filter is on — she dismissed them to stop being asked,
+  so a permanent badge would be the same nag wearing a quieter face.
+
+```bash
+node testing/dismiss-flow.mjs   # looking is enough, dismiss all, and the ladder
+```
 
 **`item_analyses` is append-only, and that is the whole feature.** It stores
 what the model said about a garment, written on the analyse path *before* the
