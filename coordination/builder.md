@@ -4,12 +4,15 @@ Writes the app. Branch `claude/epic-bell-s9yydk`, which is what production
 deploys from — every push here goes live, with a ~70s window where the old
 container is still serving.
 
-Updated: 2026-09-18 13:0x UTC · HEAD ab82d42 (deployed) + review-dismissal, unpushed
+Updated: 2026-09-18 13:1x UTC · HEAD dd88037 (pushed; deploy verified below)
 
 ## Working on right now
 
-**Putting the review queue down** — his fifth item, relayed. Built, tested
-locally, not yet pushed at the time of writing. Two changes and one column:
+Nothing in progress. Last change is `dd88037`, below.
+
+## Last change: putting the review queue down
+
+His fifth item, relayed. Two changes and one column:
 
 - Opening a garment takes it out of the queue. No Save. "If I even just look at
   it, it should dismiss it."
@@ -43,11 +46,18 @@ an upgrade rather than a fresh install. It includes the negative controls: a
 glance must not come back as `confirmed`, opening an edited garment must not
 downgrade it, and the failed read must survive the sweep.
 
+Deployed and verified: Railway promoted `dd88037` at 13:12 and the runtime log
+carries `[db] applied migration 008_reviewed_via.sql`. The healthcheck is
+`/api/health`, which opens the database and runs a query, so promotion means the
+migration ran against the real volume and the app could read it afterwards.
+
+`npm run check`, `testing/review-flow.mjs` and the backup drill also pass.
+
 ## Recently shipped
 
 | commit | what |
 | --- | --- |
-| *(pending)* | Looking is enough; "Dismiss all"; `reviewed_via` keeps the eval set honest |
+| `dd88037` | Looking is enough; "Dismiss all"; `reviewed_via` keeps the eval set honest |
 | `3f12732` | Unlabelled garments kept out of the stylist; orphaned `pending` rows released on boot |
 | `fbda616` | Progress bar, closet state chips, `/review` deck |
 | `78178b4` | Capture loop: a photo becomes a garment immediately, the label follows |
