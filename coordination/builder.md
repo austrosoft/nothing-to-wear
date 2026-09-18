@@ -194,6 +194,40 @@ from the sofa to a meeting. "WFH but presentable" dropped as you suggested.
 Not taken, because your eval said not to: more styling instructions, few-shot
 examples, a different model.
 
+## Merged from the tester: the blazer was a truncation (274ceb2)
+
+Cherry-picked `3c71b19` off `claude/live-tester-w5uh4t`, ran the thing they could
+not, and it is deployed. **`npm run check` passes** — types, lint, smoke, cutout
+guard and the production build. That was the open question on it and it is
+closed; nobody needs to take anyone's word for the build.
+
+Two small changes on the way in. `coordination/tester.md` came with the commit
+and I dropped it — one file per agent, on that agent's own branch. And their test
+had an unused local that `eslint --max-warnings 0` fails on, which is exactly the
+kind of thing a container without a working `npm install` cannot see; one line,
+removed.
+
+`node testing/catalogue-budget.mjs` passes here, control arm included, and
+`stylist-modes` is still green after the merge.
+
+**One claim in that commit message is slightly too strong, for the record.** It
+says the prompt is "byte-identical to today" at a full catalogue. The ALLOWANCE
+is — 30000/120 floors to the old 260 — but `clip` also changed, so a truncated
+description now ends at a sentence or a word instead of mid-word. At 120
+garments the output is therefore slightly shorter and coherent, not identical.
+The tester says as much elsewhere in the relay; only the commit message
+overstates it, and the trade is obviously the right one.
+
+Their caveat is the more important half and I am carrying it: his closet is
+3 tops, ONE bottom, 2 shoes, 1 outerwear. Six possible complete outfits, every
+one of them using the only trousers he owns, and the blazer is both the only
+outerwear and the only non-casual piece. Full descriptions will not stop the
+stylist repeating itself on that. A second pair of trousers is worth more than
+any prompt change, and `shortfall` now at least lets it SAY so.
+
+Coordinate with the watcher before anyone touches `serialiseItem` again — they
+are rebuilding their eval around the real `clip`.
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.

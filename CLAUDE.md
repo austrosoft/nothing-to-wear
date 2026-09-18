@@ -98,8 +98,20 @@ outfits and the effort are parameters.
   `Thinking` reads from the depth rather than promising 20-40 seconds for
   everything.
 
+- **The catalogue's description budget is spread, not per garment.** It was a
+  flat 260 characters each, which is right at 120 garments and was the bug at
+  seven: every description is longer than that, so every line was cut, and a
+  blazer's "lifts plain jeans and a white tee as easily as it sharpens a slip
+  dress or tailored trousers" reached the model as "so it lifts plain j". That
+  does not lose advice, it INVERTS it — only the half recommending jeans
+  survived, and the stylist then put the blazer with jeans in every look. It
+  read as a lazy model and was a truncation. `descriptionAllowance()` divides a
+  30k budget across the catalogue and floors at the old 260, so the ceiling does
+  not move; `clip` now ends at a sentence, or at worst a word, never inside one.
+
 ```bash
-node testing/stylist-modes.mjs   # which depth is asked for, and what she is told it costs
+node testing/stylist-modes.mjs      # which depth is asked for, and what she is told it costs
+node testing/catalogue-budget.mjs   # descriptions survive whole, and the old clip still inverts
 ```
 
 It stubs `/api/style` on purpose: a test that needs an API key is a test that
