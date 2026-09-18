@@ -1,5 +1,7 @@
 "use client";
 
+import LongText from "./LongText";
+
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CATEGORIES,
@@ -174,21 +176,16 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
       {!quick && <Scales value={value} set={set} />}
 
       {!quick && (
-        <div>
-          <label className="label" htmlFor={id("style")}>
-            How it styles
-            <span className="ml-1.5 normal-case tracking-normal opacity-70">
-              — the stylist reads this
-            </span>
-          </label>
-          <textarea
+        <>
+          <LongText
             id={id("style")}
-            className="field min-h-24 resize-y text-[15px]"
+            label="How it styles"
+            hint="— the stylist reads this"
             value={value.styleDescription}
-            onChange={(e) => set("styleDescription", e.target.value)}
             placeholder="Pairs with… the mood it carries…"
+            onChange={(v) => set("styleDescription", v)}
           />
-        </div>
+        </>
       )}
 
       <button
@@ -217,17 +214,12 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
           {quick && <Scales value={value} set={set} />}
 
           {quick && (
-            <div>
-              <label className="label" htmlFor={id("style")}>
-                How it styles
-              </label>
-              <textarea
-                id={id("style")}
-                className="field min-h-20 resize-y text-[15px]"
-                value={value.styleDescription}
-                onChange={(e) => set("styleDescription", e.target.value)}
-              />
-            </div>
+            <LongText
+              id={id("style")}
+              label="How it styles"
+              value={value.styleDescription}
+              onChange={(v) => set("styleDescription", v)}
+            />
           )}
 
           <Text
@@ -267,17 +259,12 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
             options={[...ITEM_STATUSES]}
             onChange={(v) => set("status", v)}
           />
-          <div>
-            <label className="label" htmlFor={id("notes")}>
-              Notes
-            </label>
-            <textarea
-              id={id("notes")}
-              className="field min-h-20 resize-y text-[15px]"
-              value={value.notes}
-              onChange={(e) => set("notes", e.target.value)}
-            />
-          </div>
+          <LongText
+            id={id("notes")}
+            label="Notes"
+            value={value.notes}
+            onChange={(v) => set("notes", v)}
+          />
         </div>
       )}
 
