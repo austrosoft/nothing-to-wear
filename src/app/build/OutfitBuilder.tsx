@@ -1,5 +1,7 @@
 "use client";
 
+import LongText from "@/components/LongText";
+
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -355,18 +357,19 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
             />
           </div>
 
-          <div>
-            <label className="label" htmlFor="outfit-note">
-              Note
-            </label>
-            <input
-              id="outfit-note"
-              className="field"
-              value={note}
-              placeholder="sleeves rolled, belt tucked…"
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
+          {/*
+            The one field here that routinely runs past a line — how a thing is
+            worn is a sentence, where a name and an occasion are a word or two.
+            Same full-screen editor as the garment's prose fields, and the same
+            rule: back accepts into the form, Save commits.
+          */}
+          <LongText
+            id="outfit-note"
+            label="Note"
+            value={note}
+            placeholder="sleeves rolled, belt tucked…"
+            onChange={setNote}
+          />
 
           {error && <p className="text-[13px] text-danger">{error}</p>}
 

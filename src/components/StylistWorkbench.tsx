@@ -42,7 +42,7 @@ export default function StylistWorkbench({
   const [saves, setSaves] = useState<Record<string, SaveInfo>>({});
   /** Forces the composer back open once an answer has collapsed it. */
   const [editing, setEditing] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Once there are looks on screen they are the page; the brief shrinks to one
   // 44px row you can tap to change. Before that the field is the first thing
@@ -105,17 +105,43 @@ export default function StylistWorkbench({
             void ask(request);
           }}
         >
-          <input
+          {/*
+            Three lines, not one, and deliberately NOT the full-screen editor
+            the item's prose fields use.
+
+            The complaint it answers is the same — "if there's a lot of text,
+            it's hard to follow" — but the cause is different. A one-line input
+            scrolls sideways, so "it is cold, I have a dinner, and I want to
+            feel less like I am going to work" hides its own beginning. Three
+            lines show the whole thought.
+
+            A full-screen push would be wrong here: this field IS the screen,
+            there is no sticky Save or category row fighting it for space, and
+            it is the primary action — putting a layer and a Back in front of
+            the one thing this page does adds a tap to the common case to solve
+            a problem that never applies.
+
+            Enter submits rather than making a newline: this is a prompt, not
+            prose, and enterKeyHint="go" has always promised that.
+          */}
+          <textarea
             ref={inputRef}
             id="vibe"
             name="vibe"
-            className="field"
+            rows={3}
+            className="field resize-none text-[16px] leading-snug"
             autoComplete="off"
             enterKeyHint="go"
             aria-label="What are you dressing for?"
             placeholder="It's cold and I have a dinner…"
             value={request}
             onChange={(e) => setRequest(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (!loading && request.trim()) void ask(request);
+              }
+            }}
             disabled={loading}
           />
 
