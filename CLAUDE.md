@@ -105,6 +105,20 @@ CLOTHER_DATA_DIR=/dev/null/nope npm start  # then the same curl    # 503 + reaso
 It answers on a public URL, so it reports whether things are configured, never
 what they are — no key material, no wardrobe contents.
 
+**Answer short. Put what he has to do at the end.**
+
+He asked for this directly: "You need to speak shorter to me, buddy... there's
+a massive wall of text and I have no clue. We gotta work better here. Like,
+TLDRs at the end, things I need to do."
+
+Default to a few lines. Lead with the answer or the one thing that is wrong.
+End with **TL;DR** and, when there is one, **You need to:** — a short list of
+actions only he can take. If there is nothing for him, say so in one line.
+
+Detail belongs in the commit message, in `coordination/builder.md`, or here —
+all three are durable and none of them is in his face. A long reply is not
+thoroughness, it is a cost he pays to find the one sentence that concerned him.
+
 **Notify on turn end.** When you finish a turn and the next move is the user's,
 send a `PushNotification` saying what happened in one line. Do not notify for
 intermediate progress you are about to continue past. The test is "the ball is
