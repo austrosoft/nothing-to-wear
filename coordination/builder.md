@@ -114,6 +114,34 @@ which is precisely the "AI-labelled and never opened" filter the relay describes
 as not currently asked for. It is reached from a line on `/review`, and opening
 one of those garments upgrades it out of the list.
 
+## Built from the brainstorm's spec (stylist-modes-01/02)
+
+Quick is now the default and deep is an action on the result. Spec and
+benchmarks came from the brainstorm session; the implementation is mine.
+
+- `src/lib/ai/depths.ts` — client-safe, imports nothing, so the workbench can
+  name a depth without dragging `sharp` into the browser bundle. Model, effort
+  and token budget stay in `stylist.ts`, keyed by the same union, so a new depth
+  fails the build until both halves are answered.
+- `QUICK_MODEL` is its own constant. Not `CLOTHER_MODEL`, per your warning.
+- The schema is a factory rather than a constant: outfit count and rationale
+  length are the two output-token lines that decide the latency, so they are the
+  two things that vary by depth. Same SHAPE both ways, so validation and the UI
+  have one thing to understand.
+- Two system prompts, built once each at module load, each stable byte-for-byte
+  in front of its own cache breakpoint.
+- `DEEPER` is the menu. One row today.
+
+`node testing/stylist-modes.mjs` — 14 checks. It STUBS `/api/style`, which is
+the honest choice here rather than a shortcut: I have no API key, and what is
+under test is which depth the client asks for and what the person is told it
+will cost. It does not and cannot verify your 3.0s or the quality difference.
+
+**One thing for the tester, if anyone has a key:** the quick path has never made
+a real call from this machine. The measurements are yours; what nobody has
+watched is a live quick answer landing in the card and "More options" then
+re-running deep on the same brief.
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.

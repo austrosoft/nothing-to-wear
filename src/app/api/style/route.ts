@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { handleError, ok, fail } from "@/lib/api";
 import { suggestOutfits } from "@/lib/ai/stylist";
+import { STYLIST_DEPTHS, DEFAULT_DEPTH } from "@/lib/ai/depths";
 import { createOutfit } from "@/lib/outfits/repo";
 import { getItem } from "@/lib/items/repo";
 import { OUTFIT_SLOTS } from "@/lib/taxonomy";
@@ -12,6 +13,11 @@ export const maxDuration = 180;
 const SuggestSchema = z.object({
   action: z.literal("suggest"),
   request: z.string().trim().min(2).max(500),
+  /*
+   * Defaulted rather than required, and defaulted to the FAST one: a client
+   * that forgets to say gets the three-second answer, not a twenty-second bill.
+   */
+  depth: z.enum(STYLIST_DEPTHS).default(DEFAULT_DEPTH),
 });
 
 const SaveSchema = z.object({
@@ -46,7 +52,7 @@ export async function POST(request: Request) {
     const body = BodySchema.parse(await request.json());
 
     if (body.action === "suggest") {
-      return ok(await suggestOutfits(body.request));
+      return ok(await suggestOutfits(body.request, { depth: body.depth }));
     }
 
     // Re-check the ids here too: the client is round-tripping them, and

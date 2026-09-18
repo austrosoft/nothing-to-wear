@@ -46,6 +46,42 @@ AI prompts, and validation all read from it. Do not hardcode these lists anywher
 `client.messages.parse()` with `zodOutputFormat` for anything structured — never
 parse JSON out of free text.
 
+**The stylist asks two different questions, and the model is not the lever.**
+Quick is the default and runs on submit; deeper paths are actions on a RESULT,
+never a choice made before one exists. "Quick as default. But then it should be
+very clear that you say more options."
+
+Opus at high effort writing three outfits is 18.9s. The same model at low effort
+writing ONE is 3.1s — output tokens went 1360 to 190 and took the wait with
+them. So quick is not "deep on a cheaper model", it is a smaller ask: one
+outfit, a one-sentence rationale, "the first good answer, not the best
+possible". Both depths are one code path with two configs; the number of
+outfits and the effort are parameters.
+
+- `src/lib/ai/depths.ts` is **client-safe and imports nothing** — the UI needs
+  to name a depth, and `stylist.ts` pulls in the database and the SDK. The
+  model, effort and token budget stay server-side in `stylist.ts`, keyed by the
+  same union so a new depth fails the build until both halves are answered.
+- **Quick does not hang off `CLOTHER_MODEL`.** That variable is the default for
+  photo tagging and for the deep stylist; sharing it means the next person who
+  sets it to save money on bulk labelling silently changes the stylist too.
+  Sonnet over Haiku for quick was a choice about voice, not speed — Haiku is
+  faster and cheaper and names every look "Effortlessly put together".
+- `DEEPER` is a menu with one row. He has already named the next two, "multiple
+  options" and "think harder"; those are entries, not rewrites.
+- Whatever it costs is on the button before it is tapped. A three-second wait
+  and a twenty-second wait are not the same screen either — `Thinking` reads
+  from the depth rather than promising 20-40 seconds for everything.
+
+```bash
+node testing/stylist-modes.mjs   # which depth is asked for, and what she is told it costs
+```
+
+It stubs `/api/style` on purpose: a test that needs an API key is a test that
+never runs, and which depth the client requests is entirely on this side of the
+wire. It does NOT check that quick is really three seconds — that is a
+benchmark, not a browser assertion.
+
 **Images are content-addressed.** `saveImage()` returns a row id; serve via
 `/api/images/[id]?v=thumb|full|card|detail`. Never write into `public/` and
 never put image bytes in the database.

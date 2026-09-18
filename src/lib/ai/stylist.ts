@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { getClient, MODEL } from "./client";
+import { DEFAULT_DEPTH, DEPTH_FACTS, type StylistDepth } from "./depths";
 import { listItems, type Item } from "@/lib/items/repo";
 import type { BoardItem } from "@/lib/render/types";
 import {
@@ -15,6 +16,42 @@ import {
   type OutfitSlot,
   type Season,
 } from "@/lib/taxonomy";
+
+/**
+ * The quick path's model, deliberately NOT `CLOTHER_MODEL`.
+ *
+ * That variable is the default for photo tagging and for the deep stylist, and
+ * if quick hung off it the two would move together the next time someone set it
+ * to save money on bulk labelling — quietly making the fast answer slower or
+ * the slow answer worse.
+ *
+ * Sonnet rather than Haiku, and the reason is voice rather than speed: Haiku is
+ * measurably faster and half the price, but its outfit names came out flat and
+ * sentence-case in every benchmark run ("Effortlessly put together") against
+ * Sonnet's "Quietly Sharp Dinner". The name is the first thing on the card.
+ * Opus at low effort is the same three seconds for 2.5x the cost.
+ */
+const QUICK_MODEL = "claude-sonnet-5";
+
+/**
+ * What each depth actually asks for.
+ *
+ * THE MODEL IS NOT THE LEVER; THE ASK IS. Opus at high effort writing three
+ * outfits is 18.9s. The same model at low effort writing ONE is 3.1s — output
+ * tokens went 1360 to 190 and took the wait with them. So quick is not "deep on
+ * a cheaper model", it is a different question, and the two knobs that matter
+ * are the number of outfits and the effort.
+ *
+ * Keyed by the union in `depths.ts`, so a new row there — "think harder",
+ * "five options" — fails the build until it is answered here.
+ */
+const DEPTH_CONFIG: Record<StylistDepth, { model: string; effort: "low" | "high"; maxTokens: number }> = {
+  // 2000 is generous for one outfit and a sentence; it exists to stop a runaway
+  // rather than to shape the answer.
+  quick: { model: QUICK_MODEL, effort: "low", maxTokens: 2000 },
+  // Room for three outfits plus the reasoning that gets there.
+  deep: { model: MODEL, effort: "high", maxTokens: 16000 },
+};
 
 /** How many garments we are willing to put in front of the model at once. */
 export const CATALOGUE_LIMIT = 120;
@@ -46,36 +83,62 @@ const ProposedPieceSchema = z.object({
     ),
 });
 
-const ProposedOutfitSchema = z.object({
-  name: z.string().describe("Short evocative name for the look, max 5 words."),
-  pieces: z
-    .array(ProposedPieceSchema)
-    .describe(
-      "The garments that make up the look, head to toe. Either a top and a bottom, " +
-        "or a dress, is required; add outerwear, shoes, bag, jewelry and accessories " +
-        "when the closet has ones that belong.",
-    ),
-  rationale: z
-    .string()
-    .describe(
-      "Two or three sentences on why these pieces answer the request — addressed to " +
-        "the wearer, concrete about colour, silhouette and mood. Not a list of the items.",
-    ),
-  confidence: z
-    .number()
-    .min(0)
-    .max(1)
-    .describe(
-      "How well this closet could actually serve the request. Below 0.5 means you made " +
-        "the best of what was there rather than found the right thing.",
-    ),
-});
+/**
+ * The schema, built per depth.
+ *
+ * A FACTORY RATHER THAN A CONSTANT, because the two things that make the quick
+ * path quick are both in here: how many outfits, and how long the rationale is.
+ * Those are the biggest output-token lines after the pieces themselves, and
+ * output tokens are the whole latency story — 1360 down to 190 is 18.9s down to
+ * 3.1s on the same model.
+ *
+ * Both depths return the same SHAPE, an object with an `outfits` array, so
+ * validation and the UI have one thing to understand. Only the sizes differ.
+ */
+function suggestionSchema(depth: StylistDepth) {
+  const one = DEPTH_FACTS[depth].outfits === 1;
 
-export const StylistSuggestionSchema = z.object({
-  outfits: z
-    .array(ProposedOutfitSchema)
-    .describe("Two or three distinct outfits. Never two variations of the same look."),
-});
+  const outfit = z.object({
+    name: z.string().describe("Short evocative name for the look, max 5 words."),
+    pieces: z
+      .array(ProposedPieceSchema)
+      .describe(
+        "The garments that make up the look, head to toe. Either a top and a bottom, " +
+          "or a dress, is required; add outerwear, shoes, bag, jewelry and accessories " +
+          "when the closet has ones that belong.",
+      ),
+    rationale: z
+      .string()
+      .describe(
+        one
+          ? "ONE short sentence on why this answers the request, addressed to the wearer. " +
+              "Not a list of the items."
+          : "Two or three sentences on why these pieces answer the request — addressed to " +
+              "the wearer, concrete about colour, silhouette and mood. Not a list of the items.",
+      ),
+    confidence: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe(
+        "How well this closet could actually serve the request. Below 0.5 means you made " +
+          "the best of what was there rather than found the right thing.",
+      ),
+  });
+
+  return z.object({
+    outfits: z
+      .array(outfit)
+      .describe(
+        one
+          ? "Exactly one outfit."
+          : `Two or ${DEPTH_FACTS[depth].outfits} distinct outfits. Never two variations of the same look.`,
+      ),
+  });
+}
+
+/** The deep shape, exported for tests and for anything typing a proposal. */
+export const StylistSuggestionSchema = suggestionSchema("deep");
 
 export type StylistSuggestion = z.infer<typeof StylistSuggestionSchema>;
 
@@ -106,6 +169,8 @@ export interface StylistResult {
   consideredCount: number;
   /** How many owned garments exist in total. */
   closetSize: number;
+  /** Which question produced this, so the screen can offer a deeper one. */
+  depth: StylistDepth;
 }
 
 /* ------------------------------------------------------------------ *
@@ -315,11 +380,12 @@ function serialiseItem(item: Item): string {
 const SINGLE_SLOTS = OUTFIT_SLOTS.filter((slot) => !MULTI_SLOTS.has(slot));
 
 /**
- * Stable byte-for-byte across every request — built from the taxonomy module,
- * no timestamps, no closet — so it sits in front of the cache breakpoint and a
+ * Stable byte-for-byte for a given depth — built from the taxonomy module, no
+ * timestamps, no closet — so it sits in front of the cache breakpoint and a
  * second question about the same wardrobe only pays for the catalogue.
  */
-const SYSTEM_PROMPT = `You are the stylist for a personal wardrobe app. Someone tells you a vibe, a mood or an occasion in their own words, and you dress them in clothes they already own.
+function systemPrompt(depth: StylistDepth) {
+  return `You are the stylist for a personal wardrobe app. Someone tells you a vibe, a mood or an occasion in their own words, and you dress them in clothes they already own.
 
 You will be given a catalogue of their garments, one per line, in this format:
 
@@ -339,7 +405,11 @@ Vocabularies:
   .join(", ")}
 
 Rules:
-- Propose two or three outfits. Three when the closet genuinely supports three different answers; two when it doesn't. Never two versions of the same look with one piece swapped — each should be a different reading of the request.
+${
+  DEPTH_FACTS[depth].outfits === 1
+    ? `- Propose ONE outfit. The first good answer, not the best possible one. Do not weigh alternatives, do not consider a second look and discard it, do not explain what you did not pick. They asked for a quick idea.`
+    : `- Propose two or three outfits. Three when the closet genuinely supports three different answers; two when it doesn't. Never two versions of the same look with one piece swapped — each should be a different reading of the request.`
+}
 - Every itemId must be copied character for character from a line of the catalogue. If nothing in the catalogue fits the request, say so in the rationale of a closer-to-right look rather than inventing a garment. There is no id you can make up that will work.
 - A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when the closet holds ones that earn their place — not for the sake of filling slots.
 - One piece per slot, except ${[...MULTI_SLOTS].join(" and ")}, which may repeat. The single slots are: ${SINGLE_SLOTS.join(", ")}.
@@ -350,6 +420,18 @@ Rules:
 - styleNote is for how to wear it, not what it is: "sleeves rolled", "half-tucked", "worn open over everything". Null when there is nothing to add.
 - The rationale is written to the wearer, in plain confident language. Say why this answers what they asked for. Do not list the garments back at them — they can see the pieces.
 - Only the clothes in the catalogue exist. Never suggest buying anything.`;
+}
+
+/**
+ * Built once per depth at module load, so each is byte-for-byte stable across
+ * requests and sits in front of its own cache breakpoint. Two prompts means two
+ * cache entries that warm separately — the first quick call of a session pays
+ * full input price, which is already in the measured cost.
+ */
+const SYSTEM_PROMPTS: Record<StylistDepth, string> = {
+  quick: systemPrompt("quick"),
+  deep: systemPrompt("deep"),
+};
 
 /* ------------------------------------------------------------------ *
  * Validation
@@ -365,12 +447,13 @@ Rules:
 export function validateOutfits(
   suggestion: StylistSuggestion,
   catalogue: Item[],
+  max = 3,
 ): { outfits: StylistOutfit[]; warnings: string[] } {
   const byId = new Map(catalogue.map((item) => [item.id, item]));
   const warnings: string[] = [];
   const outfits: StylistOutfit[] = [];
 
-  for (const proposal of suggestion.outfits.slice(0, 3)) {
+  for (const proposal of suggestion.outfits.slice(0, max)) {
     const pieces: StylistPiece[] = [];
     const usedItems = new Set<string>();
     const usedSlots = new Set<OutfitSlot>();
@@ -445,6 +528,8 @@ export function validateOutfits(
  * ------------------------------------------------------------------ */
 
 export interface SuggestOptions {
+  /** How hard to think. Defaults to the fast one — see `depths.ts`. */
+  depth?: StylistDepth;
   /** Override the catalogue budget, mostly for experiments. */
   limit?: number;
 }
@@ -462,6 +547,9 @@ export async function suggestOutfits(
   const trimmed = request.trim();
   if (!trimmed) throw new Error("Describe the vibe or occasion you want dressing for");
 
+  const depth = options.depth ?? DEFAULT_DEPTH;
+  const config = DEPTH_CONFIG[depth];
+
   const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT, labelledOnly: true });
   const hints = deriveHints(trimmed);
   const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
@@ -477,23 +565,26 @@ export async function suggestOutfits(
       ],
       consideredCount: 0,
       closetSize: owned.length,
+      depth,
     };
   }
 
   const client = getClient();
 
   const response = await client.messages.parse({
-    model: MODEL,
-    // Room for three outfits plus the reasoning that gets there. Thinking is
-    // left at the model's default rather than pinned, so overriding
+    model: config.model,
+    // Thinking is left at the model's default rather than pinned, so overriding
     // CLOTHER_MODEL doesn't hand an older model a config it rejects.
-    max_tokens: 16000,
-    system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+    max_tokens: config.maxTokens,
+    system: [
+      { type: "text", text: SYSTEM_PROMPTS[depth], cache_control: { type: "ephemeral" } },
+    ],
     output_config: {
-      // Unlike labelling, this is the reasoning half of the app — the whole
-      // point is the pairing nobody obvious would have made.
-      effort: "high",
-      format: zodOutputFormat(StylistSuggestionSchema),
+      // Deep is the reasoning half of the app — the whole point is the pairing
+      // nobody obvious would have made, and that is worth twenty seconds. Quick
+      // is a different question, not a cheaper answer to the same one.
+      effort: config.effort,
+      format: zodOutputFormat(suggestionSchema(depth)),
     },
     messages: [
       {
@@ -516,7 +607,11 @@ export async function suggestOutfits(
     throw new Error("The stylist returned nothing usable — try rephrasing the request");
   }
 
-  const { outfits, warnings } = validateOutfits(response.parsed_output, catalogue);
+  const { outfits, warnings } = validateOutfits(
+    response.parsed_output,
+    catalogue,
+    DEPTH_FACTS[depth].outfits,
+  );
 
   if (!outfits.length && !warnings.length) {
     warnings.push("The stylist couldn't put a complete outfit together from this closet.");
@@ -528,5 +623,6 @@ export async function suggestOutfits(
     warnings,
     consideredCount: catalogue.length,
     closetSize: owned.length,
+    depth,
   };
 }

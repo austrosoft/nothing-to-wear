@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
+import { DEEPER, DEPTH_FACTS, DEFAULT_DEPTH, type StylistDepth } from "@/lib/ai/depths";
 
 /** Taps instead of typing — the app is used one-handed in front of a wardrobe. */
 /**
@@ -35,7 +36,7 @@ export default function StylistWorkbench({
   closetSize: number;
 }) {
   const [request, setRequest] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<StylistDepth | null>(null);
   const [result, setResult] = useState<StylistResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notConfigured, setNotConfigured] = useState(!aiConfigured);
@@ -49,29 +50,35 @@ export default function StylistWorkbench({
   // under the header, because typing is the whole interaction.
   const composerOpen = editing || (!result && !loading);
 
-  async function ask(vibe: string) {
+  /**
+   * Submitting asks the quick question. Everything deeper is an action ON a
+   * result, never a choice made before one exists — at three seconds there is
+   * no reason to make her pick blind, and the quick answer is often the end
+   * of it. "Quick as default. But then it should be very clear that you say
+   * more options."
+   */
+  async function ask(vibe: string, depth: StylistDepth = DEFAULT_DEPTH) {
     const trimmed = vibe.trim();
     if (!trimmed || loading) return;
 
     setRequest(trimmed);
     setEditing(false);
-    setLoading(true);
+    setLoading(depth);
     setError(null);
     setResult(null);
     setSaves({});
-    // Dismiss the keyboard: the answer takes half a minute and the field is
-    // about to collapse anyway.
+    // Dismiss the keyboard: the field is about to collapse anyway.
     inputRef.current?.blur();
 
     try {
-      const data = await post<StylistResult>({ action: "suggest", request: trimmed });
+      const data = await post<StylistResult>({ action: "suggest", request: trimmed, depth });
       setResult(data);
       setNotConfigured(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 503) setNotConfigured(true);
       else setError(message(err));
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   }
 
@@ -142,7 +149,7 @@ export default function StylistWorkbench({
                 if (!loading && request.trim()) void ask(request);
               }
             }}
-            disabled={loading}
+            disabled={Boolean(loading)}
           />
 
           {/* Wrapped, not a scroll-row. These examples are how someone who has
@@ -157,7 +164,7 @@ export default function StylistWorkbench({
                 key={example}
                 type="button"
                 className="chip active:opacity-70"
-                disabled={loading}
+                disabled={Boolean(loading)}
                 onClick={() => void ask(example)}
               >
                 {example}
@@ -165,7 +172,7 @@ export default function StylistWorkbench({
             ))}
           </div>
 
-          <button className="btn-block" type="submit" disabled={loading || !request.trim()}>
+          <button className="btn-block" type="submit" disabled={Boolean(loading) || !request.trim()}>
             Dress me
           </button>
         </form>
@@ -212,7 +219,7 @@ export default function StylistWorkbench({
         </p>
       )}
 
-      {loading && <Thinking request={request} />}
+      {loading && <Thinking request={request} depth={loading} />}
 
       {result && (
         <div className="mt-3 space-y-3">
@@ -244,6 +251,51 @@ export default function StylistWorkbench({
               </p>
             </div>
           )}
+
+          {/*
+            The menu of harder questions. One row today; he has already named
+            the next two — "we can say like multiple options, think harder" —
+            and they are entries in DEEPER rather than a rewrite of this.
+
+            A row per option rather than a pill, because "very clear" was his
+            word and he said it twice: the label alone does not say what it
+            costs, and a person who has just been answered in three seconds
+            deserves to know the next one takes twenty before they tap it.
+
+            Offered only when there is something to improve on. After a deep
+            answer there is nothing below it, and after no answer at all a
+            longer think is not the fix — the closet is.
+          */}
+          {result.outfits.length > 0 &&
+            DEEPER.filter((option) => option !== result.depth).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => void ask(result.request, option)}
+                className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-semibold">
+                    {DEPTH_FACTS[option].label}
+                  </span>
+                  <span className="block text-[13px] leading-snug text-muted">
+                    {DEPTH_FACTS[option].hint} · about {DEPTH_FACTS[option].seconds} seconds
+                  </span>
+                </span>
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5 shrink-0 text-accent"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            ))}
 
           {result.warnings.length > 0 && (
             <ul className="space-y-1 pt-1 text-[11px] leading-relaxed text-muted">
@@ -341,6 +393,12 @@ function ProposalCard({
  * reads as a hang, so this says what is happening, how long it has been, and
  * roughly how long it takes — and shows the shape of the answer while it waits.
  */
+/** Quick is ~3s measured, so it gets two captions and no false epic. */
+const QUICK_STAGES = [
+  { at: 0, text: "Picking you something…" },
+  { at: 8, text: "Taking longer than usual — still going." },
+];
+
 const STAGES = [
   { at: 0, text: "Reading your closet…" },
   { at: 5, text: "Holding pieces up against each other…" },
@@ -348,7 +406,7 @@ const STAGES = [
   { at: 30, text: "Still going. A good answer is worth the wait." },
 ];
 
-function Thinking({ request }: { request: string }) {
+function Thinking({ request, depth }: { request: string; depth: StylistDepth }) {
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -357,7 +415,16 @@ function Thinking({ request }: { request: string }) {
     return () => clearInterval(id);
   }, []);
 
-  const stage = STAGES.filter((s) => elapsed >= s.at).at(-1) ?? STAGES[0];
+  /*
+   * A three-second wait and a twenty-second wait are not the same screen.
+   * Telling someone "this usually takes 20-40 seconds" and answering in three
+   * is not a pleasant surprise, it is a sign the app does not know what it is
+   * doing — and the stage captions would flash past unread.
+   */
+  const quick = DEPTH_FACTS[depth].outfits === 1;
+  const stage = quick
+    ? QUICK_STAGES.filter((s) => elapsed >= s.at).at(-1) ?? QUICK_STAGES[0]
+    : STAGES.filter((s) => elapsed >= s.at).at(-1) ?? STAGES[0];
 
   return (
     <div className="card mt-3 overflow-hidden">
@@ -372,8 +439,9 @@ function Thinking({ request }: { request: string }) {
           <span className="ml-auto text-[12px] tabular-nums text-muted">{elapsed}s</span>
         </div>
         <p className="text-[13px] leading-relaxed text-muted">
-          Dressing you for “{request}”. This usually takes 20–40 seconds: it reads every garment
-          in your closet before it commits to a look.
+          {quick
+            ? `Dressing you for “${request}”. A few seconds — one look, the first good answer.`
+            : `Dressing you for “${request}”. This usually takes 20–40 seconds: it reads every garment in your closet before it commits to a look.`}
         </p>
       </div>
 
