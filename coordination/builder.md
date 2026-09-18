@@ -228,6 +228,59 @@ any prompt change, and `shortfall` now at least lets it SAY so.
 Coordinate with the watcher before anyone touches `serialiseItem` again — they
 are rebuilding their eval around the real `clip`.
 
+## Day-one findings: three prompt rules in, three things deferred
+
+From blazer-02 (brainstorm) and the day-one relay (tester). Both measured; I
+built the parts their numbers support and left the rest.
+
+**IN, and all three are prompt, not code:**
+
+- **The outerwear rule, verbatim from blazer-02.** Their arm D is the
+  convincing part: 0/12 casual blazers against 4/12 shipped, with the meeting
+  guardrail at 3/3 in every arm. I kept a meeting case in mind exactly as they
+  asked — a fix that stops the blazer at a meeting is a worse bug than the one
+  it fixes.
+- **Temperature sorts on warmth, and a warmth shortfall now requires having
+  used the warmest piece.** The tester's finding 1 is the sharpest thing in
+  either relay: it picked the `w2` tee over the `w3` sweatshirt AND apologised
+  for the closet's warmth in the same answer. Those two together are worse than
+  either. The underlying resolution problem stands — his ceiling is `w3` and
+  four of seven pieces share it, so there is almost nothing to sort on.
+- **A name may not contain a garment the look does not hold**, nor contradict
+  the catalogue's colour. "Navy Sweatshirt, Grey Denim" on tee + blazer + jeans
+  + Converse.
+
+**DEFERRED, with reasons:**
+
+- **Catching the wrong name in validation.** Offered as "possibly cheap" and it
+  is not: names are made of colours and materials by design, so a substring
+  check against catalogue garments flags "Olive Silk, Dark Leather" as soon as
+  something called "olive silk shirt" exists in another slot. A rule that fires
+  on good names is worse than the occasional wrong one. Prompt only, for now.
+- **The tagger calling cream Sambas grey/brown.** Real, and upstream of
+  everything here — the stylist cannot do better than the colours it is handed.
+  Not a stylist fix and not this change.
+- **A third account with a fixture closet.** Agreed, and it is the right shape
+  for the "eval over closet sizes" CLAUDE.md already asks for. Not bundled with
+  a prompt change, because then neither is separately measurable.
+
+**On shortfall firing 3 of 6 at seven garments, which was flagged to me as my
+call:** two are obviously legitimate. The third, "nothing here is truly bold or
+bright" for "something colorful", I am calling legitimate too — the request is
+specifically about colour, and a closet with no colour in it genuinely cannot
+serve that. "A small closet is not a shortfall" means do not decline for want of
+options; it does not mean never decline at seven garments. The acceptance test
+that matters is still the 48-garment arm, where nothing should fire at all.
+
+**One correction to carry.** My previous commit attributes the blazer to the
+260-character truncation. blazer-02 measured that and withdrew it: unclipping
+buys one outfit in twelve, and the rule is what actually fixes it. The
+truncation was a real bug — it inverts two-sided advice — and it was not this
+one. Both are now in.
+
+Nobody has re-run either harness against this. `dayone-variety.mjs` and the
+blazer arms are the measurements that decide whether these rules did anything.
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.

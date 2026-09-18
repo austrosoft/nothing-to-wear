@@ -98,6 +98,27 @@ outfits and the effort are parameters.
   `Thinking` reads from the depth rather than promising 20-40 seconds for
   everything.
 
+- **The prompt says what outerwear is FOR, and that is what stops the blazer.**
+  A seven-garment closet returned blazer + graphic tee + jeans for both
+  "something fun" and "something colorful", because the old rule — "add nothing
+  unless it earns its place" — never said what earns it. Measured across six
+  requests by three repeats: unclipping descriptions took a casual blazer from
+  4/12 to 3/12, the outerwear rule took it to 0/12, and the meeting guardrail
+  held at 3/3 in every arm. A fix that stops the blazer at a meeting is worse
+  than the bug.
+- **Temperature requests sort on the warmth numbers, and a warmth `shortfall`
+  requires having used the warmest thing.** Asked for "warm, it is cold
+  outside" the stylist picked a `w2` tee over the `w3` sweatshirt — the warmest
+  top in the closet — and then apologised that the closet held no heavy knit.
+  Telling her the closet is lacking while ignoring the thing that would have
+  helped is worse than either half alone.
+- **A look is never named after a garment it does not contain.** "Navy
+  Sweatshirt, Grey Denim" on a look of white tee, blazer, jeans and Converse.
+  That is not the flat-name problem the name description already fixes, it is a
+  wrong name, and it is in the description too. Deliberately NOT a validation
+  check: names are built from colours and materials, so any substring match
+  against catalogue garments flags "Olive Silk, Dark Leather" the moment a
+  garment called "olive silk shirt" exists in another slot.
 - **The catalogue's description budget is spread, not per garment.** It was a
   flat 260 characters each, which is right at 120 garments and was the bug at
   seven: every description is longer than that, so every line was cut, and a

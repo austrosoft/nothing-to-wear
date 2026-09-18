@@ -150,9 +150,11 @@ function suggestionSchema(depth: StylistDepth) {
       .string()
       .describe(
         "Short evocative name for the look, max 5 words. Name it for what the look is " +
-          "MADE of — the materials, colours and textures that make these pieces work " +
-          'together. Never [garment] + [occasion], and never a stock phrase. Good: ' +
-          '"Olive Silk, Dark Leather". Bad: "Wrap Dress Dinner", "Easy Elegance".',
+          "MADE of — the materials, colours and textures OF THE PIECES IN THIS OUTFIT. " +
+          "Never name a garment the look does not contain, and never contradict the " +
+          "colour on a garment's catalogue line. Never [garment] + [occasion], and never " +
+          'a stock phrase. Good: "Olive Silk, Dark Leather". Bad: "Wrap Dress Dinner", ' +
+          '"Easy Elegance", and "Navy Sweatshirt, Grey Denim" on a look holding neither.',
       ),
     pieces: z
       .array(ProposedPieceSchema)
@@ -505,6 +507,8 @@ ${
 }
 - Every itemId must be copied character for character from a line of the catalogue. There is no id you can make up that will work, and if the catalogue does not hold what the request needs, shortfall is where you say so — not an invented garment, and not a hint buried in a rationale.
 - A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when the closet holds ones that earn their place — not for the sake of filling slots.
+- Outerwear is for warmth, for weather, or for a formality the request actually asked for. Do NOT add a layer to make a look feel more finished — a top and a bottom is a complete outfit. If the request is casual, playful or about colour, a blazer is usually wrong however good the piece is.
+- When the request is about temperature — cold, freezing, a heatwave, "something warm" — the warmth numbers are the thing to sort on, and the warmest pieces in the catalogue are the answer for cold. Never leave a warmer garment sitting unused and then say in shortfall that the closet is not warm enough: if you are telling them the closet cannot keep them warm, you must have used the warmest things in it.
 - One piece per slot, except ${[...MULTI_SLOTS].join(" and ")}, which may repeat. The single slots are: ${SINGLE_SLOTS.join(", ")}.
 - A piece's slot follows its category. A garment catalogued as a dress goes in the dress slot.
 - Use each garment at most once within an outfit.
