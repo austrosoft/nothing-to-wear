@@ -112,6 +112,26 @@ outfits and the effort are parameters.
   top in the closet — and then apologised that the closet held no heavy knit.
   Telling her the closet is lacking while ignoring the thing that would have
   helped is worse than either half alone.
+- **When a field misbehaves, fix the FIELD'S description before adding a prompt
+  rule.** Four things went wrong with the stylist's output in one day. Flat
+  outfit names, names containing garments that were not in the look, and
+  `shortfall` pivoting to a different request were all fixed by rewriting that
+  field's `.describe()`; only the outerwear question — which is about what an
+  outfit IS, not about how one field reads — was won by a rule in the prompt
+  body. Two prompt rules aimed at the pivot did nothing at all.
+
+  And the counter-lesson, measured: adding a description to `rationale` telling
+  it to stay in the request's words made the substitution WORSE, 4/8 to 6/8.
+  Instructing a field to discuss the gap invites it to name what is on the
+  other side of the gap. More prose about prose is not the next step when prose
+  about prose has stopped working.
+- **`shortfall` names the gap and STOPS.** Asked for "seductive" it answered
+  "there's nothing overtly seductive like a slip dress or heels here, so this
+  leans on the blazer's rock-and-roll edge instead". He is fine with it saying
+  the closet falls short; he objects to it then answering a different request.
+  The field's description forbids describing the substitute and forbids the word
+  "instead" — measured 3/8 down to 0/8. The rationale still pivots in 3 of 8 and
+  that is unsolved; do not claim otherwise.
 - **A look is never named after a garment it does not contain.** "Navy
   Sweatshirt, Grey Denim" on a look of white tee, blazer, jeans and Converse.
   That is not the flat-name problem the name description already fixes, it is a

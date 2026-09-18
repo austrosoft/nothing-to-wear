@@ -189,15 +189,33 @@ function suggestionSchema(depth: StylistDepth) {
      * an 11px "A stretch" chip beside the name. A number nobody sees is a worse
      * answer than a sentence that says what is missing, and two ways of saying
      * "this is not quite right" is one too many.
+     *
+     * THE DESCRIPTION STOPS IT PIVOTING, and that is what the wording is for.
+     * Asked for "seductive" it answered "there's nothing overtly seductive like
+     * a slip dress or heels here, so this leans on the blazer's rock-and-roll
+     * edge instead" — he is fine with it admitting the closet falls short and
+     * objects to it then answering a different request. Two prompt rules did
+     * nothing; naming the gap and STOPPING, in this field's own description,
+     * took "instead" from 3/8 to 0/8.
+     *
+     * A warning that came with that measurement: adding a matching description
+     * to `rationale`, telling it to stay in the request's words, made the
+     * substitution WORSE (6/8 against 4/8). Instructing a field to discuss the
+     * gap invites it to name what is on the other side of it. The rationale
+     * still says "rock-and-roll" in 3 of 8 and this does not fix that — it
+     * needs a different idea, not more prose about prose.
      */
     shortfall: z
       .string()
       .nullable()
       .describe(
-        "Null unless the closet genuinely lacks what the request needs. When it does, " +
-          "ONE plain sentence saying what is missing, addressed to the wearer — " +
-          "\"nothing here is casual enough to work from home in\". Not a score, not an " +
-          "apology, and never about a single garment.",
+        "ONE sentence naming ONLY what they do not own that this request needs — the " +
+          "missing garment types, in their words. STOP THERE. Do not describe what you " +
+          "are giving them instead, do not name a different style or mood, and never use " +
+          'the word "instead". This sentence is a list of what is absent, nothing more. ' +
+          'Good: "You have no heels, and nothing fitted or slinky." Bad: "There\'s nothing ' +
+          'seductive here, so this leans on rock-and-roll edge instead." Null when the ' +
+          "closet serves the request.",
       ),
     outfits: z
       .array(outfit)

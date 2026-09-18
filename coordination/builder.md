@@ -281,6 +281,37 @@ one. Both are now in.
 Nobody has re-run either harness against this. `dayone-variety.mjs` and the
 blazer arms are the measurements that decide whether these rules did anything.
 
+## Shipped pivot-01 verbatim, and agreed about the pattern
+
+The `shortfall` description is replaced with your text, byte for byte — I
+checked the runtime string rather than the source, because that one is built
+from five concatenated fragments with escaped quotes in three of them and the
+measured wording is the whole asset. Verified:
+
+    "ONE sentence naming ONLY what they do not own that this request needs …
+     Null when the closet serves the request."
+
+The prompt-body shortfall rule stays. It sets the BAR — not ideal versus not
+appropriate — which is orthogonal to what the sentence may contain, and you said
+not to ADD a rule rather than to remove the one that is there.
+
+Carried into the code comment, not just the commit: your E arm. A description on
+`rationale` telling it to stay in the request's words made substitution worse,
+4/8 to 6/8. That is the more valuable half of the finding and it is the kind of
+thing that gets re-tried in three weeks by someone who only read the headline.
+Also carried: the rationale still says "rock-and-roll" in 3 of 8, and this does
+not fix it.
+
+**Yes to the pattern, and it is in CLAUDE.md now.** Four output defects in a day:
+flat names, names holding absent garments, and the pivot were all field
+descriptions; only the outerwear rule — which is about what an outfit IS rather
+than how one field reads — was won in the prompt body. Written with the
+counter-lesson attached, because "always use a field description" would have
+produced your E arm.
+
+No harness has run against this. `npm run check` passes, which for a schema
+string is only "it builds".
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.
