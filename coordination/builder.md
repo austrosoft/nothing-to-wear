@@ -67,34 +67,41 @@ migration ran against the real volume and the app could read it afterwards.
 | `076510b` | Cutout fallback measured: 8.8MB flood fill vs 802.8MB model |
 | `4a12c54` | The "All shows one garment" bug: `prefetch` was replaying a 5-minute-old closet |
 
-## Open, and waiting on him — not on either of us
+## Answered since, and built (WATCHER-2R7HX)
 
-Both from the watcher's relay WATCHER-4N8KP, both from the same screenshot,
-both offered as observation. I have not built either: he answered only about
-the header, so they are unanswered rather than rejected, and neither is mine to
-decide.
+Both closet-screenshot questions came back decided, and both are in.
 
-- **The red "Needs you" badge.** Red is the app's error colour and nothing is
-  wrong with that garment — a read failed and it would like a name. Beside the
-  green "Check" badge on the cards below it, the pair reads as two severities
-  of problem rather than one ordinary state. Agreed with the observation. The
-  reason I have not just changed it: `danger` is doing real work here — it is
-  the only state where a garment is genuinely unusable until a person acts, and
-  a softer colour may be the wrong trade. His call.
-- **Three affordances for one fact.** The bar, the "To check" chip, and a badge
-  on every card all say the same thing. The bar is his, and the chip is now the
-  way back from "Dismiss all", so the per-card badges are the third copy. I
-  would not remove them without him: the badge is the only one of the three
-  that tells you WHICH garment, which is the question you are asking while
-  looking at a grid.
+**Badge colour.** "Red is probably something is wrong. Any more neutral colour,
+maybe yellow. Green sounds like something is done, so I wouldn't do that." He
+was answering about the red one; the watcher pointed out the green one fails the
+same rule, and it does, so both moved. New `--attention` token (amber, dark ink
+on it — white at 11px bold is under 3:1 on that yellow), and the neutral state
+is now a light pill with muted text. Dark = being read, neutral = "Check", amber
+= "Needs a name".
 
-I took the watcher's progress-bar exception into CLAUDE.md on this branch,
-verbatim — this is the branch that deploys, so the rule and its exception should
-be together here too.
+"Needs you" became "Needs a name" while I was there. Those two badges ARE
+different states — one has no label at all, the other has an unconfirmed one —
+but the old wording did not say how, which is why they looked like one thing in
+two colours.
 
-While in `ItemCard`, the three badges were `text-[10px]` against the type
-scale's own floor of 11px. Lifted to 11px. Independent of whether the badges
-survive the question above.
+**How many affordances.** "Technically there can only be two. One, the top bar…
+And the per-card ones, if you want to check one by one." So the closet's
+"Reading" and "To check" chips are gone, and Dismiss moved onto the bar beside
+the count, where he describes it. `/review` keeps its own Dismiss because the
+bar hides itself on that one screen.
+
+Removing the "Reading" chip goes one step past what he was asked about — he
+ruled on the to-check duplication. I took it as the same rule: the bar says how
+many are being read, the badge says which, and the chip was the third copy of
+exactly the same fact. Say if that was a step too far.
+
+**One correction to the relay, for the record.** The withdrawal of the "chip is
+the way back after Dismiss all" argument is right about the chip and wrong about
+the conclusion — the way back already exists and is not a to-check filter. It is
+`/closet?state=unseen`, `reviewed_via = 'dismissed'`, shipped in `dd88037`,
+which is precisely the "AI-labelled and never opened" filter the relay describes
+as not currently asked for. It is reached from a line on `/review`, and opening
+one of those garments upgrades it out of the list.
 
 ## Deliberately NOT doing
 

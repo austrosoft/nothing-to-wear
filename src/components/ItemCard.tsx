@@ -33,6 +33,18 @@ export default function ItemCard({ item }: { item: Item }) {
           * is the most interesting thing the card can say — it is the reason she
           * can walk away from the wardrobe instead of watching a spinner — so it
           * outranks "check this label", which outranks nothing at all.
+          *
+          * The badge is also the ONLY thing that says WHICH garment. Dominik:
+          * "You kind of need the per-card badges, because then I don't know
+          * which ones haven't been processed and which ones have. The top bar
+          * is just meant to tell you how many." Those two are the whole set;
+          * the closet's state chips were a third copy and are gone.
+          *
+          * THREE STATES, THREE MEANINGS, AND NEITHER RED NOR GREEN. Red said
+          * something was broken about a garment that is merely waiting for a
+          * name, and green said the opposite of true — "green sounds like
+          * something is done". Dark = the app is working on it. Neutral = have
+          * a look when you like. Amber = this one wants something from you.
           */}
         {item.labelState === "pending" ? (
           <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-ink/80 px-2 py-0.5 text-[11px] font-semibold text-canvas backdrop-blur-sm">
@@ -40,11 +52,14 @@ export default function ItemCard({ item }: { item: Item }) {
             Reading
           </span>
         ) : item.labelState === "failed" ? (
-          <span className="absolute left-1.5 top-1.5 rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold text-white">
-            Needs you
+          /* "Needs a name", not "Needs you": the old wording was the same
+             sentence the neutral badge was already saying, in a louder colour.
+             This one names the thing that is actually missing. */
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-attention px-2 py-0.5 text-[11px] font-semibold text-attention-ink">
+            Needs a name
           </span>
         ) : item.aiGenerated === 1 ? (
-          <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-edge backdrop-blur-sm">
             Check
           </span>
         ) : null}

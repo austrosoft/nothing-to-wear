@@ -17,6 +17,21 @@
   --accent-ink: #ffffff;
   --danger: #a13b2f;
   /*
+   * "This one wants something from you", which is NOT an error.
+   *
+   * A garment the model could not read used --danger, and Dominik ruled on it
+   * from a screenshot: "Red is probably something is wrong. Any more neutral
+   * colour, maybe yellow. Green sounds like something is done, so I wouldn't do
+   * that." Nothing is broken about that garment — it is a photo waiting for a
+   * name — and --accent was equally wrong at the other end, because green reads
+   * as finished and it is the opposite.
+   *
+   * Dark ink on the amber rather than white: at 11px bold on a photo, white on
+   * this yellow is under 3:1 and unreadable in daylight.
+   */
+  --attention: #e8b33a;
+  --attention-ink: #3a2a08;
+  /*
    * Modal backdrop. NOT a transparent --ink: that token flips to near-white in
    * dark mode, so an ink-based scrim washes the page out instead of dimming it.
    * A scrim is always dark, in both schemes.
@@ -50,6 +65,8 @@
     --accent: #5fbfa3;
     --accent-ink: #10201b;
     --danger: #e0806f;
+    --attention: #d9a441;
+    --attention-ink: #241a06;
     --scrim: rgb(0 0 0 / 0.62);
   }
 }
@@ -64,6 +81,8 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-danger: var(--danger);
+  --color-attention: var(--attention);
+  --color-attention-ink: var(--attention-ink);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
 

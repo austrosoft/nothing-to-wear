@@ -310,7 +310,7 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
   /*
    * And it counts as labelled. A garment she has typed into is labelled by the
    * best available authority, whether the model failed or never finished, so it
-   * must stop being excluded from the stylist and stop showing "Needs you".
+   * must stop being excluded from the stylist and stop asking for a name.
    *
    * This also settles the race in her favour: applyLabel only writes while the
    * state is `pending`, so promoting to `done` here means a model answering

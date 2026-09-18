@@ -165,7 +165,17 @@ it and all three have to keep working:
   `item_analyses` is evaluated against, so repurposing it would corrupt the
   eval set.
 - `reviewed_via` — HOW it stopped being outstanding. See below.
-- `<ProgressBar/>` in `layout.tsx`, `/review`, and the closet's state chips.
+- **Exactly two places say it, and they say different halves.** `<ProgressBar/>`
+  in `layout.tsx` says HOW MANY and carries "Dismiss"; the badge on each closet
+  card says WHICH. Dominik, on a closet that said it three times: "Technically
+  there can only be two. One, the top bar... And the per-card ones, if you want
+  to check one by one." The closet's "Reading" and "To check" chips were the
+  third copy and are gone — do not add a fourth.
+- **The badges are never red and never green.** "Red is probably something is
+  wrong. Any more neutral colour, maybe yellow. Green sounds like something is
+  done, so I wouldn't do that." Nothing is broken about an unlabelled garment
+  and nothing is finished about an unconfirmed one. Dark ink = being read,
+  neutral = "Check", `--attention` amber = "Needs a name".
 
 `applyLabel` writes only while the garment is still `pending`, so a slow model
 can never overwrite a person who gave up waiting and typed it herself. A failed
@@ -185,8 +195,10 @@ it is genuinely not gated on the model.
 **Leaving the queue is easy; `reviewed_via` is what keeps that honest.** Two
 things take a garment out of review without anyone confirming a label: opening
 it marks it seen — "if I even just look at it, it should dismiss it, I
-shouldn't have to go click save" — and "Dismiss all" clears the whole queue in
-one tap. Both are right, and both make `reviewed_at` alone useless as evidence:
+shouldn't have to go click save" — and "Dismiss" clears the whole queue in one
+tap, from the bar beside the count ("you have six things to review, and you can
+dismiss them all at the same time") and from the `/review` header, which is the
+one screen the bar hides itself on. Both are right, and both make `reviewed_at` alone useless as evidence:
 a bulk dismissal would otherwise be indistinguishable from a considered yes.
 
 So `reviewed_via` records which it was, and `markReviewed` only ever moves UP
@@ -214,6 +226,12 @@ Two rules around the bulk button, both easy to get wrong:
   black hole and dismissing becomes a decision nobody meant to make. That chip
   appears only while the filter is on — she dismissed them to stop being asked,
   so a permanent badge would be the same nag wearing a quieter face.
+
+  `state=unseen` is NOT the old "To check" filter under a new name, and nothing
+  else can stand in for it: dismissing marks a garment reviewed, so a
+  what-needs-checking filter is empty the instant the button is pressed. Only
+  "AI-labelled and never actually read" finds them, which is what `reviewed_via`
+  is for.
 
 ```bash
 node testing/dismiss-flow.mjs   # looking is enough, dismiss all, and the ladder

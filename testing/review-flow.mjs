@@ -69,9 +69,19 @@ const bar = page.locator('a[href="/review"]').first();
 check("a bar appears saying what is waiting", await bar.isVisible().catch(() => false));
 check("it says how many", /to check/.test((await bar.textContent().catch(() => "")) ?? ""), (await bar.textContent().catch(() => "")) ?? "");
 
-// The closet must let her separate them from everything else.
-const toCheckChip = page.getByRole("link", { name: /^To check/ }).first();
-check("the closet can filter to what needs checking", await toCheckChip.isVisible().catch(() => false));
+/*
+ * The closet must say WHICH garments are waiting, and the card badge is now the
+ * only thing that does. The "To check" chip used to answer this and was removed
+ * as a third copy of a count the bar already gives — so this assertion moved to
+ * the badge rather than being deleted with the chip.
+ */
+const badges = await page.locator("span:text-is('Check')").count();
+check("the closet marks which garments need checking", badges >= 3, `${badges} badges`);
+check(
+  "and the count is not repeated in the filter row",
+  (await page.getByRole("link", { name: /^To check/ }).count()) === 0,
+  "no To check chip",
+);
 
 // One at a time, and agreeing is one tap.
 await bar.click();

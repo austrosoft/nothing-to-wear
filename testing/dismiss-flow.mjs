@@ -163,7 +163,21 @@ check(
 const box = await dismissBtn.boundingBox();
 check("it is a real tap target", (box?.height ?? 0) >= 44, `${Math.round(box?.height ?? 0)}px tall`);
 
-const sweptRes = await tapUntilHeard(dismissBtn, (r) => r.url().includes("/api/review/dismiss"));
+/*
+ * The sweep itself is done from the BAR, not from this header, because that is
+ * where he put it: "One, the top bar, which says hey FYI you have six things to
+ * review, and you can dismiss them all at the same time." The header keeps its
+ * own copy for when she is already on /review — where the bar hides itself —
+ * and the check above is what holds that copy in place.
+ */
+await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+const bar = page.getByRole("button", { name: /^Dismiss/ }).first();
+await bar.waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
+check("the bar carries the count and the way to put it down", await bar.isVisible().catch(() => false));
+const barBox = await bar.boundingBox();
+check("and it is a real tap target too", (barBox?.height ?? 0) >= 44, `${Math.round(barBox?.height ?? 0)}px tall`);
+
+const sweptRes = await tapUntilHeard(bar, (r) => r.url().includes("/api/review/dismiss"));
 check("dismissing reaches the server", sweptRes?.status() === 200, `status ${sweptRes?.status() ?? "none"}`);
 
 const afterSweep = (await api("/api/progress")).body.data;
@@ -196,12 +210,22 @@ check(
 
 /* ---- and they are findable again ---------------------------------------- */
 
-await page.reload({ waitUntil: "domcontentloaded" });
+await page.goto(`${BASE}/review`, { waitUntil: "domcontentloaded" });
 const back = page.getByRole("link", { name: /dismissed without reading/ });
 await back.waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
 check("the screen says what it just did", await back.isVisible().catch(() => false));
 await back.click();
 await page.waitForURL(/state=unseen/, { timeout: 20000 }).catch(() => {});
+/*
+ * waitForURL returns when the URL changes, which on a client-side transition is
+ * before the new server content has painted — counting there found an empty
+ * grid and reported a bug that was not one. The "Not read" chip only exists in
+ * this view, so waiting for it waits for the view.
+ */
+await page
+  .getByRole("link", { name: /^Not read/ })
+  .waitFor({ state: "visible", timeout: 20000 })
+  .catch(() => {});
 const cells = await page.locator("a[href^='/closet/']").count();
 check(
   "and takes her to exactly those garments",

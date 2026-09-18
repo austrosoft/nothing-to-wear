@@ -33,8 +33,8 @@ export default function MarkOpened({ id }: { id: string }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ via: "opened" }),
     })
-      // The counts she is about to walk back to — the closet's "To check" chip,
-      // the status bar — are now wrong until the router cache is dropped.
+      // The count she is about to walk back to — the status bar's — is now
+      // wrong until the router cache is dropped.
       .then(() => router.refresh())
       // Silent on failure: the garment simply stays in the queue, which is the
       // harmless direction for this to be wrong, and there is nothing she could

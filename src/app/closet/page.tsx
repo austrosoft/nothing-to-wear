@@ -15,13 +15,18 @@ interface Props {
 export default async function ClosetPage({ searchParams }: Props) {
   const { q, category, state } = await searchParams;
   /*
-   * "reading" | "check" | "unseen" — a view of what the AI still owes, not a
-   * category. `unseen` is the way back from "Dismiss all": labels she cleared
-   * in bulk without reading, which are no longer outstanding but are also not
-   * anything she has agreed with.
+   * The one state view left, and it is not a duplicate of anything: labels she
+   * cleared with "Dismiss all" and has never read. Reached from /review, which
+   * is the only place that knows they exist.
+   *
+   * "Reading" and "To check" used to be chips here too, and they were the third
+   * telling of a fact the bar and the card badges already carry. Dominik:
+   * "Technically there can only be two. One, the top bar... And the per-card
+   * ones, if you want to check one by one. So there should only be two." They
+   * are gone rather than hidden — a filter nothing links to is dead code that
+   * still has to be kept working.
    */
-  const stateFilter =
-    state === "reading" || state === "check" || state === "unseen" ? state : undefined;
+  const stateFilter = state === "unseen" ? state : undefined;
   const active = CATEGORIES.includes(category as Category) ? (category as Category) : undefined;
 
   const [all, counts, progress] = await Promise.all([
@@ -36,18 +41,11 @@ export default async function ClosetPage({ searchParams }: Props) {
    * what a tap produces. A second query would let them drift.
    */
   const items =
-    stateFilter === "reading"
-      ? all.filter((i) => i.labelState === "pending")
-      : stateFilter === "check"
-        ? all.filter((i) => i.labelState === "failed" || (i.aiGenerated === 1 && !i.reviewedAt))
-        : stateFilter === "unseen"
-          ? all.filter((i) => i.reviewedVia === "dismissed")
-          : all;
+    stateFilter === "unseen" ? all.filter((i) => i.reviewedVia === "dismissed") : all;
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   // Drives the self-refresh: a garment that says "Reading" has to stop saying it.
   const pending = progress.reading;
-  const toCheck = progress.toReview + progress.failed;
   const closet = await currentClosetName();
   const present = CATEGORIES.filter((c) => counts[c]);
 
@@ -98,27 +96,8 @@ export default async function ClosetPage({ searchParams }: Props) {
           />
         </form>
 
-        {(present.length > 0 || pending > 0 || toCheck > 0) && (
+        {(present.length > 0 || stateFilter) && (
           <div className="scroll-row mt-2.5 py-0.5">
-            {/* The AI's own state leads the row: it is what changes minute to
-                minute, and an action inside a .scroll-row goes first or walks
-                off the right edge once there are enough categories. */}
-            {pending > 0 && (
-              <Chip
-                href={href({ q, category: active, state: "reading" })}
-                on={stateFilter === "reading"}
-                label="Reading"
-                count={pending}
-              />
-            )}
-            {toCheck > 0 && (
-              <Chip
-                href={href({ q, category: active, state: "check" })}
-                on={stateFilter === "check"}
-                label="To check"
-                count={toCheck}
-              />
-            )}
             {/*
               Only while it is the view you are in. She dismissed these to stop
               being asked about them, so a permanent chip with a count on the

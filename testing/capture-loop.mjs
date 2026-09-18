@@ -89,8 +89,8 @@ const body = await page.textContent("body");
 // claiming a label is coming.
 check(
   "the closet says what happened to them",
-  /Needs you/.test(body),
-  (body.match(/Needs you|Reading the photo/g) ?? []).join(",") || "neither",
+  /Needs a name/.test(body),
+  (body.match(/Needs a name|Reading/g) ?? []).join(",") || "neither",
 );
 // With no model there is nothing reading anything, so nothing may claim to be.
 check("nothing claims to be reading when nothing is", !/Reading the photo/.test(body), "no false spinners");
