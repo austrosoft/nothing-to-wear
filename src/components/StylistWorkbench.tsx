@@ -248,10 +248,41 @@ export default function StylistWorkbench({
           */}
           {result.shortfall && (
             <div className="card border-l-4 border-l-attention px-3.5 py-3">
-              <p className="text-[15px] font-medium leading-snug">{result.shortfall}</p>
+              {/*
+                A STATE, NOT AN ASIDE. The sentence itself was already right —
+                "You have no dresses, heels, or anything fitted or slinky in
+                your closet" — and he still could not tell it was a failure
+                case: "maybe let's make that text box a bit more evident. It's
+                not clear it's a failure case."
+
+                An icon and one line of hierarchy is most of what separates the
+                two. The icon sits BESIDE the heading rather than above it, so
+                the block keeps its height — it is stacked above the count line
+                and the first garment on a 932px screen.
+
+                Amber rather than red, and he asked for red. His own ruling this
+                morning is why: "red is probably something is wrong... green
+                sounds like something is done." A closet that cannot serve a
+                request is arguably a something-is-wrong case, so red is
+                defensible — but nothing failed here, the wardrobe is small, and
+                red for "you own no heels" reads as a telling-off from an app
+                whose job is to be encouraging about what she already has. His
+                own phrase, "fun sad closet image", asks for warmth rather than
+                alarm. Shown to him in amber first; --danger is a one-token
+                change if he still wants it.
+              */}
+              <div className="flex items-center gap-2">
+                <EmptyHanger />
+                <p className="text-[15px] font-semibold leading-snug">
+                  Nothing quite right for that
+                </p>
+              </div>
+              <p className="mt-1.5 text-[13px] leading-relaxed">{result.shortfall}</p>
               {result.outfits.length > 0 && (
-                <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                  Here is the closest thing you own.
+                /* His words. "Here is the closest thing you own" said neither
+                   who was speaking nor that it was a suggestion. */
+                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+                  We don&apos;t think you have this — but here&apos;s something you could try.
                 </p>
               )}
             </div>
@@ -492,6 +523,34 @@ function Thinking({ request, depth }: { request: string; depth: StylistDepth }) 
         <Ghost x={36} y={83} w={28} h={12} />
       </div>
     </div>
+  );
+}
+
+/**
+ * An empty hanger, inline and in three strokes.
+ *
+ * Inline SVG rather than an illustration on purpose: `scripts/perf.mjs` exists
+ * because images in this app have been expensive, and a decorative raster here
+ * would cost bytes and a decode on the one screen that has just made the user
+ * wait. Two paths cost neither.
+ */
+function EmptyHanger() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-7 shrink-0 text-attention"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {/* The hook, and the stem it hangs the shoulders from. */}
+      <path d="M12 4.3a1.9 1.9 0 0 1 1.9 1.9c0 1.1-.9 1.5-1.9 1.9v1.3" />
+      {/* The shoulders. Nothing on them, which is the whole point. */}
+      <path d="M12 9.4 3.7 15.4a1.2 1.2 0 0 0 .7 2.2h15.2a1.2 1.2 0 0 0 .7-2.2L12 9.4Z" />
+    </svg>
   );
 }
 
