@@ -25,11 +25,16 @@ import {
  * to save money on bulk labelling — quietly making the fast answer slower or
  * the slow answer worse.
  *
- * Sonnet rather than Haiku, and the reason is voice rather than speed: Haiku is
- * measurably faster and half the price, but its outfit names came out flat and
- * sentence-case in every benchmark run ("Effortlessly put together") against
- * Sonnet's "Quietly Sharp Dinner". The name is the first thing on the card.
- * Opus at low effort is the same three seconds for 2.5x the cost.
+ * Sonnet rather than Opus: at low effort Opus is the same few seconds for 2.5x
+ * the cost and developed a tic, prefixing every name "Easy".
+ *
+ * Haiku is faster again and half the price, and it was rejected on the strength
+ * of flat outfit names — a benchmark since found to have measured the SCHEMA
+ * rather than the model, because every config in it used the weak `name`
+ * description that has since been fixed (see `suggestionSchema`). That reason
+ * no longer stands on its own, so Haiku is unevaluated rather than ruled out:
+ * rationale quality is the untested half, and Sonnet holds the slot until
+ * somebody measures it with the current schema.
  */
 const QUICK_MODEL = "claude-sonnet-5";
 
@@ -99,7 +104,33 @@ function suggestionSchema(depth: StylistDepth) {
   const one = DEPTH_FACTS[depth].outfits === 1;
 
   const outfit = z.object({
-    name: z.string().describe("Short evocative name for the look, max 5 words."),
+    /*
+     * THE NAME NEEDS ITS OWN INSTRUCTION, and this is where the quick path's
+     * names were being lost.
+     *
+     * "Short evocative name, max 5 words" was the whole description in both
+     * depths, and the quick prompt tells the model to spend no effort weighing
+     * anything — so it spent none here either and shipped "Wrap Dress Cute Day"
+     * and "Easy Elegance" while deep wrote "Olive Silk, Dark Leather". Nothing
+     * had told it a name was worth doing well.
+     *
+     * Benchmarked by the brainstorm session at one outfit on Sonnet, three
+     * prompts by three repeats: raising the effort from low to medium did not
+     * fix it, and this description did, at no cost in latency. So the lever is
+     * the ask, again — and the bad examples below are real shipped output,
+     * which is why they land on the actual failure rather than a hypothetical.
+     *
+     * Both depths carry it. Deep's names were already this shape, and one
+     * description is one thing to keep right.
+     */
+    name: z
+      .string()
+      .describe(
+        "Short evocative name for the look, max 5 words. Name it for what the look is " +
+          "MADE of — the materials, colours and textures that make these pieces work " +
+          'together. Never [garment] + [occasion], and never a stock phrase. Good: ' +
+          '"Olive Silk, Dark Leather". Bad: "Wrap Dress Dinner", "Easy Elegance".',
+      ),
     pieces: z
       .array(ProposedPieceSchema)
       .describe(

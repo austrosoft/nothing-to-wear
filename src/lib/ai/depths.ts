@@ -28,7 +28,12 @@ export interface DepthFacts {
   outfits: number;
   /**
    * Roughly how long it takes, rounded to something a person would say out
-   * loud. Measured medians are in the benchmark: quick 3.1s, deep 18.9s.
+   * loud, and rounded UP where the two measurements disagree.
+   *
+   * Quick benched at 3.1s and measured 4.0s against the live app, with the
+   * first call of a session at 6.3s — cold start suspected, not isolated. Deep
+   * benched at 18.9s and measured 16.5s live. A number that is optimistic is
+   * the one that makes the app feel slow.
    */
   seconds: number;
 }
@@ -38,7 +43,7 @@ export const DEPTH_FACTS: Record<StylistDepth, DepthFacts> = {
     label: "Quick idea",
     hint: "One look, straight away",
     outfits: 1,
-    seconds: 3,
+    seconds: 4,
   },
   deep: {
     label: "More options",

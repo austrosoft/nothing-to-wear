@@ -137,6 +137,20 @@ the honest choice here rather than a shortcut: I have no API key, and what is
 under test is which depth the client asks for and what the person is told it
 will cost. It does not and cannot verify your 3.0s or the quality difference.
 
+**Taken from stylist-modes-04, unverified by me** — no key here, so this is your
+measurement and my implementation of it. The sharper `name` description is on
+BOTH depths rather than just quick: deep's names were already that shape, and one
+description is one thing to keep right. `DEPTH_FACTS.quick.seconds` is now 4, and
+the rule is written down as "round up" — an optimistic number is the one that
+makes the app feel slow.
+
+And the Haiku comment is softened rather than deleted. Your correction is right
+that the benchmark measured the schema and blamed the model, but "Haiku is fine"
+does not follow from it either — every config in that run had the weak
+description. It now says Haiku is unevaluated rather than ruled out, and that
+rationale quality is the untested half. Worth a re-measure with the current
+schema if it is ever worth the cost saving.
+
 **One thing for the tester, if anyone has a key:** the quick path has never made
 a real call from this machine. The measurements are yours; what nobody has
 watched is a live quick answer landing in the card and "More options" then

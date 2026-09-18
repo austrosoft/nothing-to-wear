@@ -69,9 +69,20 @@ outfits and the effort are parameters.
   faster and cheaper and names every look "Effortlessly put together".
 - `DEEPER` is a menu with one row. He has already named the next two, "multiple
   options" and "think harder"; those are entries, not rewrites.
-- Whatever it costs is on the button before it is tapped. A three-second wait
-  and a twenty-second wait are not the same screen either — `Thinking` reads
-  from the depth rather than promising 20-40 seconds for everything.
+- **The `name` field needs its own instruction, and low effort is why.** Quick
+  shipped "Wrap Dress Cute Day" and "Easy Elegance" against deep's "Olive Silk,
+  Dark Leather" — with the same model it had been benchmarked on. The
+  description was "short evocative name, max 5 words" in both depths, and a
+  prompt that says spend no effort weighing things spends none on the name
+  either. Raising the effort did not fix it; describing the field did, for
+  free. Anything else that reads flat on the quick path is a description to
+  sharpen before it is a model to change.
+- Whatever it costs is on the button before it is tapped, and the numbers round
+  UP: quick benched 3.1s and measured 4.0s live, deep benched 18.9s and
+  measured 16.5s. An optimistic number is the one that makes the app feel slow.
+  A three-second wait and a twenty-second wait are not the same screen either —
+  `Thinking` reads from the depth rather than promising 20-40 seconds for
+  everything.
 
 ```bash
 node testing/stylist-modes.mjs   # which depth is asked for, and what she is told it costs
