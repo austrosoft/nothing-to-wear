@@ -292,15 +292,29 @@ function ProposalCard({
         <p className="text-[13px] leading-relaxed text-muted">{outfit.rationale}</p>
 
         {/* The collage shows the garments; this says what they are called and
-            how to wear them, which a cutout can't. */}
-        <div className="scroll-row py-0.5">
+            how to wear them, which a cutout can't.
+
+            A vertical list, NOT a scroll-row. These were chips carrying both a
+            name and a sentence, and four or five of them cannot fit 430px — so
+            most of the advice was a sideways drag away, and the primary user hit
+            exactly that: "I shouldn't have to scroll to the right to understand
+            the styling tips."
+
+            A chip is for a short label. These are instructions, and a list
+            reads head to toe, which is the order you put clothes on. Wrapping
+            the chips instead would keep the shape and break the sentences
+            mid-phrase, which is worse than either. */}
+        <ul className="space-y-1.5">
           {outfit.pieces.map((piece) => (
-            <span key={`${piece.itemId}-${piece.slot}`} className="chip">
-              {piece.name}
-              {piece.styleNote && <em className="ml-1.5 not-italic opacity-70">{piece.styleNote}</em>}
-            </span>
+            <li key={`${piece.itemId}-${piece.slot}`} className="flex gap-2 text-[13px] leading-snug">
+              <span className="mt-[7px] size-1 shrink-0 rounded-full bg-muted" aria-hidden />
+              <span className="min-w-0">
+                <span className="font-medium">{piece.name}</span>
+                {piece.styleNote && <span className="text-muted"> — {piece.styleNote}</span>}
+              </span>
+            </li>
           ))}
-        </div>
+        </ul>
 
         {save.state === "saved" ? (
           <Link href={`/outfits/${save.outfitId}`} className="btn-block">

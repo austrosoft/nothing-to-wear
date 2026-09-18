@@ -110,8 +110,12 @@ function PieceRow({ piece }: { piece: Outfit["pieces"][number] }) {
           <p className="mt-0.5 truncate text-[12px] text-muted">
             {[CATEGORY_LABELS[piece.slot], piece.item.brand].filter(Boolean).join(" · ")}
           </p>
+          {/* Wraps, where the name and the category above it truncate. A
+              garment's name cut short is still recognisable; a styling tip cut
+              short is advice you cannot follow, which is the same complaint as
+              the proposal card in a quieter form. */}
           {piece.styleNote && (
-            <p className="mt-0.5 truncate text-[12px] italic text-muted">{piece.styleNote}</p>
+            <p className="mt-0.5 text-[12px] italic leading-snug text-muted">{piece.styleNote}</p>
           )}
         </div>
 

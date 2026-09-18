@@ -291,6 +291,18 @@ node scripts/freshness.mjs http://127.0.0.1:3000   # or https://<host> PASSWORD
   sideways drag away *is* missing. Use `flex flex-wrap gap-2`. Where the row is
   filters or navigation — the closet's category chips, the outfit filters — the
   first few are the common ones and `.scroll-row` is right.
+- **Content never scrolls sideways. Only filters and navigation do.** The rule
+  above says a closed vocabulary wraps and filters scroll, and it left a hole
+  big enough to put prose in: styling tips are neither a vocabulary nor
+  navigation, so nothing said what they should do, and they ended up as chips
+  in a `.scroll-row` carrying a name AND a sentence each. Four pieces cannot
+  fit 430px, so most of the advice was a sideways drag away — reported as "I
+  shouldn't have to scroll to the right to understand the styling tips."
+  A chip is for a short label. Anything that is a sentence is a list.
+  Truncating it is the same bug wearing a quieter face: a garment's name cut
+  short is still recognisable, a styling tip cut short is advice you cannot
+  follow.
+
 - **An action inside a `.scroll-row` goes first, never last.** The row grows
   with its content, so a trailing action walks off the right edge once there are
   enough items and can only be found by discovering that the row scrolls. This
