@@ -35,16 +35,16 @@ export default function ItemCard({ item }: { item: Item }) {
           * outranks "check this label", which outranks nothing at all.
           */}
         {item.labelState === "pending" ? (
-          <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-ink/80 px-2 py-0.5 text-[10px] font-semibold text-canvas backdrop-blur-sm">
+          <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-ink/80 px-2 py-0.5 text-[11px] font-semibold text-canvas backdrop-blur-sm">
             <span className="size-1.5 animate-pulse rounded-full bg-canvas" aria-hidden />
             Reading
           </span>
         ) : item.labelState === "failed" ? (
-          <span className="absolute left-1.5 top-1.5 rounded-full bg-danger px-2 py-0.5 text-[10px] font-semibold text-white">
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold text-white">
             Needs you
           </span>
         ) : item.aiGenerated === 1 ? (
-          <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-ink">
+          <span className="absolute left-1.5 top-1.5 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
             Check
           </span>
         ) : null}

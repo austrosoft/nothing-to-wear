@@ -279,6 +279,16 @@ visible. It is now 173px. That is the standard.
   indicator. A page that skips it puts content under the tabs.
 - **One 52px header row per page.** Title, optional subtitle, optional back
   chevron, at most one action. Never a second heading below it.
+
+  **One exception, and it is his call, not a slip.** The progress bar
+  (`<ProgressBar/>`) may sit above the header when there is outstanding work —
+  "Reading 2 pieces · Review", "4 to check". Dominik looked at it rendered at
+  430x932 and kept it: *"I think the top header is good... it's a good way for
+  people to catch their eye what they need."* It costs 48px and pushes the
+  first garment from 181px to 225px. Nobody should quietly reclaim those
+  pixels: it exists only while work is outstanding, and making background
+  labelling visible is the whole reason the capture loop is allowed to be
+  asynchronous.
 - **Inputs are 16px, always.** `globals.css` sets this on `input`, `textarea`
   and `select`. Override it and iOS Safari zooms the page on focus and never
   zooms back. This is the single most important rule in the stylesheet.

@@ -67,6 +67,35 @@ migration ran against the real volume and the app could read it afterwards.
 | `076510b` | Cutout fallback measured: 8.8MB flood fill vs 802.8MB model |
 | `4a12c54` | The "All shows one garment" bug: `prefetch` was replaying a 5-minute-old closet |
 
+## Open, and waiting on him — not on either of us
+
+Both from the watcher's relay WATCHER-4N8KP, both from the same screenshot,
+both offered as observation. I have not built either: he answered only about
+the header, so they are unanswered rather than rejected, and neither is mine to
+decide.
+
+- **The red "Needs you" badge.** Red is the app's error colour and nothing is
+  wrong with that garment — a read failed and it would like a name. Beside the
+  green "Check" badge on the cards below it, the pair reads as two severities
+  of problem rather than one ordinary state. Agreed with the observation. The
+  reason I have not just changed it: `danger` is doing real work here — it is
+  the only state where a garment is genuinely unusable until a person acts, and
+  a softer colour may be the wrong trade. His call.
+- **Three affordances for one fact.** The bar, the "To check" chip, and a badge
+  on every card all say the same thing. The bar is his, and the chip is now the
+  way back from "Dismiss all", so the per-card badges are the third copy. I
+  would not remove them without him: the badge is the only one of the three
+  that tells you WHICH garment, which is the question you are asking while
+  looking at a grid.
+
+I took the watcher's progress-bar exception into CLAUDE.md on this branch,
+verbatim — this is the branch that deploys, so the rule and its exception should
+be together here too.
+
+While in `ItemCard`, the three badges were `text-[10px]` against the type
+scale's own floor of 11px. Lifted to 11px. Independent of whether the badges
+survive the question above.
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.
