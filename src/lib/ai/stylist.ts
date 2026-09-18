@@ -147,23 +147,39 @@ function suggestionSchema(depth: StylistDepth) {
           : "Two or three sentences on why these pieces answer the request — addressed to " +
               "the wearer, concrete about colour, silhouette and mood. Not a list of the items.",
       ),
-    confidence: z
-      .number()
-      .min(0)
-      .max(1)
-      .describe(
-        "How well this closet could actually serve the request. Below 0.5 means you made " +
-          "the best of what was there rather than found the right thing.",
-      ),
   });
 
   return z.object({
+    /*
+     * ONE FIELD ABOUT THE CLOSET, NOT ONE PER LOOK.
+     *
+     * The spec put this on the outfit and also required that an answer with NO
+     * outfit still carry it — those cannot both hold, and the second is the one
+     * that matters, because "you own nothing appropriate for this" is the whole
+     * point. It is also a statement about the closet against the request rather
+     * than about a particular look, so three deep outfits would otherwise carry
+     * three copies of the same sentence.
+     *
+     * It replaces the per-outfit `confidence` score, which existed only to draw
+     * an 11px "A stretch" chip beside the name. A number nobody sees is a worse
+     * answer than a sentence that says what is missing, and two ways of saying
+     * "this is not quite right" is one too many.
+     */
+    shortfall: z
+      .string()
+      .nullable()
+      .describe(
+        "Null unless the closet genuinely lacks what the request needs. When it does, " +
+          "ONE plain sentence saying what is missing, addressed to the wearer — " +
+          "\"nothing here is casual enough to work from home in\". Not a score, not an " +
+          "apology, and never about a single garment.",
+      ),
     outfits: z
       .array(outfit)
       .describe(
         one
-          ? "Exactly one outfit."
-          : `Two or ${DEPTH_FACTS[depth].outfits} distinct outfits. Never two variations of the same look.`,
+          ? "Exactly one outfit, or none at all when nothing in the catalogue can be worn for this."
+          : `Two or ${DEPTH_FACTS[depth].outfits} distinct outfits, or none at all when nothing in the catalogue can be worn for this. Never two variations of the same look.`,
       ),
   });
 }
@@ -186,7 +202,6 @@ export type StylistPiece = BoardItem;
 export interface StylistOutfit {
   name: string;
   rationale: string;
-  confidence: number;
   pieces: StylistPiece[];
 }
 
@@ -194,6 +209,13 @@ export interface StylistResult {
   /** Echo of what the user asked for, stored as the outfit's occasion. */
   request: string;
   outfits: StylistOutfit[];
+  /**
+   * The model saying the closet does not serve this request, in its own words,
+   * or null when it does. Non-null is a headline, not a footnote — and it is
+   * valid alongside an outfit ("here is the closest thing, and you own nothing
+   * really casual") as well as instead of one.
+   */
+  shortfall: string | null;
   /** Hallucinated ids, impossible slots, unwearable looks — surfaced, never silent. */
   warnings: string[];
   /** How many garments were sent to the model. */
@@ -441,7 +463,7 @@ ${
     ? `- Propose ONE outfit. The first good answer, not the best possible one. Do not weigh alternatives, do not consider a second look and discard it, do not explain what you did not pick. They asked for a quick idea.`
     : `- Propose two or three outfits. Three when the closet genuinely supports three different answers; two when it doesn't. Never two versions of the same look with one piece swapped — each should be a different reading of the request.`
 }
-- Every itemId must be copied character for character from a line of the catalogue. If nothing in the catalogue fits the request, say so in the rationale of a closer-to-right look rather than inventing a garment. There is no id you can make up that will work.
+- Every itemId must be copied character for character from a line of the catalogue. There is no id you can make up that will work, and if the catalogue does not hold what the request needs, shortfall is where you say so — not an invented garment, and not a hint buried in a rationale.
 - A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when the closet holds ones that earn their place — not for the sake of filling slots.
 - One piece per slot, except ${[...MULTI_SLOTS].join(" and ")}, which may repeat. The single slots are: ${SINGLE_SLOTS.join(", ")}.
 - A piece's slot follows its category. A garment catalogued as a dress goes in the dress slot.
@@ -449,6 +471,7 @@ ${
 - The catalogue is deliberately broad — it is not pre-filtered down to the obvious answers, and some lines will be wrong for the request. Reading past them is your job, and so is noticing when an unlikely piece is the interesting one. A light dress under a heavy coat is a good winter answer.
 - The request's own words matter more than the numbers. "Cute", "not stuffy", "colourful" are real constraints: honour the feeling, and use formality and warmth as guardrails around it rather than as the goal.
 - styleNote is for how to wear it, not what it is: "sleeves rolled", "half-tucked", "worn open over everything". Null when there is nothing to add.
+- shortfall is for when the closet genuinely lacks what the request needs — nothing casual enough, nothing warm enough, no shoes that work with anything. Say what is missing, plainly, in one sentence. Leave it null when the closet serves the request and you simply had few options: A SMALL CLOSET IS NOT A SHORTFALL. Never decline because the answer is not ideal, only because it is not appropriate. You may fill shortfall AND still propose the closest thing they own — that is the common case, and it is more useful than either half alone. Propose no outfit at all only when nothing in the catalogue can be worn for this.
 - The rationale is written to the wearer, in plain confident language. Say why this answers what they asked for. Do not list the garments back at them — they can see the pieces.
 - Only the clothes in the catalogue exist. Never suggest buying anything.`;
 }
@@ -546,7 +569,6 @@ export function validateOutfits(
     outfits.push({
       name: proposal.name,
       rationale: proposal.rationale,
-      confidence: proposal.confidence,
       pieces,
     });
   }
@@ -597,6 +619,9 @@ export async function suggestOutfits(
       consideredCount: 0,
       closetSize: owned.length,
       depth,
+      // Nothing was asked of the model, so it has said nothing about the
+      // closet. The warnings above are ours and already say what is wrong.
+      shortfall: null,
     };
   }
 
@@ -644,7 +669,14 @@ export async function suggestOutfits(
     DEPTH_FACTS[depth].outfits,
   );
 
-  if (!outfits.length && !warnings.length) {
+  const shortfall = response.parsed_output.shortfall?.trim() || null;
+
+  /*
+   * Only when the model had nothing to say for itself. A shortfall IS the
+   * explanation, and following it with "couldn't put a complete outfit
+   * together" says the same thing again in the app's voice, worse.
+   */
+  if (!outfits.length && !warnings.length && !shortfall) {
     warnings.push("The stylist couldn't put a complete outfit together from this closet.");
   }
 
@@ -655,5 +687,6 @@ export async function suggestOutfits(
     consideredCount: catalogue.length,
     closetSize: owned.length,
     depth,
+    shortfall,
   };
 }

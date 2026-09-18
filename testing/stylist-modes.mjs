@@ -46,6 +46,27 @@ const api = (path, init) =>
     [path, init],
   );
 
+/**
+ * Types the brief and submits it, waiting for HYDRATION rather than for a
+ * duration.
+ *
+ * "Dress me" is disabled until React has the field's value, so a fill that
+ * lands before hydration leaves the button dead and the click times out with a
+ * message about the button rather than about the cause. Re-filling until the
+ * button enables makes the button's own state the signal.
+ */
+async function submit(text) {
+  const field = page.locator("textarea").first();
+  await field.waitFor({ state: "visible", timeout: 20000 });
+  const button = page.getByRole("button", { name: /dress me/i });
+  for (let i = 0; i < 40; i++) {
+    await field.fill(text);
+    if (await button.isEnabled()) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  await button.click({ timeout: 10000 });
+}
+
 await page.goto(`${BASE}/stylist`, { waitUntil: "domcontentloaded" });
 
 /* ---- the route's own contract, unstubbed ------------------------------- */
@@ -84,7 +105,6 @@ const asked = [];
 const outfit = (name) => ({
   name,
   rationale: "It answers the brief without trying too hard.",
-  confidence: 0.8,
   pieces: [
     { itemId: "a", imageId: null, slot: "top", name: "Linen shirt", styleNote: "sleeves rolled" },
     { itemId: "b", imageId: null, slot: "bottom", name: "Wide trouser", styleNote: null },
@@ -109,6 +129,7 @@ await page.route("**/api/style", async (route) => {
           body.depth === "deep"
             ? [outfit("Quietly Sharp Dinner"), outfit("Long Way Round"), outfit("Third Reading")]
             : [outfit("Quietly Sharp Dinner")],
+        shortfall: null,
         warnings: [],
         consideredCount: 6,
         closetSize: 6,
@@ -118,10 +139,7 @@ await page.route("**/api/style", async (route) => {
 });
 
 await page.reload({ waitUntil: "domcontentloaded" });
-const field = page.locator("textarea").first();
-await field.waitFor({ state: "visible", timeout: 20000 });
-await field.fill("smart casual dinner");
-await page.getByRole("button", { name: /dress me/i }).click();
+await submit("smart casual dinner");
 
 // The waiting screen must not promise half a minute for a three-second answer.
 const waiting = await page.getByRole("status").textContent().catch(() => "");
@@ -162,6 +180,81 @@ check(
   "the offer is gone once it has been taken",
   (await page.getByRole("button", { name: /More options/ }).count()) === 0,
   "no second offer",
+);
+
+check(
+  "an answer the closet serves says nothing about shortfalls",
+  (await page.getByText(/nothing here is/i).count()) === 0,
+  "no headline when there is no shortfall",
+);
+
+/* ---- saying the closet cannot do it ------------------------------------ */
+
+/*
+ * His ask, and the case the app could not express: "let's differentiate between
+ * this is the only outfit you have to wear, [and] it's fine to come back and say
+ * you have nothing in the closet that I feel is appropriate."
+ *
+ * Both halves are checked, because the middle one is the common answer for a
+ * half-catalogued wardrobe and the easy mistake is to build only the refusal.
+ */
+const SHORTFALL = "Nothing here is casual enough to work from home in.";
+let withOutfit = true;
+
+await page.unroute("**/api/style");
+await page.route("**/api/style", async (route) => {
+  const body = JSON.parse(route.request().postData() ?? "{}");
+  if (body.action !== "suggest") return route.continue();
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      ok: true,
+      data: {
+        request: body.request,
+        depth: body.depth,
+        outfits: withOutfit ? [outfit("Closest Thing You Own")] : [],
+        shortfall: SHORTFALL,
+        warnings: [],
+        consideredCount: 6,
+        closetSize: 6,
+      },
+    }),
+  });
+});
+
+await page.reload({ waitUntil: "domcontentloaded" });
+await submit("work from home");
+
+const headline = page.getByText(SHORTFALL);
+await headline.waitFor({ state: "visible", timeout: 20000 });
+check("it can say the closet does not serve the request", await headline.isVisible());
+check(
+  "and still shows the closest thing she owns",
+  (await page.getByRole("heading", { name: "Closest Thing You Own" }).count()) === 1,
+  "outfit kept",
+);
+
+// Above the look, not a footnote under it: an admission printed underneath the
+// answer is not an admission.
+const hBox = await headline.boundingBox();
+const cardBox = await page.locator("article").first().boundingBox();
+check(
+  "the admission is the headline, not a footnote",
+  (hBox?.y ?? 0) < (cardBox?.y ?? 0),
+  `shortfall at ${Math.round(hBox?.y ?? 0)}, look at ${Math.round(cardBox?.y ?? 0)}`,
+);
+
+// The pure "nothing here" case.
+withOutfit = false;
+await page.reload({ waitUntil: "domcontentloaded" });
+await submit("black tie gala");
+await page.getByText(SHORTFALL).waitFor({ state: "visible", timeout: 20000 });
+check("an answer with no outfit at all still renders", await page.getByText(SHORTFALL).isVisible());
+check(
+  "and the app does not blame itself over the top of it",
+  (await page.getByText(/No complete look came out of that/).count()) === 0,
+  "old empty-state deferred",
 );
 
 check("no uncaught page errors", errors.length === 0, errors[0] ?? "none");

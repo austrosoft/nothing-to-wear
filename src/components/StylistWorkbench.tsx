@@ -11,13 +11,20 @@ import { DEEPER, DEPTH_FACTS, DEFAULT_DEPTH, type StylistDepth } from "@/lib/ai/
  * Kept short on purpose: these wrap onto the screen rather than scrolling off
  * it, so their length decides how many rows they cost. "working from home but
  * presentable" alone was wider than half the phone.
+ *
+ * They also have to SPREAD, and the first set did not: four of the five sat in
+ * the same going-out band, so someone learning what they are allowed to type
+ * learned one register. These run from the sofa to a meeting. "WFH but
+ * presentable" is gone deliberately — it bundles two requests into one chip,
+ * and "work from home" is what he actually says out loud.
  */
 const EXAMPLES = [
+  "work from home",
+  "weekend, nothing planned",
+  "cold and wet outside",
   "I want to feel cute",
-  "smart casual dinner",
-  "cold and colourful",
-  "formal, not stuffy",
-  "WFH but presentable",
+  "dinner out",
+  "something smart, a meeting",
 ];
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -223,6 +230,33 @@ export default function StylistWorkbench({
 
       {result && (
         <div className="mt-3 space-y-3">
+          {/*
+            THE HEADLINE, above everything, when the closet does not serve the
+            request. His ask: "let's differentiate between this is the only
+            outfit you have to wear, [and] it's fine to come back and say you
+            have nothing in the closet that I feel is appropriate."
+
+            Above the outfit rather than inside it, because it is about the
+            closet rather than about a look — and because an admission printed
+            underneath a look presented as the answer is not an admission. The
+            outfit still follows when there is one: "here is the closest thing,
+            and you own nothing really casual" is the common and most useful
+            answer for a half-catalogued wardrobe.
+
+            Attention amber, not danger red. Nothing has gone wrong; this is the
+            app telling the truth about a wardrobe.
+          */}
+          {result.shortfall && (
+            <div className="card border-l-4 border-l-attention px-3.5 py-3">
+              <p className="text-[15px] font-medium leading-snug">{result.shortfall}</p>
+              {result.outfits.length > 0 && (
+                <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                  Here is the closest thing you own.
+                </p>
+              )}
+            </div>
+          )}
+
           {result.outfits.length > 0 && (
             <p className="text-[12px] leading-tight text-muted">
               {result.outfits.length} {result.outfits.length === 1 ? "look" : "looks"} from{" "}
@@ -242,7 +276,10 @@ export default function StylistWorkbench({
             );
           })}
 
-          {result.outfits.length === 0 && (
+          {/* Deferred to the shortfall when there is one: that sentence already
+              says why there is nothing here, in terms of her closet rather than
+              in terms of the app failing to produce something. */}
+          {result.outfits.length === 0 && !result.shortfall && (
             <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
               <p className="text-[15px] font-medium">No complete look came out of that.</p>
               <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
@@ -332,14 +369,11 @@ function ProposalCard({
       {/* 16px padding, not 14: `.scroll-row` bleeds by exactly 1rem, so the
           piece chips only line up with the prose at this gutter. */}
       <div className="space-y-2.5 p-4">
-        <div className="flex items-baseline gap-2">
-          <h2 className="min-w-0 flex-1 text-[17px] font-semibold tracking-tight">{outfit.name}</h2>
-          {outfit.confidence < 0.5 && (
-            <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-[11px] text-muted">
-              A stretch
-            </span>
-          )}
-        </div>
+        {/* The "A stretch" chip lived here. It was 11px beside the name and said
+            nothing about WHAT was missing; `shortfall` says that in a sentence,
+            above the whole result, and two ways of saying "not quite right" is
+            one too many. */}
+        <h2 className="text-[17px] font-semibold tracking-tight">{outfit.name}</h2>
 
         <p className="text-[13px] leading-relaxed text-muted">{outfit.rationale}</p>
 

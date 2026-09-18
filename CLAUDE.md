@@ -67,6 +67,20 @@ outfits and the effort are parameters.
   sets it to save money on bulk labelling silently changes the stylist too.
   Sonnet over Haiku for quick was a choice about voice, not speed — Haiku is
   faster and cheaper and names every look "Effortlessly put together".
+- **`shortfall` lets it decline, and the bar is "not appropriate", never "not
+  ideal".** One nullable sentence on the whole answer — not per outfit, because
+  it is about the closet against the request, and because an answer with NO
+  outfit has to be able to carry it. A small closet is not a shortfall; a closet
+  with nothing casual in it, asked to dress someone for the sofa, is. It may
+  come WITH the closest thing she owns, and that middle case is the common one
+  for a half-catalogued wardrobe. It replaced the per-outfit `confidence`
+  score, which only ever drew an 11px "A stretch" chip: a number nobody sees is
+  a worse answer than a sentence saying what is missing.
+
+  The failure mode of this feature is not that it stays silent, it is that it
+  fires on requests a full closet serves fine. The bar belongs in the prompt and
+  the check belongs in an eval over closet sizes — at 48 garments nothing should
+  fire.
 - `DEEPER` is a menu with one row. He has already named the next two, "multiple
   options" and "think harder"; those are entries, not rewrites.
 - **The `name` field needs its own instruction, and low effort is why.** Quick
