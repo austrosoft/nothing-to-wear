@@ -21,7 +21,7 @@ import {
   recordedAnalysisFor,
 } from "@/lib/items/analyses";
 import { createJobRunner } from "@/lib/jobs";
-import { applyLabel, markLabelFailed, pendingItemForImages } from "@/lib/items/repo";
+import { applyLabel, attachPhoto, markLabelFailed, pendingItemForImages } from "@/lib/items/repo";
 import * as tbl from "@/lib/db/schema";
 
 async function getImageRow(id: string) {
@@ -464,6 +464,48 @@ async function main() {
 
     await deleteItem(unread.id);
     console.log("labels: unlabelled stays out of the stylist, her words are a label");
+  }
+
+  // ---- another angle lands on the SAME garment -----------------------------
+  //
+  // He hit this on his phone: "I thought I could take the front picture, the
+  // side picture" — took a second photo, and got a second garment. Angles used
+  // to belong to a draft, and the draft is gone the moment the piece is saved,
+  // which is now immediately.
+  {
+    const front = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).jpeg().toBuffer(), "image/jpeg")).image.id;
+    const back = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).png().toBuffer(), "image/png")).image.id;
+    const before = (await listItems({})).length;
+    const piece = await createItem({ name: "New piece", labelState: "pending" }, [front]);
+
+    const attached = await attachPhoto(piece.id, back);
+    assert.ok(attached, "the photo must attach");
+    assert.equal(attached.imageIds.length, 2, "both photos belong to the garment");
+    assert.ok(attached.relabel, "an unconfirmed garment is re-read with all of its photos");
+    assert.equal(
+      (await listItems({})).length,
+      before + 1,
+      "a second angle must NOT become a second garment",
+    );
+    assert.equal((await getItem(piece.id))!.imageIds.length, 2);
+
+    // Attaching the same shot twice must not duplicate it — photos are
+    // content-addressed, so a re-take of an identical frame is the same id.
+    assert.equal((await attachPhoto(piece.id, back))!.imageIds.length, 2, "idempotent");
+
+    // Once she has confirmed the garment, a new angle attaches but must NOT
+    // re-open labelling: a richer answer arriving over her words is the bug
+    // applyLabel exists to prevent.
+    await updateItem(piece.id, { name: "Her own name for it" });
+    const third = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).webp().toBuffer(), "image/webp")).image.id;
+    const afterReview = await attachPhoto(piece.id, third);
+    assert.ok(afterReview, "attaching to a confirmed garment still works");
+    assert.equal(afterReview.relabel, false, "a confirmed garment is not re-labelled behind her");
+    assert.equal((await getItem(piece.id))!.name, "Her own name for it");
+    assert.equal((await getItem(piece.id))!.labelState, "done", "and it does not go back to Reading");
+
+    await deleteItem(piece.id);
+    console.log("angles: attach to the garment, re-read only while unconfirmed");
   }
 
   // ---- delete cleans up the index ----------------------------------------

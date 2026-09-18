@@ -579,3 +579,69 @@ export async function markReviewed(id: string): Promise<boolean> {
     .returning({ id: t.items.id });
   return rows.length > 0;
 }
+
+/**
+ * Adds a photo to a garment that already exists, and says whether that garment
+ * should be read again.
+ *
+ * Angles used to belong to a draft: three photos went to the model together
+ * before anything was saved. Now the garment is saved the moment the first
+ * photo lands, so a second angle is an operation on an ITEM — which changes
+ * what it may do.
+ *
+ * Re-labelling is offered ONLY while she has not confirmed the garment. Once
+ * she has agreed with a label or typed one herself, a new photo attaches and
+ * nothing is overwritten: the point of an extra angle is to tell the model
+ * more, and a model that answers over the top of her is the bug `applyLabel`
+ * exists to prevent. She can still ask for it explicitly by editing.
+ *
+ * Returns every photo on the garment, because re-reading means showing the
+ * model all of them together — a care label in shot three is the whole reason
+ * the feature exists.
+ */
+export async function attachPhoto(
+  itemId: string,
+  imageId: string,
+): Promise<{ imageIds: string[]; relabel: boolean } | null> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const [item] = await db
+    .select()
+    .from(t.items)
+    .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)))
+    .limit(1);
+  if (!item) return null;
+
+  const existing = await db
+    .select({ imageId: t.itemImages.imageId, sortOrder: t.itemImages.sortOrder })
+    .from(t.itemImages)
+    .where(eq(t.itemImages.itemId, itemId));
+
+  // Idempotent: photos are content-addressed, so the same shot twice is the
+  // same id, and attaching it again must not duplicate the row.
+  if (!existing.some((e) => e.imageId === imageId)) {
+    await db.insert(t.itemImages).values({
+      itemId,
+      imageId,
+      sortOrder: existing.length,
+    });
+  }
+
+  const imageIds = [...existing.map((e) => e.imageId), imageId].filter(
+    (id, i, all) => all.indexOf(id) === i,
+  );
+
+  const relabel = item.reviewedAt === null;
+  if (relabel) {
+    // Back to pending so applyLabel is allowed to write the richer answer, and
+    // so the closet says it is being read again.
+    await db
+      .update(t.items)
+      .set({ labelState: "pending", updatedAt: Math.floor(Date.now() / 1000) })
+      .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)));
+  }
+
+  logWrite(relabel ? "attach-relabel" : "attach", accountId, itemId);
+  return { imageIds, relabel };
+}

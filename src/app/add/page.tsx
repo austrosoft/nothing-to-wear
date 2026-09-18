@@ -282,6 +282,46 @@ export default function AddPage() {
   }
 
   /**
+   * Another photo of a garment that is already in the closet.
+   *
+   * Angles used to belong to a draft, and the draft is gone the moment the
+   * garment is saved — which is now immediately. He hit exactly that: "I
+   * thought I could take the front picture, the side picture", took a second
+   * photo, and got a second garment.
+   *
+   * So this attaches to the SAVED item and asks the server to read all of its
+   * photos together. The server declines to re-label a garment she has already
+   * confirmed, so a late richer answer can never overwrite her.
+   */
+  async function addPhotoToSaved(key: string, list: FileList | null) {
+    const draft = draftsRef.current.find((d) => d.key === key);
+    if (!list?.length || !draft?.savedId) return;
+
+    patch(key, { phase: "uploading", error: undefined });
+    try {
+      const form = new FormData();
+      form.append("files", list[0]);
+      const [image] = await postJson<{ id: string }[]>("/api/images", form);
+      const { labelling } = await postJson<{ photos: number; labelling: boolean }>(
+        `/api/items/${draft.savedId}/photos`,
+        { imageId: image.id },
+      );
+      log("angle attached", { itemId: draft.savedId, labelling });
+      patch(key, {
+        phase: "saved",
+        reading: labelling,
+        // No preview: the strip renders the stored rendition once there is an
+        // imageId, so an object URL here would only be a second source of truth.
+        angles: [...draft.angles, { preview: "", imageId: image.id }],
+        error: undefined,
+      });
+    } catch (err) {
+      log("angle FAILED", { error: message(err) });
+      patch(key, { phase: "saved", error: message(err) });
+    }
+  }
+
+  /**
    * Attaches more photos of the garment already being reviewed, then re-reads
    * all of them together — the vision pass is told they are one garment from
    * different angles, so a care label in shot three fills the care field.
@@ -460,6 +500,7 @@ export default function AddPage() {
             draft={current}
             onChange={(values) => patch(current.key, { values, edited: true })}
             onAngles={(files) => addAngles(current.key, files)}
+            onMorePhotos={(files) => addPhotoToSaved(current.key, files)}
             onRetry={
               current.imageId ? () => runAnalyze(current.key, current.imageId!) : undefined
             }
@@ -648,11 +689,14 @@ function Review({
   draft,
   onChange,
   onAngles,
+  onMorePhotos,
   onRetry,
   onSave,
 }: {
   draft: Draft;
   onChange: (values: ItemFormValues) => void;
+  /** A second photo of the garment this draft already became. */
+  onMorePhotos: (list: FileList | null) => void;
   onAngles: (files: FileList | null) => void;
   onRetry?: () => void;
   onSave: () => void;
@@ -758,13 +802,41 @@ function Review({
               View
             </Link>
           </div>
-          <div className="mt-3.5 flex gap-2">
-            <label htmlFor="capture-camera" className="btn-primary flex-1 cursor-pointer">
-              Add next
+          {/*
+            Three exits, not two, and each says what it does to WHAT.
+            "Add next" said next-what: he read it as "another angle of this
+            garment", took a second photo, and got a second garment. Angles and
+            new items are different operations and the words have to carry that.
+
+            Another angle leads, because it is the one that belongs to the piece
+            on screen; the other two leave it behind.
+          */}
+          <div className="mt-3.5 space-y-2">
+            <label
+              htmlFor={`more-${draft.key}`}
+              className="btn-ghost flex w-full cursor-pointer items-center justify-center"
+            >
+              Another angle of this piece
+              <input
+                id={`more-${draft.key}`}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => {
+                  onMorePhotos(e.target.files);
+                  e.target.value = "";
+                }}
+              />
             </label>
-            <Link href="/closet" className="btn-ghost flex-1">
-              Done
-            </Link>
+            <div className="flex gap-2">
+              <label htmlFor="capture-camera" className="btn-primary flex-1 cursor-pointer">
+                Add next item
+              </label>
+              <Link href="/closet" className="btn-ghost flex-1">
+                Done
+              </Link>
+            </div>
           </div>
         </div>
       ) : draft.phase === "failed" ? (
