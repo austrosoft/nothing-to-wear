@@ -64,8 +64,31 @@ export const CATALOGUE_LIMIT = 120;
 /** Longest closet we will pull out of the database before narrowing. */
 const CLOSET_SCAN_LIMIT = 2000;
 
-/** styleDescription is prose; past this it stops paying for its tokens. */
-const STYLE_DESCRIPTION_CHARS = 260;
+/**
+ * Descriptions are budgeted ACROSS the catalogue, not per garment.
+ *
+ * This was a flat 260 characters per item, and at a full catalogue that is
+ * right. At seven garments it was the bug: every description was longer than
+ * 260, so every line was cut, and the blazer's "lifts plain jeans and a white
+ * tee AS EASILY AS IT SHARPENS a slip dress or tailored trousers" reached the
+ * model as "so it lifts plain j". The clip had amputated a two-sided sentence
+ * and left only the side recommending it with jeans — then the stylist put the
+ * blazer with jeans in every look and it read as the model being lazy.
+ *
+ * The ceiling does not move: 120 lines x 260 was ~31k characters and the budget
+ * is 30k, so at a full catalogue the allowance floors out at the old value and
+ * nothing changes. A small closet simply stops being charged for a crowd that
+ * is not there.
+ */
+const DESCRIPTION_BUDGET_CHARS = 30_000;
+
+/** Never squeeze a description below what a full catalogue would have given it. */
+const MIN_DESCRIPTION_CHARS = 260;
+
+function descriptionAllowance(catalogueSize: number) {
+  if (catalogueSize <= 0) return MIN_DESCRIPTION_CHARS;
+  return Math.max(MIN_DESCRIPTION_CHARS, Math.floor(DESCRIPTION_BUDGET_CHARS / catalogueSize));
+}
 
 /** Head to toe with jewellery and a bag is about eight. Twelve is a runaway. */
 const MAX_PIECES = 12;
@@ -401,9 +424,26 @@ export function selectCandidates(
  * Serialisation
  * ------------------------------------------------------------------ */
 
+/**
+ * Cut at a sentence end when there is one to cut at, and never mid-word.
+ *
+ * Half a sentence can say the opposite of the whole sentence — "works with
+ * jeans as easily as it sharpens tailored trousers" becomes a recommendation
+ * for jeans if you cut it in the middle. Losing a whole sentence loses advice;
+ * losing half of one invents it.
+ */
 function clip(text: string, max: number) {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+  if (flat.length <= max) return flat;
+
+  const head = flat.slice(0, max);
+  const sentence = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
+  // Only if it leaves most of the allowance used — one sentence out of four is
+  // worse than a clean word break near the limit.
+  if (sentence >= max * 0.6) return flat.slice(0, sentence + 1);
+
+  const word = head.lastIndexOf(" ");
+  return `${flat.slice(0, word > 0 ? word : max - 1).trimEnd()}…`;
 }
 
 /**
@@ -411,7 +451,7 @@ function clip(text: string, max: number) {
  * catalogue, and a hundred photos would cost more than the whole closet is
  * worth to describe in words.
  */
-function serialiseItem(item: Item): string {
+function serialiseItem(item: Item, descriptionChars: number): string {
   const colors = item.colors.map((c) => c.name).join("/") || "unspecified";
   const seasons = item.seasons.length ? item.seasons.join("/") : "any";
   return [
@@ -422,7 +462,7 @@ function serialiseItem(item: Item): string {
     `f${item.formality} ${FORMALITY_LABELS[item.formality]?.toLowerCase() ?? "?"}`,
     `w${item.warmth} ${WARMTH_LABELS[item.warmth]?.toLowerCase() ?? "?"}`,
     seasons,
-    item.styleDescription ? clip(item.styleDescription, STYLE_DESCRIPTION_CHARS) : "no description",
+    item.styleDescription ? clip(item.styleDescription, descriptionChars) : "no description",
   ].join(" | ");
 }
 
@@ -606,6 +646,7 @@ export async function suggestOutfits(
   const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT, labelledOnly: true });
   const hints = deriveHints(trimmed);
   const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
+  const descriptionChars = descriptionAllowance(catalogue.length);
 
   if (!catalogue.length) {
     return {
@@ -651,7 +692,7 @@ export async function suggestOutfits(
             // as pieces are added, and the request changes every time.
             type: "text" as const,
             text: `Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
-              .map(serialiseItem)
+              .map((item) => serialiseItem(item, descriptionChars))
               .join("\n")}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
           },
         ],
