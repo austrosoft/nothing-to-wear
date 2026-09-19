@@ -81,6 +81,12 @@ export const UpdateOutfitSchema = z.object({
    * file it under the wrong day for anyone west of UTC every evening.
    */
   wearNote: z.string().max(2000).nullish(),
+  /**
+   * A thumb on this wearing. NOT `rating` above, which is one overwritable
+   * integer on the outfit and would destroy the previous answer — the same
+   * look is right in September and wrong in December, and both are true.
+   */
+  wearVerdict: z.enum(["up", "down"]).nullish(),
   wornOn: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "wornOn is a date, YYYY-MM-DD")

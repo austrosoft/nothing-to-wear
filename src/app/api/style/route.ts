@@ -18,6 +18,15 @@ const SuggestSchema = z.object({
    * that forgets to say gets the three-second answer, not a twenty-second bill.
    */
   depth: z.enum(STYLIST_DEPTHS).default(DEFAULT_DEPTH),
+  /**
+   * Ignore past wear feedback for this one request — "surprise me".
+   *
+   * Defaults to false, so the normal path is the one that learns. It is not
+   * the account setting and must never write one: wanting something different
+   * this morning is not a preference change, and a toggle she has to remember
+   * to put back is a toggle that stays wrong.
+   */
+  fresh: z.boolean().default(false),
 });
 
 const SaveSchema = z.object({
@@ -52,7 +61,7 @@ export async function POST(request: Request) {
     const body = BodySchema.parse(await request.json());
 
     if (body.action === "suggest") {
-      return ok(await suggestOutfits(body.request, { depth: body.depth }));
+      return ok(await suggestOutfits(body.request, { depth: body.depth, fresh: body.fresh }));
     }
 
     // Re-check the ids here too: the client is round-tripping them, and

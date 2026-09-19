@@ -57,6 +57,15 @@ export const wears = sqliteTable(
     wornOn: text("worn_on").notNull(),
     /** What she would change next time. Usually null, and that is fine. */
     note: text("note"),
+    /**
+     * "up" | "down" | null — a thumb on this wearing.
+     *
+     * On the wearing rather than on `outfits.rating`, which is one
+     * overwritable integer per outfit and would destroy the previous answer.
+     * The same look is right in September and wrong in December; both are
+     * true, and the pair is the useful part. See migration 011.
+     */
+    verdict: text("verdict"),
     createdAt: integer("created_at").notNull(),
     accountId: text("account_id").notNull(),
   },

@@ -120,6 +120,7 @@ check("asking for depth explicitly is too", deep.status === 503, `status ${deep.
 /* ---- what the screen asks for ------------------------------------------ */
 
 const asked = [];
+const askedFresh = [];
 const outfit = (name) => ({
   name,
   rationale: "It answers the brief without trying too hard.",
@@ -133,6 +134,7 @@ await page.route("**/api/style", async (route) => {
   const body = JSON.parse(route.request().postData() ?? "{}");
   if (body.action !== "suggest") return route.continue();
   asked.push(body.depth);
+  askedFresh.push(body.fresh === true);
   // Slow enough to see the waiting screen, fast enough not to pad the run.
   await new Promise((r) => setTimeout(r, 700));
   await route.fulfill({
@@ -151,6 +153,10 @@ await page.route("**/api/style", async (route) => {
         warnings: [],
         consideredCount: 6,
         closetSize: 6,
+        // Pretend she has logged some wearings, so the screen has a reason to
+        // offer to ignore them. `fresh` answers report 0, which is what turns
+        // the offer off — see the assertions below.
+        usedFeedback: body.fresh ? 0 : 3,
       },
     }),
   });
@@ -192,6 +198,32 @@ check(
   "brief preserved",
 );
 check("and three looks come back", (await page.locator("article").count()) === 3, `${await page.locator("article").count()} cards`);
+
+/* ---- ignoring past feedback, for one answer only ----------------------- */
+
+const surprise = page.getByRole("button", { name: /Surprise me/ });
+check("an answer that used her history offers to ignore it", await surprise.isVisible().catch(() => false));
+check(
+  "and says that is just this once",
+  /just this once/i.test((await surprise.textContent()) ?? ""),
+  (await surprise.textContent())?.replace(/\s+/g, " ").trim() ?? "",
+);
+
+await surprise.click();
+await page.getByRole("heading", { name: "Third Reading" }).waitFor({ timeout: 20000 });
+check("tapping it asks for a fresh answer", askedFresh.at(-1) === true);
+check("at the same depth, not a different question", asked.at(-1) === "deep", asked.at(-1) ?? "nothing");
+check(
+  "on the same brief",
+  (await page.getByText("smart casual dinner").count()) > 0,
+  "brief preserved",
+);
+// It must not promise to stop doing something it is not doing.
+check(
+  "and is not offered again on an answer that already ignored everything",
+  (await page.getByRole("button", { name: /Surprise me/ }).count()) === 0,
+  "no second offer",
+);
 
 // Nothing deeper is left, so nothing deeper is offered.
 check(
@@ -236,6 +268,10 @@ await page.route("**/api/style", async (route) => {
         warnings: [],
         consideredCount: 6,
         closetSize: 6,
+        // Pretend she has logged some wearings, so the screen has a reason to
+        // offer to ignore them. `fresh` answers report 0, which is what turns
+        // the offer off — see the assertions below.
+        usedFeedback: body.fresh ? 0 : 3,
       },
     }),
   });

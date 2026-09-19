@@ -1,0 +1,26 @@
+-- A thumb on the wearing, because most days she will not write a sentence.
+--
+-- Dominik restated the whole feature as a CUJ: "As a person looking to dress,
+-- I want my future dress styles to learn from things I liked and didn't like
+-- before, so that I only kind of get things that I like." A note is the richest
+-- feedback and it is also the rarest; a thumb costs one tap and therefore
+-- actually arrives, which is the difference between a feature that learns and
+-- one that theoretically could.
+--
+-- ON THE WEARING, NOT ON THE OUTFIT, and `outfits.rating` is exactly why. That
+-- column already exists — one nullable integer per outfit, 1..5, from 001 — and
+-- putting the thumb there would be the same bug `wears` was created to avoid:
+-- one overwritable field, so the second answer destroys the first. It also
+-- cannot be true. The same outfit is right in September and wrong in December,
+-- and "she liked it once and disliked it later" is the most useful thing this
+-- table can ever record. `outfits.rating` is left alone.
+--
+-- 'up' | 'down' | NULL, and NULL is the common case: she wore it and had no
+-- opinion worth a tap. A three-state column says that; a boolean would force
+-- every silent wearing to be a yes or a no.
+ALTER TABLE wears ADD COLUMN verdict TEXT;
+
+-- The stylist reads a closet's recent feedback newest first and now wants the
+-- rows that carry EITHER a note or a thumb, so the existing (account, worn_on)
+-- index still serves it and nothing new is needed here. This comment exists so
+-- the next person does not add a redundant one.

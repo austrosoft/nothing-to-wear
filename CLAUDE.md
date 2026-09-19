@@ -441,6 +441,49 @@ screen prints both numbers.
   would you change?" gets "sleeves too warm". Its placeholder is ONE example
   prefixed with "e.g.": two examples in the field's own voice, sitting above a
   list of real notes, read as a note already written.
+- **The thumb is the feedback that actually arrives.** A sentence is richer and
+  rarer; a thumb costs one tap, so it gets given on the days she would write
+  nothing, which is most days. `wears.verdict` is `up` | `down` | null, and
+  null is the common case — a boolean would force every silent wearing to be a
+  yes or a no. It is on the WEARING, never on `outfits.rating`: that column is
+  one overwritable integer per outfit, so a second answer would destroy the
+  first, and the same look being right in September and wrong in December is
+  the most useful thing this table can record. Retrieval takes rows with
+  EITHER signal; a query that required a note would throw away most of it.
+
+  The thumb selects, it does not log — the button below is still the single
+  commit, so one wearing stays one insert.
+- **A 0-10 rating is recommended against, and that is a recommendation.** More
+  effort than a thumb, less information than a sentence, and people cluster at
+  7-8 so the number means little to her later and nothing to the model. If he
+  asks for it anyway it costs nothing to store; just do not put it in front of
+  the two that earn their place.
+- **"Start from scratch" is TWO features, and one control must never be both.**
+  Not wanting the stylist to use the feedback this morning is a setting: it is
+  reversible and it KEEPS every row, which is the asset the whole feature
+  exists to build. Deleting the history is separate, destructive, behind a
+  confirm, and actually deletes — the app's rule everywhere. Wanting different
+  suggestions today is not asking to lose a year of wear data.
+
+  `forgetWearHistory()` leaves `wear_count` and `last_worn_at` alone: they are
+  the counters, they predate the log, and zeroing them would erase how often
+  she has worn something as a side-effect of clearing what she said about it.
+- **"Surprise me" is per-request and is an action ON a result.** The wish
+  arrives when she looks at a suggestion and it feels like last week's, so
+  asking her to decide up front whether to ignore her own history is a choice
+  made blind — the same reason the deeper questions are result actions. It is
+  NOT an entry in `DEEPER`: that menu is how hard to think, this is what the
+  model may remember, and folding them together would make "think harder"
+  quietly forget things. It writes nothing, and it is offered only when
+  `usedFeedback > 0` — on an answer that already ignored everything the button
+  would promise to stop doing something it was not doing.
+- **The 24-hour nudge is PARKED by him** — "let's not think about it right
+  now". Recorded rather than carried in anyone's head. It matters because the
+  feature depends on feedback arriving and the only moment she knows whether
+  the outfit worked is the end of the day; it is not cheap because iOS web push
+  needs the app on the home screen, running standalone, with permission
+  granted. `manifest.ts` makes it possible, so it is not blocked. Do not start
+  it.
 - **`worn_on` is a DATE and the CLIENT sends it.** The server cannot know her
   day — 8pm in New York is already tomorrow in UTC, so a server-side "today"
   files this evening's outfit under a day she has not reached.
@@ -453,7 +496,7 @@ screen prints both numbers.
   safety valve — fed back forever, "too warm" quietly retires a jumper and
   nobody can find out why. `WEAR_NOTE_WINDOW` is that number, and it is the
   first thing to look at when the stylist does something inexplicable.
-- **The switch must not be silent.** Default ON — a note written to be listened
+- **The switch must not be silent.** Default ON — feedback given to be listened
   to is worth nothing if the default is silence — and visible on `/account`,
   with the outfit screen saying which way it is set. Off sends the prompt
   byte-for-byte as it was before this feature existed: `serialiseWearNotes([])`
@@ -463,8 +506,14 @@ screen prints both numbers.
   belongs to a wearing; if none is being logged it has nowhere to go.
 
 ```bash
-node testing/wear-log.mjs   # two notes survive each other, and the switch works both ways
+node testing/wear-log.mjs   # two notes survive each other, the thumb, and both "start fresh" controls
 ```
+
+  Two traps that file has already fallen into, both of which made an assertion
+  that could not fail: a fixture note of exactly the field's placeholder text
+  ("sleeves too warm") passed "the notes are gone" against a page that had
+  simply rendered the empty field, and `9 Sept 2026` is a substring of the
+  `19 Sept 2026` in the header.
 
 **`item_analyses` is append-only, and that is the whole feature.** It stores
 what the model said about a garment, written on the analyse path *before* the

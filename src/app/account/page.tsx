@@ -1,5 +1,7 @@
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { requireAccount } from "@/lib/accounts";
+import { countWears } from "@/lib/outfits/repo";
+import ForgetHistory from "./ForgetHistory";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +18,16 @@ export const metadata = { title: "Account · Clother" };
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; changed?: string; saved?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    changed?: string;
+    saved?: string;
+    forgot?: string;
+  }>;
 }) {
   const user = await requireAccount();
-  const { error, changed, saved } = await searchParams;
+  const { error, changed, saved, forgot } = await searchParams;
+  const wearCount = await countWears();
 
   return (
     <>
@@ -49,16 +57,39 @@ export default async function AccountPage({
           <p className="label mb-0">Stylist memory</p>
           <p className="mt-1 text-[13px] leading-relaxed">
             {user.wearNotes
-              ? "The stylist reads what you said after wearing recent outfits and keeps it in mind."
-              : "The stylist dresses you from the closet alone and ignores your wear notes."}
+              ? "The stylist reads how recent outfits went — your thumbs and your notes — and keeps it in mind."
+              : "The stylist dresses you from the closet alone and ignores how past outfits went."}
           </p>
           <form action="/api/settings" method="post" className="mt-2.5">
             <input type="hidden" name="wearNotes" value={user.wearNotes ? "off" : "on"} />
             <button className="btn-ghost w-full" type="submit">
-              {user.wearNotes ? "Ignore my wear notes" : "Use my wear notes"}
+              {user.wearNotes ? "Ignore my past outfits" : "Use my past outfits"}
             </button>
           </form>
           {saved && <p className="mt-2 text-[12px] text-muted">Saved.</p>}
+
+          {/*
+            THE OTHER HALF OF "START FROM SCRATCH", and it is deliberately not
+            the same button. The toggle above changes what the stylist reads
+            and keeps every row; this one deletes them. Conflating the two
+            would mean that wanting different suggestions this morning costs a
+            year of wear data.
+          */}
+          <div className="mt-3 border-t border-edge pt-3">
+            <p className="text-[13px] leading-relaxed text-muted">
+              {wearCount > 0
+                ? `${wearCount === 1 ? "1 wearing" : `${wearCount} wearings`} logged. Deleting them is permanent and does not change the setting above.`
+                : "Nothing logged yet."}
+            </p>
+            {forgot !== undefined && (
+              <p className="mt-2 text-[12px] text-muted">
+                {forgot === "0" ? "There was nothing to forget." : `Forgot ${forgot}.`}
+              </p>
+            )}
+            <div className="mt-2.5">
+              <ForgetHistory count={wearCount} />
+            </div>
+          </div>
         </section>
 
         <form action="/api/password" method="post" className="mt-6 flex flex-col gap-3">

@@ -64,7 +64,7 @@ export default function StylistWorkbench({
    * of it. "Quick as default. But then it should be very clear that you say
    * more options."
    */
-  async function ask(vibe: string, depth: StylistDepth = DEFAULT_DEPTH) {
+  async function ask(vibe: string, depth: StylistDepth = DEFAULT_DEPTH, fresh = false) {
     const trimmed = vibe.trim();
     if (!trimmed || loading) return;
 
@@ -78,7 +78,12 @@ export default function StylistWorkbench({
     inputRef.current?.blur();
 
     try {
-      const data = await post<StylistResult>({ action: "suggest", request: trimmed, depth });
+      const data = await post<StylistResult>({
+        action: "suggest",
+        request: trimmed,
+        depth,
+        fresh,
+      });
       setResult(data);
       setNotConfigured(false);
     } catch (err) {
@@ -364,6 +369,51 @@ export default function StylistWorkbench({
                 </svg>
               </button>
             ))}
+
+          {/*
+            "Surprise me", and it is an action ON A RESULT for the same reason
+            the deeper questions are: asking her to decide up front whether to
+            ignore her own history is a choice made blind. The wish arrives
+            when she looks at a suggestion and it feels like last week's.
+
+            Offered only when feedback was actually used. On an answer that
+            already ignored everything — nothing logged, the setting off, or
+            this IS the surprise-me answer — the button would promise to stop
+            doing something it was not doing.
+
+            It is NOT an entry in DEEPER. That menu is about how hard to think;
+            this is about what the model is allowed to remember, and folding
+            the two together would make "think harder" quietly forget things.
+
+            It changes nothing stored. The account setting is the durable
+            version and lives on /account; this is one answer.
+          */}
+          {result.outfits.length > 0 && result.usedFeedback > 0 && (
+            <button
+              type="button"
+              onClick={() => void ask(result.request, result.depth, true)}
+              className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold">Surprise me</span>
+                <span className="block text-[13px] leading-snug text-muted">
+                  Ignore what I&apos;ve said before, just this once
+                </span>
+              </span>
+              <svg
+                viewBox="0 0 24 24"
+                className="size-5 shrink-0 text-accent"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          )}
 
           {result.warnings.length > 0 && (
             <ul className="space-y-1 pt-1 text-[11px] leading-relaxed text-muted">

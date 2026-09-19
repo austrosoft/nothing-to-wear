@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
@@ -207,9 +207,20 @@ export async function deleteOutfit(id: string): Promise<boolean> {
  * question rather than as "notes": a blank box gets nothing, and "what would
  * you change?" gets instructions.
  */
+export type WearVerdict = "up" | "down";
+
+/**
+ * `verdict` is a TEXT column, so the database's type for it is `string` and an
+ * older row could hold anything. Narrowing at every read rather than casting
+ * at the UI keeps that widening honest in one place.
+ */
+function asVerdict(value: string | null): WearVerdict | null {
+  return value === "up" || value === "down" ? value : null;
+}
+
 export async function markWorn(
   id: string,
-  options: { note?: string | null; wornOn?: string } = {},
+  options: { note?: string | null; wornOn?: string; verdict?: WearVerdict | null } = {},
 ): Promise<void> {
   const db = await getDb();
   const now = Math.floor(Date.now() / 1000);
@@ -230,6 +241,7 @@ export async function markWorn(
     // Her local day is not knowable on the server, so the caller may pass one.
     wornOn: options.wornOn ?? new Date().toISOString().slice(0, 10),
     note: options.note?.trim() || null,
+    verdict: options.verdict ?? null,
     createdAt: now,
     accountId,
   });
@@ -267,7 +279,9 @@ export function toBoardItems(outfit: Outfit): BoardItem[] {
 export interface WearNote {
   wornOn: string;
   outfitName: string;
-  note: string;
+  /** Null when the only thing she gave that day was a thumb. */
+  note: string | null;
+  verdict: WearVerdict | null;
 }
 
 /**
@@ -292,26 +306,74 @@ export async function recentWearNotes(limit = 10): Promise<WearNote[]> {
     .select({
       wornOn: t.wears.wornOn,
       note: t.wears.note,
+      verdict: t.wears.verdict,
       outfitName: t.outfits.name,
     })
     .from(t.wears)
     .innerJoin(t.outfits, eq(t.outfits.id, t.wears.outfitId))
-    .where(and(eq(t.wears.accountId, accountId), isNotNull(t.wears.note)))
+    .where(
+      and(
+        eq(t.wears.accountId, accountId),
+        // EITHER signal, not both. A thumb with no sentence is the common
+        // case and is the whole reason the thumb exists — requiring a note
+        // here would silently throw away most of what she actually gives.
+        or(isNotNull(t.wears.note), isNotNull(t.wears.verdict)),
+      ),
+    )
     .orderBy(desc(t.wears.wornOn), desc(t.wears.createdAt))
     .limit(limit);
 
-  return rows
-    .filter((r): r is WearNote => Boolean(r.note))
-    .map((r) => ({ wornOn: r.wornOn, outfitName: r.outfitName, note: r.note }));
+  return rows.map((r) => ({
+    wornOn: r.wornOn,
+    outfitName: r.outfitName,
+    note: r.note,
+    verdict: asVerdict(r.verdict),
+  }));
+}
+
+/**
+ * Forget the lot: every wear row in this closet, gone.
+ *
+ * SEPARATE FROM THE SETTING, DELIBERATELY. "Start from scratch" is two
+ * different wishes and conflating them would be the expensive kind of bug.
+ * Not wanting the stylist to use the feedback this morning is a setting, it is
+ * reversible, and it keeps the history — which is the asset the whole feature
+ * exists to build. This is the other one, and it means what it says: the app's
+ * rule is that delete deletes, the same way removing a garment already takes
+ * its photos and its analyses.
+ *
+ * `wear_count` and `last_worn_at` on the outfits are left alone. They are the
+ * counters, they predate the log, and zeroing them would erase how often she
+ * has worn something as a side-effect of clearing what she said about it.
+ */
+/** How many wearings this closet has logged — what the delete control counts. */
+export async function countWears(): Promise<number> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(t.wears)
+    .where(eq(t.wears.accountId, accountId));
+  return Number(row?.n ?? 0);
+}
+
+export async function forgetWearHistory(): Promise<number> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const rows = await db.select({ id: t.wears.id }).from(t.wears).where(eq(t.wears.accountId, accountId));
+  if (rows.length) await db.delete(t.wears).where(eq(t.wears.accountId, accountId));
+  return rows.length;
 }
 
 /** Every wearing of one outfit, newest first — the log on its own screen. */
 export async function wearsFor(outfitId: string) {
   const db = await getDb();
   const accountId = await currentAccountId();
-  return db
+  const rows = await db
     .select()
     .from(t.wears)
     .where(and(eq(t.wears.outfitId, outfitId), eq(t.wears.accountId, accountId)))
     .orderBy(desc(t.wears.wornOn), desc(t.wears.createdAt));
+
+  return rows.map((row) => ({ ...row, verdict: asVerdict(row.verdict) }));
 }

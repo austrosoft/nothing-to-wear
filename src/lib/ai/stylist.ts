@@ -283,6 +283,16 @@ export interface StylistResult {
   closetSize: number;
   /** Which question produced this, so the screen can offer a deeper one. */
   depth: StylistDepth;
+  /**
+   * How many past wearings the model was shown when it wrote this.
+   *
+   * 0 means it was dressed from the closet alone — no feedback logged, the
+   * account setting off, or `fresh` asked for this one answer. The screen
+   * needs the number for two reasons: it is the only place the feedback loop
+   * is visible at the moment it acts, and "surprise me" must not be offered on
+   * an answer that already ignored everything.
+   */
+  usedFeedback: number;
 }
 
 /* ------------------------------------------------------------------ *
@@ -512,10 +522,23 @@ function serialiseItem(item: Item, descriptionChars: number): string {
  *
  * Dated, because "too warm" in March and "too warm" in August are different
  * sentences, and named by outfit so a note has something to be about.
+ *
+ * A row may carry a thumb, a sentence, or both — the thumb is the one that
+ * actually arrives most days, so a line built only from notes would throw away
+ * most of the feedback.
  */
 function serialiseWearNotes(notes: WearNote[]): string {
   if (!notes.length) return "";
-  const lines = notes.map((n) => `${n.wornOn} | ${n.outfitName} | ${n.note}`).join("\n");
+  const lines = notes
+    .map((n) => {
+      // Words, not symbols. "up"/"down" is the column; a model reads "liked it"
+      // without being told what the column means, and the line still has to
+      // make sense when the thumb is the ONLY thing on it.
+      const verdict =
+        n.verdict === "up" ? "liked it" : n.verdict === "down" ? "did not like it" : null;
+      return [n.wornOn, n.outfitName, verdict, n.note].filter(Boolean).join(" | ");
+    })
+    .join("\n");
   return `\n\nWhat they said after wearing things recently (newest first):\n\n${lines}`;
 }
 
@@ -568,7 +591,7 @@ ${
 - styleNote is for how to wear it, not what it is: "sleeves rolled", "half-tucked", "worn open over everything". Null when there is nothing to add.
 - shortfall is for when the closet genuinely lacks what the request needs — nothing casual enough, nothing warm enough, no shoes that work with anything. Say what is missing, plainly, in one sentence. Leave it null when the closet serves the request and you simply had few options: A SMALL CLOSET IS NOT A SHORTFALL. Never decline because the answer is not ideal, only because it is not appropriate. You may fill shortfall AND still propose the closest thing they own — that is the common case, and it is more useful than either half alone. Propose no outfit at all only when nothing in the catalogue can be worn for this.
 - The rationale is written to the wearer, in plain confident language. Say why this answers what they asked for. Do not list the garments back at them — they can see the pieces.
-- You may also be given recent wear notes — things they said after actually wearing something: "sleeves too warm", "boots were wrong with this skirt". These are standing preferences about pieces and pairings, not part of today's request. Respect one where it touches a choice you were making anyway; never build an outfit around satisfying a note, never mention the notes back to them, and never let a note about a past occasion outweigh what they have asked for today. A piece someone once complained about is still in the closet and is still allowed.
+- You may also be given recent feedback — how outfits they actually wore turned out. Each line is a date, the look's name, whether they liked it, and sometimes a sentence: "sleeves too warm", "boots were wrong with this skirt". These are standing preferences about pieces and pairings, not part of today's request. Respect one where it touches a choice you were making anyway; never build an outfit around satisfying one, never mention this feedback back to them, and never let it outweigh what they have asked for today. A piece they once disliked is still in the closet and is still allowed — one bad day is not a verdict on a garment.
 - Only the clothes in the catalogue exist. Never suggest buying anything.`;
 }
 
@@ -681,6 +704,15 @@ export interface SuggestOptions {
   depth?: StylistDepth;
   /** Override the catalogue budget, mostly for experiments. */
   limit?: number;
+  /**
+   * Ignore past feedback for THIS request only — "surprise me".
+   *
+   * Separate from the account setting on purpose, and cheaper: wanting
+   * something different this morning is not a preference change, and making
+   * her turn a setting off and remember to turn it back on is how a good
+   * feature becomes one nobody uses.
+   */
+  fresh?: boolean;
 }
 
 /**
@@ -701,12 +733,15 @@ export async function suggestOutfits(
 
   const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT, labelledOnly: true });
   /*
-   * The switch is read here, at the one place the notes reach the model, and
-   * it is read on every call rather than cached — see `wearNotesEnabled`.
-   * Off means the array is empty and the block below is simply not written,
-   * so the prompt a fresh-start user gets is byte-for-byte the old one.
+   * TWO ways to get nothing, and they are different wishes. `fresh` is this
+   * one request — "surprise me" — and changes no stored state.
+   * `wearNotesEnabled()` is the account setting, read on every call rather
+   * than cached so turning it off takes effect now (see `wearNotesEnabled`).
+   * Either way the array is empty and the block below is not written, so the
+   * prompt is byte-for-byte the one that existed before this feature.
    */
-  const notes = (await wearNotesEnabled()) ? await recentWearNotes(WEAR_NOTE_WINDOW) : [];
+  const notes =
+    options.fresh || !(await wearNotesEnabled()) ? [] : await recentWearNotes(WEAR_NOTE_WINDOW);
   const hints = deriveHints(trimmed);
   const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
   const descriptionChars = descriptionAllowance(catalogue.length);
@@ -726,6 +761,7 @@ export async function suggestOutfits(
       // Nothing was asked of the model, so it has said nothing about the
       // closet. The warnings above are ours and already say what is wrong.
       shortfall: null,
+      usedFeedback: 0,
     };
   }
 
@@ -792,5 +828,6 @@ export async function suggestOutfits(
     closetSize: owned.length,
     depth,
     shortfall,
+    usedFeedback: notes.length,
   };
 }

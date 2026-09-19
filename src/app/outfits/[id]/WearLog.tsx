@@ -4,10 +4,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import LongText from "@/components/LongText";
 
+export type Verdict = "up" | "down";
+
 export interface WearRow {
   id: string;
   wornOn: string;
   note: string | null;
+  verdict: Verdict | null;
 }
 
 /**
@@ -40,9 +43,33 @@ export default function WearLog({
 }) {
   const router = useRouter();
   const [note, setNote] = useState("");
-  const [wears, setWears] = useState(initial);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [state, setState] = useState<"idle" | "saving" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+
+  /*
+   * THE SERVER IS THE TRUTH; the local copy exists only so the new row appears
+   * on the same tap instead of a round trip later.
+   *
+   * `useState(initial)` would read the prop once and then never again, so the
+   * list would stop agreeing with the database the moment anything else
+   * changed it — another tab, a second phone, or the account screen forgetting
+   * the history — and the optimistic row would sit there looking real for as
+   * long as the page stayed open.
+   *
+   * So the optimistic list is DROPPED whenever the server sends a different
+   * set of ids, adjusted during render rather than in an effect (React's own
+   * "adjusting state when a prop changes"): an effect here re-renders twice
+   * and eslint rejects it.
+   */
+  const signature = initial.map((w) => w.id).join(",");
+  const [pending, setPending] = useState<WearRow[] | null>(null);
+  const [seen, setSeen] = useState(signature);
+  if (seen !== signature) {
+    setSeen(signature);
+    setPending(null);
+  }
+  const wears = pending ?? initial;
 
   async function logIt() {
     setState("saving");
@@ -54,7 +81,12 @@ export default function WearLog({
       const response = await fetch(`/api/outfits/${outfitId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ worn: true, wearNote: trimmed || null, wornOn }),
+        body: JSON.stringify({
+          worn: true,
+          wearNote: trimmed || null,
+          wearVerdict: verdict,
+          wornOn,
+        }),
       });
       const payload = await response.json();
       if (!payload.ok)
@@ -62,11 +94,20 @@ export default function WearLog({
           payload.error ?? `Could not record that (${response.status})`,
         );
 
-      setWears((current) => [
-        { id: `${wornOn}-${current.length}`, wornOn, note: trimmed || null },
-        ...current,
-      ]);
+      setPending((current) => {
+        const base = current ?? initial;
+        return [
+          {
+            id: `pending-${wornOn}-${base.length}`,
+            wornOn,
+            note: trimmed || null,
+            verdict,
+          },
+          ...base,
+        ];
+      });
       setNote("");
+      setVerdict(null);
       setState("idle");
       // The header's "Worn 3 times · last on …" is server-rendered from the
       // counters, so it is stale until the page re-reads them.
@@ -92,6 +133,44 @@ export default function WearLog({
         entry in the log.
       */}
       <div className="space-y-2">
+        {/*
+          The thumb, and it is here because it is the feedback that ACTUALLY
+          ARRIVES. A sentence is richer and rarer; a thumb costs one tap, so it
+          gets given on the days she would write nothing, which is most days.
+          "I want my future dress styles to learn from things I liked and
+          didn't like before."
+
+          Tapping one does not log — it selects, and the button below is still
+          the single commit. One wearing stays one insert, which is what makes
+          the log append-only; a thumb that wrote immediately would need a
+          second row or an update, and nothing updates a wear row.
+        */}
+        <p className="label mb-0">How was it?</p>
+        <div className="flex gap-2">
+          {(
+            [
+              ["up", "It worked"],
+              ["down", "It didn't"],
+            ] as const
+          ).map(([value, text]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={verdict === value}
+              onClick={() =>
+                setVerdict((current) => (current === value ? null : value))
+              }
+              className={`tap min-h-11 flex-1 rounded-xl border text-[14px] font-medium active:opacity-70 ${
+                verdict === value
+                  ? "border-accent bg-accent text-accent-ink"
+                  : "border-edge bg-sunk text-muted"
+              }`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+
         <LongText
           id="wear-note"
           label="What would you change?"
@@ -108,7 +187,7 @@ export default function WearLog({
         >
           {state === "saving"
             ? "Saving…"
-            : note.trim()
+            : note.trim() || verdict
               ? "Wore it — save this"
               : "Wore it today"}
         </button>
@@ -123,10 +202,10 @@ export default function WearLog({
         links to it. When it is off it says so, which is the more important
         direction: she should not be typing into something that is muted.
       */}
-      {wears.some((w) => w.note) && (
+      {wears.some((w) => w.note || w.verdict) && (
         <p className="mt-2.5 text-[12px] leading-relaxed text-muted">
           {wearNotesOn
-            ? "The stylist reads your recent notes when it dresses you. "
+            ? "The stylist reads your recent feedback when it dresses you. "
             : "The stylist is not reading these right now. "}
           <a
             href="/account"
@@ -154,20 +233,38 @@ export default function WearLog({
               <li key={wear.id} className="card p-3">
                 <p className="text-[12px] text-muted">
                   {formatDay(wear.wornOn)}
+                  {wear.verdict && (
+                    <>
+                      {" · "}
+                      <span
+                        className={
+                          wear.verdict === "up" ? "text-accent" : "text-ink"
+                        }
+                      >
+                        {wear.verdict === "up" ? "Worked" : "Didn't work"}
+                      </span>
+                    </>
+                  )}
                 </p>
                 {/*
-                Wraps rather than truncating. A wear note is a sentence she
-                wrote to be read back; cut short it is advice you cannot follow,
-                which is the styling-tip complaint in a quieter form.
-              */}
+                  Wraps rather than truncating. A wear note is a sentence she
+                  wrote to be read back; cut short it is advice you cannot
+                  follow, which is the styling-tip complaint in a quieter form.
+
+                  "Worn, nothing to change." only when there is genuinely
+                  nothing — a thumb IS something, and printing that line under
+                  it would contradict the word beside the date.
+                */}
                 {wear.note ? (
                   <p className="mt-1 text-[13px] leading-relaxed">
                     {wear.note}
                   </p>
                 ) : (
-                  <p className="mt-1 text-[13px] text-muted">
-                    Worn, nothing to change.
-                  </p>
+                  !wear.verdict && (
+                    <p className="mt-1 text-[13px] text-muted">
+                      Worn, nothing to change.
+                    </p>
+                  )
                 )}
               </li>
             ))}

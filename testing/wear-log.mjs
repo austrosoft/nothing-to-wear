@@ -16,6 +16,11 @@
  *    without `worn: true` is a 400, because a note belongs to a wearing.
  * 3. The switch is real and visible in both directions. Off must change what
  *    the screens say, not just a column.
+ * 4. THE TWO "START FROM SCRATCH"ES ARE NOT ONE CONTROL. Turning the stylist's
+ *    memory off must keep every row; deleting the history must actually delete.
+ *    Wanting different suggestions this morning is not asking to lose a year of
+ *    wear data, and a test that only checked "the stylist stops using it" would
+ *    pass against a setting that quietly wiped the table.
  *
  * Needs no API key: nothing here calls the model. What it cannot check is that
  * the stylist's answer changes — that is an eval, not a browser assertion — so
@@ -72,6 +77,55 @@ const patch = (path, body) =>
  * A closet with one outfit in it
  * ---------------------------------------------------------------- */
 
+
+/**
+ * Waits for the screen to say something, rather than sleeping and hoping.
+ *
+ * Logging a wearing calls router.refresh(), and how long that server round
+ * trip takes is not what any of these checks are about — a fixed timeout here
+ * makes them fail on a slow machine and pass on a fast one, which is the worst
+ * kind of test.
+ */
+async function eventually(pattern, timeout = 15000) {
+  try {
+    await page.waitForFunction(
+      (p) => new RegExp(p).test(document.body.innerText),
+      pattern.source ?? pattern,
+      { timeout },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Taps the commit button until the server actually hears it.
+ *
+ * A single click can land before React has attached the handler — the page has
+ * been open for several API round trips by then, and a dev server recompiling
+ * underneath it is enough. That failed once here as a 20-second timeout on
+ * waitForResponse, which reads like a broken feature and was a broken test.
+ * Same trick dismiss-flow uses: make the server's response the signal rather
+ * than assuming a click worked.
+ */
+async function commitWearing() {
+  for (let i = 0; i < 10; i++) {
+    const heard = page.waitForResponse(
+      (r) => r.url().includes(`/api/outfits/${outfitId}`) && r.request().method() === "PATCH",
+      { timeout: 3000 },
+    );
+    await page.getByRole("button", { name: /wore it/i }).first().click();
+    try {
+      await heard;
+      return true;
+    } catch {
+      /* not hydrated yet — tap again */
+    }
+  }
+  return false;
+}
+
 const ids = [];
 for (const [name, category] of [["Navy sweatshirt", "top"], ["Grey denim", "bottom"]]) {
   const r = await post("/api/items", { name, category });
@@ -100,10 +154,16 @@ check("a note without a wearing is refused", orphan.status === 400, `status ${or
  * Two wearings, two notes — the whole feature
  * ---------------------------------------------------------------- */
 
+/*
+ * These strings must not appear in the UI's own chrome. The field's
+ * placeholder is "e.g. sleeves too warm", so a note of exactly that text made
+ * "the notes are gone" pass against a page that had simply rendered the empty
+ * field — an assertion that cannot fail is not a test.
+ */
 const first = await patch(`/api/outfits/${outfitId}`, {
   worn: true,
   wornOn: "2026-09-10",
-  wearNote: "sleeves too warm",
+  wearNote: "the sleeves ran warm all afternoon",
 });
 check("logging a wearing succeeds", first.body?.ok === true, `status ${first.status}`);
 check("the counter still counts", first.body?.data?.wearCount === 1, `wearCount ${first.body?.data?.wearCount}`);
@@ -120,7 +180,7 @@ await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 
 const body = await page.locator("body").innerText();
 
 // THE assertion. On `outfits.notes` this is the one that fails.
-check("the first note survived the second", body.includes("sleeves too warm"));
+check("the first note survived the second", body.includes("the sleeves ran warm all afternoon"));
 check("the second note is there", body.includes("boots wrong with this skirt"));
 // "10 Sept 2026" in current ICU, "10 Sep 2026" in older — the app's own
 // formatOutfitDate has the same en-GB short month, so match either.
@@ -133,43 +193,99 @@ check("the day sent is the day shown", !day(9) && !day(16),
   "a UTC-parsed date would show the day before");
 
 /* ---------------------------------------------------------------- *
+ * The thumb — the feedback that actually arrives
+ * ---------------------------------------------------------------- */
+
+const thumbed = await patch(`/api/outfits/${outfitId}`, {
+  worn: true,
+  wornOn: "2026-09-18",
+  wearVerdict: "down",
+});
+check("a thumb with no sentence is a valid wearing", thumbed.body?.ok === true, `status ${thumbed.status}`);
+
+const badThumb = await patch(`/api/outfits/${outfitId}`, { worn: true, wearVerdict: "meh" });
+check("an invented verdict is rejected", badThumb.body?.ok === false, `status ${badThumb.status}`);
+
+const orphanThumb = await patch(`/api/outfits/${outfitId}`, { wearVerdict: "up" });
+check("a thumb without a wearing is refused too", orphanThumb.status === 400, `status ${orphanThumb.status}`);
+
+/* ---------------------------------------------------------------- *
  * Wearing it from the screen, the way a thumb does
  * ---------------------------------------------------------------- */
 
-await page.getByRole("button", { name: /wore it today/i }).click();
-await page.waitForResponse(
-  (r) => r.url().includes(`/api/outfits/${outfitId}`) && r.request().method() === "PATCH",
-  { timeout: 20000 },
+check("the commit button reaches the server", await commitWearing());
+check("the button logs a plain wearing", await eventually(/Worn, nothing to change\./));
+check("a thumb shows on the wearing it belongs to", await eventually(/Didn.t work/));
+
+// The thumb selects rather than logging, so one wearing stays one insert.
+const before = (await page.locator("li.card").count()) || 0;
+await page.getByRole("button", { name: /^it worked$/i }).click();
+await page.waitForTimeout(300);
+check(
+  "tapping a thumb does not log on its own",
+  (await page.locator("li.card").count()) === before,
+  "the commit button is still the only insert",
 );
-await page.waitForTimeout(500);
-const afterTap = await page.locator("body").innerText();
-check("the button logs a plain wearing", afterTap.includes("Worn, nothing to change."));
+check("the thumbed wearing reaches the server", await commitWearing());
+check("and then it is logged with the wearing", await eventually(/\bWorked\b/));
 
 /* ---------------------------------------------------------------- *
  * The switch, in both directions
  * ---------------------------------------------------------------- */
 
-check("the stylist reads them by default", afterTap.includes("stylist reads your recent notes"));
+check("the stylist reads them by default", await eventually(/stylist reads your recent feedback/));
 
 await page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
 const accountOn = await page.locator("body").innerText();
-check("the account screen says the loop is on", /reads what you said after wearing/i.test(accountOn));
+check("the account screen says the loop is on", /reads how recent outfits went/i.test(accountOn));
 
-await page.getByRole("button", { name: /ignore my wear notes/i }).click();
+await page.getByRole("button", { name: /ignore my past outfits/i }).click();
 await page.waitForURL(/\/account/, { timeout: 20000 });
 const accountOff = await page.locator("body").innerText();
 check("turning it off says so", /dresses you from the closet alone/i.test(accountOff));
-check("and offers the way back", (await page.getByRole("button", { name: /use my wear notes/i }).count()) > 0);
+check("and offers the way back", (await page.getByRole("button", { name: /use my past outfits/i }).count()) > 0);
 
 await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
 await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 20000 });
 const offBody = await page.locator("body").innerText();
 check("the outfit screen stops claiming it is listened to", offBody.includes("not reading these right now"));
-check("the notes themselves are untouched", offBody.includes("sleeves too warm"));
+check("the notes themselves are untouched", offBody.includes("the sleeves ran warm all afternoon"));
+
+/* ---------------------------------------------------------------- *
+ * Two different wishes, two different controls
+ * ---------------------------------------------------------------- */
+
+// THE assertion for #4: the setting is off right now, and the rows are still
+// there. A setting that quietly wiped the table would have passed every check
+// above this line.
+const stillLogged = await page.evaluate(async () => {
+  const r = await fetch("/account");
+  return (await r.text()).match(/(\d+) wearings logged/)?.[1] ?? "0";
+});
+check("turning the memory off keeps every row", Number(stillLogged) >= 4, `${stillLogged} logged`);
+
+// Deleting is its own control and actually deletes. Driven through the API
+// rather than the button because the button is behind window.confirm, which is
+// the point of it.
+const forgot = await page.evaluate(async () => {
+  const r = await fetch("/api/wears", { method: "POST", redirect: "manual" });
+  return r.status;
+});
+check("forgetting is a POST, not a GET", forgot === 303 || forgot === 0, `status ${forgot}`);
+
+await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
+await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 20000 });
+const forgotten = await page.locator("body").innerText();
+check("and delete means delete", !forgotten.includes("the sleeves ran warm all afternoon"));
+// The counters are NOT the log. Zeroing them would erase how often she has
+// worn something as a side-effect of clearing what she said about it.
+check("but the wear counters survive", /Worn \d+ times/.test(forgotten), "counter kept");
 
 /* ---------------------------------------------------------------- *
  * One closet cannot log onto another's outfit
  * ---------------------------------------------------------------- */
+
+await patch(`/api/outfits/${outfitId}`, { worn: true, wearNote: "the sleeves ran warm all afternoon" });
 
 const other = await ctx.browser().newContext({ viewport: { width: 430, height: 932 } });
 const stranger = await other.newPage();
@@ -219,10 +335,18 @@ const { serialiseWearNotes } = await import(
 check("no notes means no block at all", serialiseWearNotes([]) === "");
 
 const block = serialiseWearNotes([
-  { wornOn: "2026-09-17", outfitName: "Sofa Sunday", note: "sleeves too warm" },
+  { wornOn: "2026-09-17", outfitName: "Sofa Sunday", note: "the sleeves ran warm all afternoon", verdict: null },
 ]);
-check("a note reaches the model with its date", block.includes("2026-09-17") && block.includes("sleeves too warm"));
+check("a note reaches the model with its date", block.includes("2026-09-17") && block.includes("the sleeves ran warm all afternoon"));
 check("and with the outfit it was about", block.includes("Sofa Sunday"));
+
+// A thumb with no sentence is most of the feedback there will ever be, so a
+// line built only from notes would throw away the bulk of it.
+const thumbOnly = serialiseWearNotes([
+  { wornOn: "2026-09-18", outfitName: "Sofa Sunday", note: null, verdict: "down" },
+]);
+check("a bare thumb still reaches the model", thumbOnly.includes("did not like it"));
+check("and does not leave a dangling separator", !/\|\s*\|/.test(thumbOnly) && !/\|\s*$/m.test(thumbOnly));
 
 console.log(fails.length ? `\n${fails.length} FAILED: ${fails.join(", ")}` : "\nall good");
 await other.close();
