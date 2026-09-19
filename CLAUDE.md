@@ -394,6 +394,64 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
 node testing/password-reset.mjs   # the refusals, not the happy path
 ```
 
+- **There is an owner's console at `/admin`, and it is the most dangerous
+  surface in the app.** "You need a way to be able to get in and at least find
+  who the accounts are. Like, we have no manage back-end management platform?
+  That's insane." He had mistyped the primary user's address and nothing could read it
+  back.
+
+  **The owner is named OUTSIDE the database.** `lib/owner.ts` compares the
+  session's account against `CLOTHER_OWNER_ACCOUNT`, so admin is not a column,
+  not a flag and not grantable — there is no row anybody can write, through a
+  signup or a restored backup, that makes an account an admin. **Unset means
+  NOBODY**, the same fail-closed shape as `signupOpen()`.
+
+  That variable now has a SECOND JOB. It was on the list of dead ones to
+  delete once the owner had a password; deleting it now silently removes the
+  console instead.
+
+  **404, never 403** — a 403 tells a stranger the console is real and that
+  they are one account away from it. **The page must call `notFound()`**, not
+  throw: a Server Component that throws `NotFoundError` renders a 500, which
+  is the worst of the three, because it confirms the route exists AND makes
+  the app look broken. Measured — it answered 500 to a signed-in stranger
+  until that line existed.
+
+  **Every action route is gated on its own.** A page gate protects a page;
+  these are POST endpoints anybody can call directly, and "the UI does not
+  show the button" has never stopped anyone.
+
+  **Addresses and counts, never wardrobes, and NO DELETE.** He is the owner,
+  not an audience, and not building it is far easier than taking it away.
+  Deleting an account takes its photos and its analyses, which does not belong
+  one tap from a list on a phone.
+
+  **The account id is rendered verbatim, in monospace.** Ids are
+  case-sensitive and `CLOTHER_RESET_ACCOUNT` matches one exactly, so an
+  `uppercase` label class turned `AbCdEfGhIjKl` into a string that silently
+  matches nothing — and the break-glass would then report "does not match any
+  account" about an id copied off this very screen. Caught by looking at the
+  rendered page; no assertion would have seen it.
+
+  **It does not replace the `CLOTHER_RESET_*` break-glass and must not.** The
+  console needs a working owner session, and the case it cannot serve is the
+  owner being locked out himself — which is one typo away at all times. Break-
+  glass must not depend on being able to log in.
+
+```bash
+node testing/admin.mjs   # a non-owner gets 404 from EVERY route, asserted per route
+```
+
+  That file starts its own dev servers, so stop any other one first. Two
+  things in it are worth keeping if it is ever rewritten: each boot carries a
+  unique `CLOTHER_VERSION` and the poll waits for THAT string, because
+  `spawn("npx")` leaves the real `next` process alive when the wrapper is
+  killed — the first server survived a "restart", kept the port, and answered
+  with no owner configured while every owner assertion failed for reasons
+  unrelated to the code. And the page fetches use `redirect: "manual"`, or
+  middleware's 307 to `/login` becomes a 200 and "a non-owner gets 200 from
+  /admin" reads as a wide-open console.
+
 - **Signup is invite-gated, and the RATE LIMIT is the security, not the code.**
   It was open to anyone who reached the URL: a stranger got a closet and spent
   his Anthropic credits. His call — "let's gate the sign up... invite code is
