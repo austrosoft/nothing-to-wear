@@ -241,6 +241,14 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   matching across accounts meant two people who own the same white tee shared a
   row, so one person's garment pointed at another person's photo.
 
+- **Changing a password kills every session, including the one doing it** —
+  which then gets a fresh one. Someone changes a password because they think
+  another person has it, so leaving that person signed in is the one outcome it
+  must not produce; "all of them" is a rule with nothing to get wrong, where an
+  exception for the current browser is. The current password is required even
+  though the session already proves identity: a session is a browser somebody
+  left unlocked, a password is the person.
+
 ```bash
 node testing/isolation.mjs   # two accounts, and every "B cannot" paired with an "A can"
 ```

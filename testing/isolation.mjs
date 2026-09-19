@@ -50,7 +50,14 @@ async function person(label) {
       [path, init],
     );
 
-  return { label, page, ctx, api, email: `zz-${stamp}@example.com` };
+  return {
+    label,
+    page,
+    ctx,
+    api,
+    email: `zz-${stamp}@example.com`,
+    password: `password-${stamp}`,
+  };
 }
 
 const a = await person("Ava");
@@ -150,9 +157,78 @@ check(
   `${anonPage.url()} (${anonCloset?.status()})`,
 );
 
+/* ---- changing a password kicks every other device out -------------------- */
+
+/*
+ * The reason this route exists: the owner's password was set from an
+ * environment variable, so without a way to change it he was stuck with it.
+ *
+ * The assertion that matters is not that the new password works — it is that
+ * A's OTHER browser stops working. Changing a password is what you do when you
+ * think someone else has it, so a session left alive somewhere else is the one
+ * outcome it must not produce.
+ */
+const aElsewhere = await browser.newContext();
+const aElsewherePage = await aElsewhere.newPage();
+await aElsewherePage.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+await aElsewherePage.locator("#email").fill(a.email);
+await aElsewherePage.locator("#password").fill(a.password);
+await Promise.all([
+  aElsewherePage.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 }),
+  aElsewherePage.getByRole("button", { name: /sign in/i }).click(),
+]);
+const secondDevice = await aElsewherePage.evaluate(async () => (await fetch("/api/items")).status);
+check("A can sign in on a second device", secondDevice === 200, `status ${secondDevice}`);
+
+await a.page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
+await a.page.locator("#current").fill(a.password);
+await a.page.locator("#next").fill(`${a.password}-changed`);
+await Promise.all([
+  a.page.waitForURL(/changed=1/, { timeout: 30000 }),
+  a.page.getByRole("button", { name: /change password/i }).click(),
+]);
+const stillHers = await a.page.evaluate(async () => (await fetch("/api/items")).status);
+check("the browser that changed it stays signed in", stillHers === 200, `status ${stillHers}`);
+
+const otherDeviceNow = await aElsewherePage.evaluate(
+  async () => (await fetch("/api/items")).status,
+);
+check("and every other device is signed out", otherDeviceNow === 401, `status ${otherDeviceNow}`);
+
+/*
+ * Driven as a real form submission rather than a fetch. `redirect: "manual"`
+ * gives an opaque-redirect response whose headers a page cannot read, so the
+ * first version of this asked for a Location it was never going to be handed
+ * and scored the empty string as a failure — a check measuring the fetch API
+ * rather than the app.
+ */
+await aElsewherePage.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+await aElsewherePage.locator("#email").fill(a.email);
+await aElsewherePage.locator("#password").fill(a.password);
+await aElsewherePage.getByRole("button", { name: /sign in/i }).click();
+await aElsewherePage.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
+check(
+  "the old password no longer works",
+  aElsewherePage.url().includes("error"),
+  aElsewherePage.url(),
+);
+
+// And the new one does, which is what makes the check above mean something.
+await aElsewherePage.locator("#email").fill(a.email);
+await aElsewherePage.locator("#password").fill(`${a.password}-changed`);
+await Promise.all([
+  aElsewherePage.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 }),
+  aElsewherePage.getByRole("button", { name: /sign in/i }).click(),
+]);
+check(
+  "the new one does",
+  !aElsewherePage.url().includes("/login"),
+  aElsewherePage.url(),
+);
+
 /* ---- signing out really ends the session --------------------------------- */
 
-await b.page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+await b.page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
 await b.page.getByRole("button", { name: /sign out/i }).click();
 await b.page.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
 const afterSignOut = await b.page.evaluate(

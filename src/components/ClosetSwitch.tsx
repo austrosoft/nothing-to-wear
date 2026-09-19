@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { currentAccount } from "@/lib/accounts";
 
 /**
@@ -15,15 +16,32 @@ export default async function ClosetSwitch() {
   const user = await currentAccount();
   if (!user) return null;
 
+  /*
+   * A link to the account screen rather than a sign-out button.
+   *
+   * Sign out lives there now, one tap further away, and that is the right
+   * distance: signing out is rare and losing your place to a mis-tap in the
+   * header is annoying, while "change my password" had no home at all.
+   */
   return (
-    <form action="/api/signout" method="post" className="flex items-center gap-1.5">
-      <span className="max-w-[9rem] truncate text-[12px] text-muted">{user.name}</span>
-      <button
-        className="tap rounded-full px-2 text-[12px] font-medium text-accent active:opacity-60"
+    <Link
+      href="/account"
+      className="tap flex max-w-[10rem] items-center gap-1 px-1 text-[12px] text-muted active:opacity-60"
+    >
+      <span className="truncate">{user.name}</span>
+      <svg
+        viewBox="0 0 24 24"
+        className="size-3.5 shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
       >
-        Sign out
-      </button>
-    </form>
+        <path d="m9 18 6-6-6-6" />
+      </svg>
+    </Link>
   );
 }
 
