@@ -113,33 +113,38 @@ check(
   !(await page.getByText("Claude is reading the photo…").isVisible().catch(() => false)),
 );
 
-// The thing this change is for.
 /*
- * "Add next item", not "Add next". The button was renamed in b2e12ba — he read
- * the old label as "another angle of this garment" — and this selector was not,
- * so the check has been failing ever since on a string that no longer exists.
- * An assertion nobody re-read is how a test stops measuring the product and
- * starts measuring its own history.
+ * THE EXITS, AND THERE IS ONE FEWER THAN THERE WAS.
+ *
+ * This used to check three: "Another angle of this piece", "Add next item" and
+ * "Done". Two of those were controls that opened the camera and meant
+ * different things, which is what split a pair of jeans into four items. The
+ * camera now lives in exactly one place — the row at the top, which APPENDS —
+ * and starting a new garment is a header action, ~880px away from the thumb.
+ *
+ * So the assertion changed shape with the screen rather than being deleted:
+ * what is checked now is that the second create-path is GONE. See
+ * testing/angles-flow.mjs for the input-count version of the same rule.
  */
-const addNext = page.getByText("Add next item", { exact: true });
-const done = page.getByRole("link", { name: "Done", exact: true });
-const angle = page.getByText("Another angle of this piece", { exact: true });
-check("'Another angle of this piece' is offered after saving", await angle.isVisible().catch(() => false));
-check("'Add next item' is offered after saving", await addNext.isVisible().catch(() => false));
-check("'Done' is offered after saving", await done.isVisible().catch(() => false));
+const gone = await page.getByText("Another angle of this piece", { exact: true }).count();
+check("the second camera control is gone from the card", gone === 0, `${gone} found`);
+const inCard = await page.getByText("Add next item", { exact: true }).count();
+check("and so is the third", inCard === 0, `${inCard} found`);
 
-// Both have to be reachable by thumb, not just present in the DOM.
-for (const [label, loc] of [["Another angle", angle], ["Add next item", addNext], ["Done", done]]) {
+const next = page.getByRole("button", { name: "Next item", exact: true });
+check("starting a new piece moved to the header", await next.isVisible().catch(() => false));
+const done = page.getByRole("link", { name: /Done for now/i });
+check("leaving the loop is still offered", await done.isVisible().catch(() => false));
+
+for (const [label, loc] of [["Next item", next], ["Done for now", done]]) {
   const box = await loc.boundingBox().catch(() => null);
   const vh = page.viewportSize().height;
-  check(`'${label}' is on screen and tappable`, !!box && box.y >= 0 && box.y + box.height <= vh && box.height >= 40,
-    box ? `y=${Math.round(box.y)} h=${Math.round(box.height)} viewport=${vh}` : "no box");
+  check(
+    `'${label}' is on screen and tappable`,
+    !!box && box.y >= 0 && box.y + box.height <= vh && box.height >= 40,
+    box ? `y=${Math.round(box.y)} h=${Math.round(box.height)} viewport=${vh}` : "no box",
+  );
 }
-
-// "Add next item" must actually open the picker, not just look like it does.
-const chooser = page.waitForEvent("filechooser", { timeout: 5000 }).then(() => true).catch(() => false);
-await addNext.click();
-check("'Add next item' opens the photo picker", await chooser);
 
 /*
  * THE SECOND PHOTO MUST BECOME THE ONE ON SCREEN.
@@ -156,6 +161,8 @@ check("'Add next item' opens the photo picker", await chooser);
  * piece and leaves you with two items where you wanted one. That is exactly
  * what happened to him.
  */
+await next.click();
+await page.waitForTimeout(300);
 await attach(await garment("/tmp/g-next.jpg", "#4a5fb0"), "a second garment in the same session");
 await page.waitForTimeout(600);
 
@@ -192,18 +199,18 @@ await page
   .waitForResponse((r) => r.url().includes("/api/capture") && r.request().method() === "POST", { timeout: 60000 })
   .catch(() => {});
 await page.waitForTimeout(400);
-await page.getByRole("link", { name: "Done", exact: true }).click();
+await page.getByRole("link", { name: /Done for now/i }).click();
 await page.waitForURL(/\/closet$/, { timeout: 20000 }).catch(() => {});
-check("'Done' lands on the closet", page.url().endsWith("/closet"), page.url());
+check("'Done for now' lands on the closet", page.url().endsWith("/closet"), page.url());
 
 // By count, not by name: nothing is typed on this path any more, so the names
 // are whatever the model said — or the placeholder, when there is no model.
 await page.waitForTimeout(800);
 const closetAfter = await page.locator("a[href^='/closet/']").count();
 check(
-  // THREE now: two in the first session (the one that proves the selection
-  // moves) and one in the second. Each photo on this path becomes a garment,
-  // which is the property the whole capture loop rests on.
+  // THREE: two in the first session — the second only because "Next item" was
+  // tapped, which is now the ONLY thing that starts a garment — and one in the
+  // second session.
   "every captured garment is in the closet",
   closetAfter - closetBefore === 3,
   `${closetBefore} before, ${closetAfter} after`,

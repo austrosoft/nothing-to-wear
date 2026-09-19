@@ -479,7 +479,7 @@ async function main() {
     const piece = await createItem({ name: "New piece", labelState: "pending" }, [front]);
 
     const attached = await attachPhoto(piece.id, back);
-    assert.ok(attached, "the photo must attach");
+    assert.ok(attached && attached !== "full", "the photo must attach");
     assert.equal(attached.imageIds.length, 2, "both photos belong to the garment");
     assert.ok(attached.relabel, "an unconfirmed garment is re-read with all of its photos");
     assert.equal(
@@ -491,7 +491,9 @@ async function main() {
 
     // Attaching the same shot twice must not duplicate it — photos are
     // content-addressed, so a re-take of an identical frame is the same id.
-    assert.equal((await attachPhoto(piece.id, back))!.imageIds.length, 2, "idempotent");
+    const again = await attachPhoto(piece.id, back);
+    assert.ok(again && again !== "full");
+    assert.equal(again.imageIds.length, 2, "idempotent");
 
     // Once she has confirmed the garment, a new angle attaches but must NOT
     // re-open labelling: a richer answer arriving over her words is the bug
@@ -499,8 +501,34 @@ async function main() {
     await updateItem(piece.id, { name: "Her own name for it" });
     const third = (await ingestPhoto(await sharp(await rotatedGarmentPhoto()).webp().toBuffer(), "image/webp")).image.id;
     const afterReview = await attachPhoto(piece.id, third);
-    assert.ok(afterReview, "attaching to a confirmed garment still works");
+    assert.ok(afterReview && afterReview !== "full", "attaching to a confirmed garment still works");
     assert.equal(afterReview.relabel, false, "a confirmed garment is not re-labelled behind her");
+
+    /*
+     * FIVE PHOTOS, AND THE SIXTH IS DECLINED RATHER THAN DROPPED. "Let's say
+     * up to four other pictures." A cap the app accepts and then ignores is
+     * worse than one it says no to.
+     */
+    for (const tint of [1, 2]) {
+      const extra = (
+        await ingestPhoto(
+          await sharp(await rotatedGarmentPhoto()).modulate({ brightness: 1 + tint / 20 }).jpeg().toBuffer(),
+          "image/jpeg",
+        )
+      ).image.id;
+      const more = await attachPhoto(piece.id, extra);
+      assert.ok(more !== "full", `photo ${3 + tint} of five must fit`);
+    }
+    assert.equal((await getItem(piece.id))!.imageIds.length, 5, "five photos are kept");
+
+    const sixth = (
+      await ingestPhoto(
+        await sharp(await rotatedGarmentPhoto()).modulate({ brightness: 1.3 }).jpeg().toBuffer(),
+        "image/jpeg",
+      )
+    ).image.id;
+    assert.equal(await attachPhoto(piece.id, sixth), "full", "the sixth is declined");
+    assert.equal((await getItem(piece.id))!.imageIds.length, 5, "and changes nothing");
     assert.equal((await getItem(piece.id))!.name, "Her own name for it");
     assert.equal((await getItem(piece.id))!.labelState, "done", "and it does not go back to Reading");
 

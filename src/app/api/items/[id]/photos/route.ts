@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { fail, handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
-import { attachPhoto, detachPhoto } from "@/lib/items/repo";
+import { attachPhoto, detachPhoto, MAX_PHOTOS_PER_ITEM } from "@/lib/items/repo";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
 import { currentAccountId } from "@/lib/accounts";
 import { hasVariant } from "@/lib/storage/images";
@@ -33,7 +33,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const attached = await attachPhoto(id, imageId);
-    if (!attached) throw new NotFoundError("That garment is not in this closet.");
+    if (attached === null) throw new NotFoundError("That garment is not in this closet.");
+    if (attached === "full") {
+      return fail(
+        `A piece holds ${MAX_PHOTOS_PER_ITEM} photos. Remove one to add another.`,
+        409,
+      );
+    }
 
     const labelling = attached.relabel && isAIConfigured();
     if (labelling) {

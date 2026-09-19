@@ -492,6 +492,49 @@ read is marked `failed` rather than left pending — a spinner that never
 resolves is the version of this that makes the app look broken, which is the
 thing it exists to prevent.
 
+**ONE CONTROL OPENS THE CAMERA, AND IT APPENDS.** A photo taken while a
+garment is on screen joins that garment. Starting a new one is "Next item" in
+the header, and nothing else starts one.
+
+He stopped uploading his wardrobe over the alternative: "I'm not going to take
+more pictures until you guys make sure that in the picture upload, it doesn't
+split them unless I have specifically clicked next. It should be simple. The
+first picture is the front. Then I can add two, three, four, let's say up to
+four other pictures. And then when I click next, those are grouped together."
+
+The cause was TWO controls on one screen that both opened the camera and meant
+different things — `capture-camera` created a garment, `more-<key>` appended to
+the open one — so a pair of jeans became four items. Taking the green off the
+button lowers that rate; it does not make it zero. One control with one meaning
+does.
+
+- **Never add a second way to open the camera on this screen.** That is the
+  defect, not the styling. `addAngles` and the `+ Angle` tile are gone: since
+  capture-first, a draft never reaches `ready` on this path, so they were also
+  unreachable — a dead control for an intent that already had one.
+- **"Next item" lives in the 52px header**, ~880px from where the thumb rests
+  on the camera. It is the rarer act and the one that used to be hit by
+  accident. It arms the next photo rather than doing anything itself, and says
+  so on screen while armed.
+- **Five photos a garment, read three.** `MAX_PHOTOS_PER_ITEM` in the repo is
+  the guard; the screen stops offering the camera at five and says why. The
+  vision call still takes `slice(0, 3)` — storing a picture and reading it are
+  different budgets, and the back of a garment is worth keeping whether or not
+  the model looks at it. A sixth is declined with a 409, never silently
+  dropped.
+- **The label on the camera says which garment the photo joins** — "Another
+  photo" against "Take photo". One control, one meaning, and the meaning
+  visible before the tap.
+
+```bash
+node testing/angles-flow.mjs    # five photos, one garment, and one create-path
+```
+
+  Its first assertion is the one with teeth and it is deliberately not the
+  happy path: while a garment is open the page must contain EXACTLY ONE file
+  input that can create an item. Every happy-path step in that file would have
+  passed on the build that split his jeans.
+
 ```bash
 node testing/capture-loop.mjs   # photo -> closet, timed, with no API key
 node testing/review-flow.mjs    # the bar, the deck, and agreeing once

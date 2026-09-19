@@ -62,9 +62,22 @@ const before = await page.locator("a[href^='/closet/']").count();
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
 await page.waitForResponse((r) => r.url().includes("/api/log"), { timeout: 60000 }).catch(() => {});
 
-// Three garments, back to back, the way a wardrobe is actually catalogued.
+/*
+ * Three garments, back to back, the way a wardrobe is actually catalogued —
+ * with a tap of "Next item" between them, because a photo now JOINS the piece
+ * on screen unless that has been tapped. That is the whole of capture-02: "it
+ * doesn't split them unless I have specifically clicked next."
+ *
+ * Which means this test is no longer only about speed. If the tap were
+ * ignored, the loop below would produce one garment with three photos and the
+ * count at the bottom would catch it.
+ */
 const started = Date.now();
 for (const [i, fill] of ["#2f4562", "#7a5c3a", "#6b2f3a"].entries()) {
+  if (i > 0) {
+    await page.getByRole("button", { name: "Next item", exact: true }).click();
+    await page.waitForTimeout(150);
+  }
   const file = await garment(`${os.tmpdir()}/cap-${i}.jpg`, fill);
   await page.setInputFiles("#capture-library", file);
   await page
@@ -83,6 +96,8 @@ await page.waitForTimeout(1500);
 
 const after = await page.locator("a[href^='/closet/']").count();
 check(
+  // Three, not one-with-three-photos: the count is also the assertion that
+  // "Next item" is what starts a garment and a photo alone is not.
   "all three are in the closet already",
   after - before === 3,
   `${before} before, ${after} after`,

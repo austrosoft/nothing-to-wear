@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import ItemForm, { EMPTY_ITEM, toApiPayload, type ItemFormValues } from "@/components/ItemForm";
+import ItemForm, {
+  EMPTY_ITEM,
+  toApiPayload,
+  type ItemFormValues,
+} from "@/components/ItemForm";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import StickyAction from "@/components/StickyAction";
 import { imageUrl } from "@/lib/images/url";
@@ -27,7 +31,26 @@ import type { Category, Season } from "@/lib/taxonomy";
  * them, so those fields stay blank until a photo shows them.
  */
 
-type Phase = "uploading" | "labelling" | "ready" | "saving" | "saved" | "failed";
+type Phase =
+  | "uploading"
+  | "labelling"
+  | "ready"
+  | "saving"
+  | "saved"
+  | "failed";
+
+/**
+ * Five photos a garment, mirroring the server's cap. "The first picture is the
+ * front. Then I can add two, three, four, let's say up to four other
+ * pictures." The screen stops offering the camera at five rather than letting
+ * the request be refused — `attachPhoto` still says no, because a client is
+ * not a guard.
+ */
+const MAX_PHOTOS = 5;
+
+function photoCount(draft: { angles: Angle[] } | null | undefined) {
+  return draft ? 1 + draft.angles.length : 0;
+}
 
 /** An extra view of the same garment: the back, a brand tag, a care label. */
 interface Angle {
@@ -58,6 +81,20 @@ interface Draft {
 export default function AddPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  /*
+   * "Next item" has been tapped and the next photo starts a new garment.
+   *
+   * THE WHOLE POINT OF capture-02. Two controls on this screen both opened the
+   * camera and meant different things — one created a garment, one appended to
+   * the open one — and his jeans ended up as four items: "I'm not going to
+   * take more pictures until you guys make sure that in the picture upload, it
+   * doesn't split them unless I have specifically clicked next."
+   *
+   * So while a garment is open there is exactly ONE way to open the camera and
+   * it APPENDS. Creating is a separate, deliberate act, and this flag is how
+   * that act is remembered between tapping it and the photo coming back.
+   */
+  const [pendingNew, setPendingNew] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [savingAll, setSavingAll] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -102,12 +139,15 @@ export default function AddPage() {
       standalone:
         typeof window !== "undefined" &&
         (window.matchMedia("(display-mode: standalone)").matches ||
-          ("standalone" in nav! && Boolean((nav as { standalone?: boolean }).standalone))),
+          ("standalone" in nav! &&
+            Boolean((nav as { standalone?: boolean }).standalone))),
       ua: nav?.userAgent.slice(0, 120),
     });
 
-    const onShow = (e: PageTransitionEvent) => log("pageshow", { restoredFromCache: e.persisted });
-    const onHide = (e: PageTransitionEvent) => log("pagehide", { mayBeCached: e.persisted });
+    const onShow = (e: PageTransitionEvent) =>
+      log("pageshow", { restoredFromCache: e.persisted });
+    const onHide = (e: PageTransitionEvent) =>
+      log("pagehide", { mayBeCached: e.persisted });
     const onVis = () => {
       log("visibility", { state: document.visibilityState });
       if (document.visibilityState !== "visible") return;
@@ -117,7 +157,11 @@ export default function AddPage() {
       // happens whenever attention wanders. Pick up where it left off rather
       // than leaving a photo sitting there looking broken.
       for (const draft of draftsRef.current) {
-        if (draft.phase === "ready" && draft.imageId && looksDropped(draft.error)) {
+        if (
+          draft.phase === "ready" &&
+          draft.imageId &&
+          looksDropped(draft.error)
+        ) {
           log("retrying after resume", { imageId: draft.imageId });
           analyzeRef.current(draft.key, draft.imageId);
         }
@@ -135,7 +179,9 @@ export default function AddPage() {
   }, []);
 
   const patch = (key: string, changes: Partial<Draft>) =>
-    setDrafts((current) => current.map((d) => (d.key === key ? { ...d, ...changes } : d)));
+    setDrafts((current) =>
+      current.map((d) => (d.key === key ? { ...d, ...changes } : d)),
+    );
 
   async function handleFiles(list: FileList | null) {
     // The change event fired but carried nothing. On iOS this is usually the
@@ -151,6 +197,20 @@ export default function AddPage() {
       return;
     }
     setUploadError(null);
+
+    /*
+     * APPEND UNLESS SPECIFICALLY ASKED OTHERWISE. A photo taken while a saved
+     * garment is on screen belongs to that garment; only "Next item" starts a
+     * new one. The old behaviour — every camera tap creating an item — is what
+     * split one pair of jeans into four.
+     */
+    const open = draftsRef.current.find((d) => d.key === selected);
+    if (!pendingNew && open?.savedId) {
+      await addPhotoToSaved(open.key, list);
+      if (fileInput.current) fileInput.current.value = "";
+      return;
+    }
+    setPendingNew(false);
 
     const staged = Array.from(list).map((file, i) => {
       const preview = URL.createObjectURL(file);
@@ -206,9 +266,16 @@ export default function AddPage() {
         log("upload start", { name: file.name, size: file.size });
         const form = new FormData();
         form.append("files", file);
-        const [image] = await postJson<{ id: string; hasCutout: boolean }[]>("/api/images", form);
+        const [image] = await postJson<{ id: string; hasCutout: boolean }[]>(
+          "/api/images",
+          form,
+        );
         log("upload ok", { imageId: image.id, cutout: image.hasCutout });
-        patch(draft.key, { imageId: image.id, hasCutout: image.hasCutout, phase: "labelling" });
+        patch(draft.key, {
+          imageId: image.id,
+          hasCutout: image.hasCutout,
+          phase: "labelling",
+        });
         uploaded.push({ key: draft.key, imageId: image.id });
       } catch (err) {
         log("upload FAILED", { error: message(err) });
@@ -249,7 +316,12 @@ export default function AddPage() {
         labelling: boolean;
       }>("/api/capture", { imageIds: [imageId] });
       log("capture ok", { itemId: item.id, labelling });
-      patch(key, { phase: "saved", savedId: item.id, reading: labelling, error: undefined });
+      patch(key, {
+        phase: "saved",
+        savedId: item.id,
+        reading: labelling,
+        error: undefined,
+      });
     } catch (err) {
       // The photo is stored even when this fails, so offer the manual path
       // rather than losing it.
@@ -289,8 +361,13 @@ export default function AddPage() {
       }
 
       log("analyze start", { imageId });
-      const analysis = await postJson<GarmentAnalysis>("/api/analyze", { imageIds: [imageId] });
-      log("analyze ok", { name: analysis.name, confidence: analysis.confidence });
+      const analysis = await postJson<GarmentAnalysis>("/api/analyze", {
+        imageIds: [imageId],
+      });
+      log("analyze ok", {
+        name: analysis.name,
+        confidence: analysis.confidence,
+      });
       patch(key, {
         phase: "ready",
         values: toFormValues(analysis),
@@ -326,10 +403,10 @@ export default function AddPage() {
       const form = new FormData();
       form.append("files", list[0]);
       const [image] = await postJson<{ id: string }[]>("/api/images", form);
-      const { labelling } = await postJson<{ photos: number; labelling: boolean }>(
-        `/api/items/${draft.savedId}/photos`,
-        { imageId: image.id },
-      );
+      const { labelling } = await postJson<{
+        photos: number;
+        labelling: boolean;
+      }>(`/api/items/${draft.savedId}/photos`, { imageId: image.id });
       log("angle attached", { itemId: draft.savedId, labelling });
       patch(key, {
         phase: "saved",
@@ -345,93 +422,16 @@ export default function AddPage() {
     }
   }
 
-  /**
-   * Attaches more photos of the garment already being reviewed, then re-reads
-   * all of them together — the vision pass is told they are one garment from
-   * different angles, so a care label in shot three fills the care field.
-   */
-  async function addAngles(key: string, list: FileList | null) {
-    const draft = drafts.find((d) => d.key === key);
-    if (!list?.length || !draft?.imageId) return;
-
-    // Three total is the ceiling the analysis accepts; the front is one of them.
-    const room = Math.max(0, 3 - 1 - draft.angles.length);
-    const files = Array.from(list).slice(0, room);
-    if (!files.length) return;
-
-    const staged: Angle[] = files.map((file) => {
-      const preview = URL.createObjectURL(file);
-      previews.current.push(preview);
-      return { preview };
-    });
-
-    setDrafts((current) =>
-      current.map((d) =>
-        d.key === key ? { ...d, angles: [...d.angles, ...staged], phase: "labelling" } : d,
-      ),
-    );
-
-    const ids: string[] = [];
-    for (let i = 0; i < files.length; i++) {
-      try {
-        const form = new FormData();
-        form.append("files", files[i]);
-        const [image] = await postJson<{ id: string; hasCutout: boolean }[]>("/api/images", form);
-        ids.push(image.id);
-        const angleIndex = draft.angles.length + i;
-        setDrafts((current) =>
-          current.map((d) =>
-            d.key === key
-              ? {
-                  ...d,
-                  angles: d.angles.map((a, j) =>
-                    j === angleIndex ? { ...a, imageId: image.id } : a,
-                  ),
-                }
-              : d,
-          ),
-        );
-      } catch (err) {
-        patch(key, { phase: "ready", error: message(err) });
-        return;
-      }
-    }
-
-    try {
-      const analysis = await postJson<GarmentAnalysis>("/api/analyze", {
-        imageIds: [draft.imageId, ...draft.angles.flatMap((a) => (a.imageId ? [a.imageId] : [])), ...ids],
-      });
-      setDrafts((current) =>
-        current.map((d) =>
-          d.key === key
-            ? {
-                ...d,
-                phase: "ready",
-                confidence: analysis.confidence,
-                error: undefined,
-                // Never clobber what the user typed. On an untouched draft the
-                // richer read replaces the old one; once they have edited it,
-                // the extra photos may only fill fields still blank.
-                values: d.edited
-                  ? fillBlanks(d.values, toFormValues(analysis))
-                  : toFormValues(analysis),
-              }
-            : d,
-        ),
-      );
-    } catch (err) {
-      patch(key, { phase: "ready", error: message(err) });
-    }
-  }
-
-
   async function save(draft: Draft): Promise<boolean> {
     if (!draft.imageId || !draft.values.name.trim()) return false;
     patch(draft.key, { phase: "saving", error: undefined });
     try {
       const item = await postJson<{ id: string }>("/api/items", {
         ...toApiPayload(draft.values),
-        imageIds: [draft.imageId, ...draft.angles.flatMap((a) => (a.imageId ? [a.imageId] : []))],
+        imageIds: [
+          draft.imageId,
+          ...draft.angles.flatMap((a) => (a.imageId ? [a.imageId] : [])),
+        ],
         aiGenerated: 0,
       });
       patch(draft.key, { phase: "saved", savedId: item.id });
@@ -446,26 +446,38 @@ export default function AddPage() {
   async function saveAndAdvance(draft: Draft) {
     const done = await save(draft);
     if (!done) return;
-    const rest = drafts.filter((d) => d.key !== draft.key && d.phase !== "saved");
-    const after = rest.find((d) => drafts.indexOf(d) > drafts.indexOf(draft)) ?? rest[0];
+    const rest = drafts.filter(
+      (d) => d.key !== draft.key && d.phase !== "saved",
+    );
+    const after =
+      rest.find((d) => drafts.indexOf(d) > drafts.indexOf(draft)) ?? rest[0];
     if (after) setSelected(after.key);
   }
 
   async function saveAll() {
     setSavingAll(true);
     for (const draft of drafts) {
-      if (draft.phase === "ready" && draft.values.name.trim()) await save(draft);
+      if (draft.phase === "ready" && draft.values.name.trim())
+        await save(draft);
     }
     setSavingAll(false);
   }
 
   const current = drafts.find((d) => d.key === selected) ?? null;
-  const ready = drafts.filter((d) => d.phase === "ready" && d.values.name.trim()).length;
+  const ready = drafts.filter(
+    (d) => d.phase === "ready" && d.values.name.trim(),
+  ).length;
   const saved = drafts.filter((d) => d.phase === "saved").length;
-  const working = drafts.some((d) => d.phase === "uploading" || d.phase === "labelling");
+  const working = drafts.some(
+    (d) => d.phase === "uploading" || d.phase === "labelling",
+  );
 
   const subtitle = drafts.length
-    ? [ready ? `${ready} to review` : null, saved ? `${saved} saved` : null, working ? "working…" : null]
+    ? [
+        ready ? `${ready} to review` : null,
+        saved ? `${saved} saved` : null,
+        working ? "working…" : null,
+      ]
         .filter(Boolean)
         .join(" · ") || "One garment per photo"
     : "One garment per photo";
@@ -484,8 +496,28 @@ export default function AddPage() {
             >
               {savingAll ? "Saving…" : `Save all ${ready}`}
             </button>
+          ) : current?.savedId ? (
+            /*
+             * UP HERE, ~880px from where the thumb rests on the camera
+             * control. Starting a new garment is the rarer, irreversible-ish
+             * act — the one that split his jeans when it sat next to the one
+             * he meant. The header is where it cannot be hit by accident, and
+             * it reads as leaving this piece rather than as another way to
+             * photograph it.
+             */
+            <button
+              className={`tap -mr-2 px-2 text-[15px] font-semibold ${
+                pendingNew ? "text-muted" : "text-accent"
+              }`}
+              onClick={() => setPendingNew((armed) => !armed)}
+            >
+              {pendingNew ? "Cancel" : "Next item"}
+            </button>
           ) : saved > 0 ? (
-            <Link href="/closet" className="tap -mr-2 flex items-center px-2 text-[15px] font-semibold text-accent">
+            <Link
+              href="/closet"
+              className="tap -mr-2 flex items-center px-2 text-[15px] font-semibold text-accent"
+            >
               Closet
             </Link>
           ) : undefined
@@ -493,11 +525,24 @@ export default function AddPage() {
       />
 
       <Screen>
+        {/*
+          THE ONE CONTROL THAT OPENS THE CAMERA, and its label says which
+          garment the photo will join. A second create-path lower down the
+          screen is the shape of the bug this replaces.
+        */}
         <Capture
           ref={fileInput}
           compact={drafts.length > 0}
+          appending={Boolean(current?.savedId) && !pendingNew}
+          full={photoCount(current) >= MAX_PHOTOS}
           onFiles={handleFiles}
         />
+
+        {pendingNew && (
+          <p className="mt-2 rounded-xl bg-sunk px-3.5 py-2.5 text-[13px] leading-snug">
+            The next photo starts a new piece.
+          </p>
+        )}
 
         {uploadError && (
           <p className="card mt-3 border-danger/50 px-3.5 py-2.5 text-[13px] text-danger">
@@ -523,10 +568,10 @@ export default function AddPage() {
             key={current.key}
             draft={current}
             onChange={(values) => patch(current.key, { values, edited: true })}
-            onAngles={(files) => addAngles(current.key, files)}
-            onMorePhotos={(files) => addPhotoToSaved(current.key, files)}
             onRetry={
-              current.imageId ? () => runAnalyze(current.key, current.imageId!) : undefined
+              current.imageId
+                ? () => runAnalyze(current.key, current.imageId!)
+                : undefined
             }
             onSave={() => saveAndAdvance(current)}
           />
@@ -563,10 +608,16 @@ export default function AddPage() {
 function Capture({
   ref,
   compact,
+  appending,
+  full,
   onFiles,
 }: {
   ref: React.RefObject<HTMLInputElement | null>;
   compact: boolean;
+  /** The photo will join the garment on screen, rather than start a new one. */
+  appending: boolean;
+  /** That garment already holds the maximum. */
+  full: boolean;
   onFiles: (files: FileList | null) => void;
 }) {
   const handle = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -604,11 +655,23 @@ function Capture({
   if (compact) {
     return (
       <div className="flex gap-2">
-        <label htmlFor="capture-camera" className="btn-ghost flex-1 cursor-pointer">
+        {/*
+          THE LABEL SAYS WHICH GARMENT. One control, one meaning, and the
+          meaning visible before the tap — the previous screen had two controls
+          that both opened the camera and did different things, which is how a
+          pair of jeans became four items.
+        */}
+        <label
+          htmlFor="capture-camera"
+          className={`btn-ghost flex-1 cursor-pointer ${full ? "pointer-events-none opacity-40" : ""}`}
+        >
           <CameraGlyph className="size-5" />
-          Take photo
+          {appending ? "Another photo" : "Take photo"}
         </label>
-        <label htmlFor="capture-library" className="btn-ghost flex-1 cursor-pointer">
+        <label
+          htmlFor="capture-library"
+          className={`btn-ghost flex-1 cursor-pointer ${full ? "pointer-events-none opacity-40" : ""}`}
+        >
           <LibraryGlyph className="size-5" />
           Choose
         </label>
@@ -633,10 +696,16 @@ function Capture({
         One piece per shot, laid flat on a plain surface. Shoot a whole batch —
         Clother cuts each one out and labels it while you keep going.
       </span>
-      <label htmlFor="capture-camera" className="btn-primary mt-1 w-full max-w-[15rem] cursor-pointer">
+      <label
+        htmlFor="capture-camera"
+        className="btn-primary mt-1 w-full max-w-[15rem] cursor-pointer"
+      >
         Take photo
       </label>
-      <label htmlFor="capture-library" className="btn-ghost w-full max-w-[15rem] cursor-pointer">
+      <label
+        htmlFor="capture-library"
+        className="btn-ghost w-full max-w-[15rem] cursor-pointer"
+      >
         Choose from library
       </label>
       {inputs}
@@ -646,7 +715,16 @@ function Capture({
 
 function LibraryGlyph({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
       <rect x="3" y="5" width="18" height="14" rx="2" />
       <circle cx="8.5" cy="10" r="1.6" />
       <path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5" />
@@ -675,7 +753,11 @@ function Thumb({
       }`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src(draft, "thumb")} alt="" className="size-full object-contain p-0.5" />
+      <img
+        src={src(draft, "thumb")}
+        alt=""
+        className="size-full object-contain p-0.5"
+      />
       {busy && (
         <span className="absolute inset-0 flex items-center justify-center bg-canvas/70">
           <Spinner />
@@ -683,7 +765,16 @@ function Thumb({
       )}
       {draft.phase === "saved" && (
         <span className="absolute inset-0 flex items-center justify-center bg-accent/85 text-accent-ink">
-          <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg
+            viewBox="0 0 24 24"
+            className="size-7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
             <path d="m5 12.5 4.5 4.5L19 7.5" />
           </svg>
         </span>
@@ -693,9 +784,11 @@ function Thumb({
           !
         </span>
       )}
-      {draft.phase === "ready" && draft.confidence !== undefined && draft.confidence < 0.5 && (
-        <span className="absolute right-1 top-1 size-2.5 rounded-full bg-danger ring-2 ring-canvas" />
-      )}
+      {draft.phase === "ready" &&
+        draft.confidence !== undefined &&
+        draft.confidence < 0.5 && (
+          <span className="absolute right-1 top-1 size-2.5 rounded-full bg-danger ring-2 ring-canvas" />
+        )}
     </button>
   );
 }
@@ -712,87 +805,77 @@ const STATE_LABEL: Record<Phase, string> = {
 function Review({
   draft,
   onChange,
-  onAngles,
-  onMorePhotos,
   onRetry,
   onSave,
 }: {
   draft: Draft;
   onChange: (values: ItemFormValues) => void;
   /** A second photo of the garment this draft already became. */
-  onMorePhotos: (list: FileList | null) => void;
-  onAngles: (files: FileList | null) => void;
   onRetry?: () => void;
   onSave: () => void;
 }) {
-  const lowConfidence = draft.confidence !== undefined && draft.confidence < 0.5;
-  const canAddAngle = draft.phase === "ready" && draft.angles.length < 2;
+  const lowConfidence =
+    draft.confidence !== undefined && draft.confidence < 0.5;
 
   return (
     <div className="mt-3">
       <div className="card cutout-bg relative h-[220px] overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src(draft, "full")} alt="" className="size-full object-contain p-2" />
+        <img
+          src={src(draft, "full")}
+          alt=""
+          className="size-full object-contain p-2"
+        />
         <span className="absolute left-2 top-2 rounded-full bg-canvas/85 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted backdrop-blur">
           {STATE_LABEL[draft.phase]}
         </span>
       </div>
 
-      {(draft.angles.length > 0 || canAddAngle) && (
-        <>
-          {/*
-            The add tile goes FIRST, not last. A `.scroll-row` grows with its
-            content, so a trailing action walks off the right edge as soon as
-            there are enough items — which is exactly how "+ Colour" became
-            unreachable on the item form. Leading it is reachable at any length,
-            rather than reachable because a cap happens to be low enough.
-          */}
-          <div className="scroll-row mt-2 py-0.5">
-            {canAddAngle && (
-              <label
-                htmlFor={`angle-${draft.key}`}
-                className="tap flex size-16 shrink-0 cursor-pointer flex-col items-center justify-center
-                           gap-0.5 rounded-xl border-2 border-dashed border-edge text-muted active:bg-sunk"
-              >
-                <span className="text-[19px] leading-none">+</span>
-                <span className="text-[10px] font-medium">Angle</span>
-                <input
-                  id={`angle-${draft.key}`}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  multiple
-                  className="sr-only"
-                  onChange={(e) => {
-                    onAngles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-            )}
-            <PhotoTile src={src(draft, "thumb")} label="Front" />
-            {draft.angles.map((angle, i) => (
-              <PhotoTile
-                key={angle.imageId ?? angle.preview}
-                src={angle.imageId ? imageUrl(angle.imageId, "thumb") : angle.preview}
-                label={`Angle ${i + 2}`}
-              />
-            ))}
-          </div>
-          {canAddAngle && draft.angles.length === 0 && (
-            <p className="mt-1.5 text-[12px] leading-snug text-muted">
-              Most pieces need one photo. Add the back, a brand tag or a care
-              label and Clother re-reads them together — brand, size and care
-              are only ever filled from text it can actually see.
-            </p>
-          )}
-        </>
+      {/*
+        THE GARMENT'S OWN PHOTOS, and nothing else can appear here. The strip
+        renders the SELECTED draft, so with the selection following the newest
+        photo a tile can only ever belong to the piece on screen — "a tile
+        belonging to a different piece must never be labelled an angle of this
+        one".
+
+        The "+ Angle" tile that used to lead this row is gone with `addAngles`.
+        It was a fourth way to open the camera, and since capture-first a draft
+        never reaches `ready` on this path, so it was also unreachable — a dead
+        control for an intent that already has one.
+      */}
+      {draft.angles.length > 0 && (
+        <div className="scroll-row mt-2 py-0.5">
+          <PhotoTile src={src(draft, "thumb")} label="Front" />
+          {draft.angles.map((angle, i) => (
+            <PhotoTile
+              key={angle.imageId ?? angle.preview}
+              src={
+                angle.imageId ? imageUrl(angle.imageId, "thumb") : angle.preview
+              }
+              label={`${i + 2}`}
+            />
+          ))}
+        </div>
+      )}
+      {draft.phase === "saved" && draft.angles.length === 0 && (
+        <p className="mt-1.5 text-[12px] leading-snug text-muted">
+          Most pieces need one photo. Take another and it joins this piece — the
+          back, a brand tag or a care label, and Clother re-reads them together.
+        </p>
+      )}
+      {photoCount(draft) >= MAX_PHOTOS && (
+        <p className="mt-1.5 text-[12px] leading-snug text-muted">
+          That is {MAX_PHOTOS} photos — enough for one piece. Tap Next item for
+          the following one.
+        </p>
       )}
 
       {draft.phase === "uploading" || draft.phase === "labelling" ? (
         <p className="mt-4 flex items-center justify-center gap-2 py-6 text-[14px] text-muted">
           <Spinner />
-          {draft.phase === "uploading" ? "Storing the photo…" : "Claude is reading the photo…"}
+          {draft.phase === "uploading"
+            ? "Storing the photo…"
+            : "Claude is reading the photo…"}
         </p>
       ) : draft.phase === "saved" ? (
         /*
@@ -813,7 +896,9 @@ function Review({
               {draft.reading ? (
                 <>
                   In your closet.{" "}
-                  <span className="font-normal text-muted">Claude is reading it.</span>
+                  <span className="font-normal text-muted">
+                    Claude is reading it.
+                  </span>
                 </>
               ) : (
                 "Saved to your closet."
@@ -827,59 +912,27 @@ function Review({
             </Link>
           </div>
           {/*
-            Three exits, not two, and each says what it does to WHAT.
-            "Add next" said next-what: he read it as "another angle of this
-            garment", took a second photo, and got a second garment. Angles and
-            new items are different operations and the words have to carry that.
+            ONE EXIT LEFT HERE, and that is the fix rather than a tidy-up.
 
-            Another angle leads, because it is the one that belongs to the piece
-            on screen; the other two leave it behind.
+            This card used to carry "Another angle of this piece" and "Add next
+            item" — a second and a third way to open the camera, one of which
+            appended and one of which created. Two controls on one screen that
+            both open the camera and mean different things is what turned one
+            pair of jeans into four items: "it doesn't split them unless I have
+            specifically clicked next."
 
-            NONE OF THEM IS GREEN, and that is the fix for a real pull: "the
-            add the next item is green. The eye wants to click it... as you're
-            uploading, that's the one you want to click because it's green and
-            your thing goes click green." That is how he ended up advancing
-            when he meant to add an angle.
-
-            Making "Another angle" green instead was the other option and was
-            argued against rather than taken: "Add next item" is the COMMON
-            action — the app's own copy says most pieces need one photo — so
-            that swap fights the green on every garment of a forty-garment
-            session to save an occasional over-shoot. Green is for when there
-            is one obvious next move, and here there genuinely is not;
-            pretending otherwise is what created the pull. The tap is still
-            acknowledged, by the :active state, which is where that job
-            belongs.
+            So the camera lives in exactly one place now, at the top, and it
+            appends to the piece on screen. Starting a new one is "Next item"
+            in the header, ~880px away from where the thumb rests. What is left
+            here is leaving the loop entirely.
           */}
-          <div className="mt-3.5 space-y-2">
-            <label
-              htmlFor={`more-${draft.key}`}
-              className="btn-ghost flex w-full cursor-pointer items-center justify-center"
+          <div className="mt-3.5">
+            <Link
+              href="/closet"
+              className="btn-ghost flex w-full items-center justify-center"
             >
-              Another angle of this piece
-              <input
-                id={`more-${draft.key}`}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="sr-only"
-                onChange={(e) => {
-                  onMorePhotos(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <div className="flex gap-2">
-              <label
-                htmlFor="capture-camera"
-                className="btn-ghost flex-1 cursor-pointer text-center"
-              >
-                Add next item
-              </label>
-              <Link href="/closet" className="btn-ghost flex-1">
-                Done
-              </Link>
-            </div>
+              Done for now
+            </Link>
           </div>
         </div>
       ) : draft.phase === "failed" ? (
@@ -894,7 +947,9 @@ function Review({
                 ? "The connection dropped while Claude was reading this photo."
                 : draft.error}{" "}
               <span className="opacity-80">
-                {onRetry ? "Try again, or fill it in yourself." : "Fill it in yourself and save."}
+                {onRetry
+                  ? "Try again, or fill it in yourself."
+                  : "Fill it in yourself and save."}
               </span>
               {onRetry && (
                 <button
@@ -918,7 +973,9 @@ function Review({
               <StickyAction>
                 <button
                   className="btn-block shadow-lg"
-                  disabled={draft.phase === "saving" || !draft.values.name.trim()}
+                  disabled={
+                    draft.phase === "saving" || !draft.values.name.trim()
+                  }
                   onClick={onSave}
                 >
                   {draft.phase === "saving" ? "Saving…" : "Save to closet"}
@@ -939,31 +996,20 @@ function PhotoTile({ src, label }: { src: string; label: string }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={label} className="size-full object-contain p-0.5" />
       </div>
-      <figcaption className="mt-0.5 text-center text-[10px] text-muted">{label}</figcaption>
+      <figcaption className="mt-0.5 text-center text-[10px] text-muted">
+        {label}
+      </figcaption>
     </figure>
   );
 }
 
-/**
- * Takes only the fields the user left blank from a fresher read. Used when
- * extra angles are added to a draft that has already been edited by hand —
- * the new photos may add a brand or a care label, never rewrite a typed name.
- */
-function fillBlanks(current: ItemFormValues, fresh: ItemFormValues): ItemFormValues {
-  const merged = { ...current };
-  for (const key of Object.keys(fresh) as (keyof ItemFormValues)[]) {
-    const mine = current[key];
-    const theirs = fresh[key];
-    const blank = mine === "" || mine === null || (Array.isArray(mine) && mine.length === 0);
-    if (blank && theirs !== "" && theirs !== null) {
-      // Safe: both sides are the same key of the same type.
-      (merged[key] as unknown) = theirs;
-    }
-  }
-  return merged;
-}
-
-function Notice({ tone, children }: { tone: "warn" | "danger"; children: React.ReactNode }) {
+function Notice({
+  tone,
+  children,
+}: {
+  tone: "warn" | "danger";
+  children: React.ReactNode;
+}) {
   return (
     <p
       className={`mt-3 rounded-xl px-3.5 py-2.5 text-[13px] leading-snug ${
@@ -977,16 +1023,42 @@ function Notice({ tone, children }: { tone: "warn" | "danger"; children: React.R
 
 function Spinner() {
   return (
-    <svg viewBox="0 0 24 24" className="size-5 animate-spin text-accent" fill="none" aria-hidden>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" opacity="0.25" />
-      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    <svg
+      viewBox="0 0 24 24"
+      className="size-5 animate-spin text-accent"
+      fill="none"
+      aria-hidden
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        opacity="0.25"
+      />
+      <path
+        d="M21 12a9 9 0 0 0-9-9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
 
 function CameraGlyph({ className }: { className: string }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
       <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2L8 5h8l1.5 2h2A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" />
       <circle cx="12" cy="13" r="3.4" />
     </svg>
@@ -1013,11 +1085,14 @@ function src(draft: Draft, variant: "thumb" | "full") {
  * running — the caller's job is then to wait or to start one, and a null here
  * must never be mistaken for "the model had nothing to say".
  */
-async function collectAnalysis(imageIds: string[]): Promise<GarmentAnalysis | null> {
+async function collectAnalysis(
+  imageIds: string[],
+): Promise<GarmentAnalysis | null> {
   try {
-    const res = await getJson<{ status: "done" | "running" | "none"; analysis?: GarmentAnalysis }>(
-      `/api/analyze?imageIds=${imageIds.join(",")}`,
-    );
+    const res = await getJson<{
+      status: "done" | "running" | "none";
+      analysis?: GarmentAnalysis;
+    }>(`/api/analyze?imageIds=${imageIds.join(",")}`);
     return res.status === "done" && res.analysis ? res.analysis : null;
   } catch {
     // A lookup that fails must not break labelling; fall through to a real run.
@@ -1029,7 +1104,8 @@ async function collectAnalysis(imageIds: string[]): Promise<GarmentAnalysis | nu
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   const payload = await response.json();
-  if (!payload.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!payload.ok)
+    throw new Error(payload.error ?? `Request failed (${response.status})`);
   return payload.data as T;
 }
 
@@ -1042,7 +1118,8 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     body: isForm ? body : JSON.stringify(body),
   });
   const payload = await response.json();
-  if (!payload.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
+  if (!payload.ok)
+    throw new Error(payload.error ?? `Request failed (${response.status})`);
   return payload.data as T;
 }
 

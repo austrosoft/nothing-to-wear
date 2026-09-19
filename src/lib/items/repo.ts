@@ -819,10 +819,12 @@ export async function markForReread(itemId: string): Promise<string[] | null> {
  * model all of them together — a care label in shot three is the whole reason
  * the feature exists.
  */
+export const MAX_PHOTOS_PER_ITEM = 5;
+
 export async function attachPhoto(
   itemId: string,
   imageId: string,
-): Promise<{ imageIds: string[]; relabel: boolean } | null> {
+): Promise<{ imageIds: string[]; relabel: boolean } | "full" | null> {
   const db = await getDb();
   const accountId = await currentAccountId();
 
@@ -840,7 +842,21 @@ export async function attachPhoto(
 
   // Idempotent: photos are content-addressed, so the same shot twice is the
   // same id, and attaching it again must not duplicate the row.
-  if (!existing.some((e) => e.imageId === imageId)) {
+  const already = existing.some((e) => e.imageId === imageId);
+  /*
+   * FIVE PHOTOS, READ THREE. "The first picture is the front. Then I can add
+   * two, three, four, let's say up to four other pictures."
+   *
+   * The cap is here rather than in the route because this is the only writer,
+   * and it is a cap rather than a silent drop: a sixth photo the app accepts
+   * and then ignores is worse than one it declines. The vision call still
+   * takes `slice(0, 3)` — storing a picture and reading it are different
+   * budgets, and the back of a garment is worth keeping whether or not the
+   * model looks at it.
+   */
+  if (!already && existing.length >= MAX_PHOTOS_PER_ITEM) return "full";
+
+  if (!already) {
     await db.insert(t.itemImages).values({
       itemId,
       imageId,
