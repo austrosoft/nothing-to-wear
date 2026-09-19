@@ -526,12 +526,19 @@ function serialiseItem(item: Item, descriptionChars: number): string {
  * Each part is omitted when empty, so an account that has answered nothing
  * sends the prompt it sent before this existed.
  *
- * NOTE FOR WHOEVER ADDS ITEM-LEVEL BANS. "Green and blue together" is a
- * COMBINATION rule and has nowhere to live but the prompt. "Never suggest the
- * orange jumper" is not: that belongs in `selectCandidates`, filtering the
- * garment out before the model ever sees it. A prompt rule is obeyed most of
- * the time; a filter always, for zero tokens. If the list ever gains a way to
- * name a specific garment, that path is a filter, not another line here.
+ * THE RULES ARE ABOUT COMBINATIONS, AND THERE IS NOTHING TO FILTER. An earlier
+ * design had item-level bans enforced in code — drop the garment before the
+ * model sees it — and Dominik overruled it: "if someone has something in their
+ * closet they hate, then my question is, why did you upload it? Go delete it.
+ * I think rules, though, should live in the prompt... if you say, I don't like
+ * blazers with black jeans, that should be a rule that you can put in."
+ *
+ * He is right, and the reason is worth keeping: a filter would solve a problem
+ * that should not exist, letting a wrong closet persist while growing a second
+ * parallel way of saying "not this" — two sources of truth for one fact. Delete
+ * already works and already means delete. So "no blazer with black jeans" and
+ * "green and blue never together" have exactly one home, which is here, and a
+ * rule naming a single garment is answered by deleting the garment.
  */
 function serialiseProfile(profile: StyleProfile): string {
   const parts: string[] = [];

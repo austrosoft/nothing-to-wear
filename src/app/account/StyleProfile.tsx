@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import LongText, { ShortText } from "@/components/LongText";
-import { STYLE_FOR, STYLE_FOR_LABELS, type Dislike, type StyleFor } from "@/lib/profile-fields";
+import {
+  STYLE_FOR,
+  STYLE_FOR_LABELS,
+  type Dislike,
+  type StyleFor,
+} from "@/lib/profile-fields";
 
 /**
  * Who the stylist is dressing, what to lean towards, and what it must never do.
@@ -45,7 +50,10 @@ export default function StyleProfileCard({
         body: JSON.stringify(body),
       });
       const payload = await response.json();
-      if (!payload.ok) throw new Error(payload.error ?? `Could not save that (${response.status})`);
+      if (!payload.ok)
+        throw new Error(
+          payload.error ?? `Could not save that (${response.status})`,
+        );
       setDislikes(payload.data.dislikes);
       setSaved(true);
       return true;
@@ -60,7 +68,8 @@ export default function StyleProfileCard({
   async function chooseStyleFor(value: StyleFor) {
     const previous = styleFor;
     setStyleFor(value);
-    if (!(await send("/api/profile", "PATCH", { styleFor: value }))) setStyleFor(previous);
+    if (!(await send("/api/profile", "PATCH", { styleFor: value })))
+      setStyleFor(previous);
   }
 
   return (
@@ -116,7 +125,8 @@ export default function StyleProfileCard({
           }}
         />
         <p className="text-[12px] leading-relaxed text-muted">
-          Taste, not rules. The stylist leans this way where your closet allows it.
+          Taste, not rules. The stylist leans this way where your closet allows
+          it.
         </p>
       </div>
 
@@ -139,13 +149,30 @@ export default function StyleProfileCard({
           className="btn-ghost w-full"
           disabled={busy || !draft.trim()}
           onClick={async () => {
-            if (await send("/api/dislikes", "POST", { text: draft })) setDraft("");
+            if (await send("/api/dislikes", "POST", { text: draft }))
+              setDraft("");
           }}
         >
           Add it
         </button>
+        {/*
+          BEST EFFORT, NOT A GUARANTEE, and that is his call: "we should put
+          something there that's like, AI will try its best to follow it. We
+          shouldn't like guarantee it's not going to happen... but sometimes it
+          can get creative."
+
+          The PROMPT still says "these are not preferences" in the firmest
+          language it has — that is the instruction. This is the expectation,
+          and they are allowed to differ: a rule presented to a person as a
+          guarantee turns every miss into a bug report, and nobody was going to
+          be delighted by a promise we cannot keep. "Sometimes it gets
+          creative" is a kinder frame than "may be ignored" for the same fact.
+        */}
         <p className="text-[12px] leading-relaxed text-muted">
-          These are not preferences. The stylist will not break one to answer a request.
+          Rules about combinations — &ldquo;no blazer with black jeans&rdquo;.
+          The stylist will do its best to follow these, but sometimes it gets
+          creative. If you just dislike a garment, delete it from your closet
+          instead.
         </p>
       </div>
 
@@ -156,12 +183,16 @@ export default function StyleProfileCard({
               key={dislike.id}
               className="flex items-center gap-2 rounded-xl border border-edge bg-sunk px-3 py-1.5"
             >
-              <span className="min-w-0 flex-1 text-[13px] leading-snug">{dislike.text}</span>
+              <span className="min-w-0 flex-1 text-[13px] leading-snug">
+                {dislike.text}
+              </span>
               <button
                 type="button"
                 aria-label={`Remove "${dislike.text}"`}
                 disabled={busy}
-                onClick={() => void send("/api/dislikes", "DELETE", { id: dislike.id })}
+                onClick={() =>
+                  void send("/api/dislikes", "DELETE", { id: dislike.id })
+                }
                 className="tap -mr-2 shrink-0 px-2 text-[13px] font-medium text-muted active:opacity-60"
               >
                 Remove

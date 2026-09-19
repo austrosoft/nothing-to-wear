@@ -105,6 +105,12 @@ check(
 
 // The prompt body has to say what those two headings MEAN, or they are just
 // two paragraphs the model may weigh however it likes.
+// Half of the promise: the MODEL is told these are not preferences, in the
+// firmest language the prompt has. The other half — what the PERSON is told —
+// is asserted against the rendered screen further down, because the two
+// audiences are allowed to differ and only one of them softens.
+check("the prompt does not soften", /These are not preferences/.test(src));
+
 check(
   "the system prompt says the two are different kinds of instruction",
   /not the same kind of instruction/i.test(src) && /do not trade off against the request/i.test(src),
@@ -192,8 +198,36 @@ check(
   (await page.getByRole("button", { name: "Menswear", exact: true }).getAttribute("aria-pressed")) === "true",
 );
 
+/*
+ * Read off the RENDERED page rather than the source, because what matters is
+ * the sentence a person sees and because prettier rewraps JSX text — a regex
+ * over the file failed on a line break that changed nothing.
+ */
+const accountText = await page.locator("body").innerText();
+check(
+  "the screen promises best effort, not a guarantee",
+  /do its best to follow these/i.test(accountText) && /sometimes it gets creative/i.test(accountText),
+  "a rule presented as a guarantee turns every miss into a bug report",
+);
+check(
+  "and points a disliked GARMENT at delete instead",
+  /delete it from your closet/i.test(accountText),
+  "a filter would be a second way of saying 'not this'",
+);
+check(
+  "the steer is labelled as taste, not as a rule",
+  /Taste, not rules/i.test(accountText),
+);
+
+// Wait for the server to have heard it rather than for a duration — the
+// reload used to race the PATCH, which fails on a slow machine and passes on a
+// fast one.
+const savedStyleFor = page.waitForResponse(
+  (r) => r.url().includes("/api/profile") && r.request().method() === "PATCH",
+  { timeout: 20000 },
+);
 await page.getByRole("button", { name: "Womenswear", exact: true }).click();
-await page.waitForTimeout(700);
+await savedStyleFor;
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.getByRole("button", { name: "Womenswear", exact: true }).waitFor({ timeout: 20000 });
 check(

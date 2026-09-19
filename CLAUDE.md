@@ -320,12 +320,29 @@ node testing/invite.mjs      # half of it runs with no server: "unset means clos
   become preferences. The prompt body then says what each heading MEANS, or
   they are just two paragraphs the model weighs however it likes.
 
-  **A combination rule belongs in the prompt; an item-level ban belongs in a
-  FILTER.** "Green and blue together" has nowhere else to live. "Never suggest
-  the orange jumper" does: `selectCandidates`, dropping the garment before the
-  model sees it. A prompt rule is obeyed most of the time, a filter always, for
-  zero tokens. If the list ever gains a way to name a garment, that path is a
-  filter, not another prompt line.
+  **The rules are about COMBINATIONS, and there is nothing to filter.** An
+  item-level ban enforced in code was specced and he overruled it: "if someone
+  has something in their closet they hate, then my question is, why did you
+  upload it? Go delete it. I think rules, though, should live in the prompt...
+  if you say, I don't like blazers with black jeans, that should be a rule that
+  you can put in." A filter would solve a problem that should not exist — it
+  lets a wrong closet persist while growing a second parallel way of saying
+  "not this", two sources of truth for one fact. Delete already works and
+  already means delete. A rule naming a single garment is answered by deleting
+  the garment, not by filtering it.
+
+  **The UI promises BEST EFFORT; the prompt does not soften.** "We should put
+  something there that's like, AI will try its best to follow it. We shouldn't
+  like guarantee it's not going to happen... but sometimes it can get
+  creative." Those are two different audiences and they are allowed to differ:
+  the model is told these are not preferences, in the firmest language the
+  prompt has, and the person is told the stylist will do its best. A rule
+  presented to a person as a guarantee turns every miss into a bug report, and
+  nobody was going to be delighted by a promise we cannot keep.
+
+  Worth measuring on the bench that gave the blazer 4/12 and 0/12: how often a
+  rule is actually honoured. At 9 in 10 the copy is right; at 6 in 10 it should
+  be softer still.
 
   `"surprise me"` does **not** clear this. Ignoring how past outfits turned out
   is not permission to dress a man in womenswear or to break a written rule.
