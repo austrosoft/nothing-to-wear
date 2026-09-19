@@ -791,12 +791,30 @@ counter stays authoritative for HOW MANY, the log for WHAT HAPPENED AND WHEN,
 and for outfits older than the table they disagree — which is why nothing on
 screen prints both numbers.
 
-- **Nothing updates a wear row**, the same rule `item_analyses` lives by and
-  for the same reason. The note is typed BEFORE the button, so one wearing is
-  one insert; filling one in afterwards would make the log editable, and a log
-  you can edit is evidence about nothing. `outfits.notes` is the other shape
-  this could have taken and it is the bug: one overwritable field, so the
-  second note destroys the first, and the first is the one with a date on it.
+- **A wearing is editable, and the day is the reason.** I first wrote this
+  table append-only, in `item_analyses`' image, and defended it. That was
+  wrong, and Dominik said so: *"logs should be editable. I should be able to
+  edit it, change it. Maybe I've decided I didn't like it. Change the date if I
+  decided, oops, I put it on the wrong day. Like I wore it yesterday,
+  right?... by default it's today, but you can go back and edit it if
+  necessary."*
+
+  The analogy does not transfer. `item_analyses` has TWO authors — the model
+  and the person — and the disagreement between them is the asset, so letting
+  either overwrite the other destroys the evidence. A wearing has ONE author.
+  Correcting her own note is not tampering with a record of somebody else's
+  answer, it is the record getting closer to what happened. An uneditable log
+  does not become more truthful, it becomes a list of things she cannot fix,
+  and the first wrong date teaches her not to bother.
+
+  What survives from the old rule is the shape: `outfits.notes` — one
+  overwritable field where the second note destroys the first — is still the
+  bug, because it loses a WEARING, not a correction. One row per wearing, each
+  with its own day and its own note, each editable and deletable on its own.
+  `PATCH`/`DELETE /api/wears/[id]`, and both keep the counters honest:
+  `deleteWear` decrements `wear_count` with a floor at zero, and
+  `refreshLastWorn` re-points `last_worn_at` at the newest remaining wearing
+  so the outfit card cannot go on advertising a day that no longer exists.
 - **NOT backfilled.** An outfit with `wear_count` 3 and one `last_worn_at`
   could become one row or three. One row is a lie about how often, three is a
   lie about when, and neither would be distinguishable later from something she
@@ -877,6 +895,12 @@ screen prints both numbers.
   files this evening's outfit under a day she has not reached.
   `new Date("2026-09-19")` is UTC midnight and renders as the 18th behind UTC,
   so the date is built from its parts in both directions.
+
+  `last_worn_at` follows the DAY, not the clock: logging yesterday's outfit, or
+  correcting a wearing onto an earlier date, must not leave the outfit card
+  saying she wore it today. `dayToSeconds()` puts it at MIDDAY UTC rather than
+  midnight, so the stored instant renders as the right date on either side of
+  the line — midnight is the one value that cannot survive a timezone.
 - **Retrieval is RECENCY, not similarity.** Garment overlap is the right answer
   for "notes about outfits like this one" and the wrong one here: at proposal
   time the stylist has up to 120 candidate garments and no proposal yet, so
@@ -894,7 +918,7 @@ screen prints both numbers.
   belongs to a wearing; if none is being logged it has nowhere to go.
 
 ```bash
-node testing/wear-log.mjs   # two notes survive each other, the thumb, and both "start fresh" controls
+node testing/wear-log.mjs   # two notes survive each other, the thumb, editing a wearing, and both "start fresh" controls
 ```
 
   **No fixture string may appear in the screen's own chrome.** That file has

@@ -210,6 +210,21 @@ export async function deleteOutfit(id: string): Promise<boolean> {
 export type WearVerdict = "up" | "down";
 
 /**
+ * "2026-09-19" as a timestamp, at MIDDAY UTC.
+ *
+ * `worn_on` is a day with no time in it and `last_worn_at` is a unix second,
+ * so something has to choose an hour. Midnight would render as the previous
+ * day for everyone west of UTC; midday renders correctly from UTC-11 to
+ * UTC+11, which is everywhere anyone is wearing these clothes.
+ */
+function dayToSeconds(day: string | undefined): number | null {
+  if (!day) return null;
+  const [y, m, d] = day.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return Math.floor(Date.UTC(y, m - 1, d, 12) / 1000);
+}
+
+/**
  * `verdict` is a TEXT column, so the database's type for it is `string` and an
  * older row could hold anything. Narrowing at every read rather than casting
  * at the UI keeps that widening honest in one place.
@@ -246,16 +261,27 @@ export async function markWorn(
     accountId,
   });
 
+  /*
+   * "Last worn" follows the DAY SHE SAYS, not the moment she tapped.
+   *
+   * It used to be `now`, so logging yesterday's outfit this morning showed
+   * "last on today" — the same mismatch as filing it under the wrong day, one
+   * field over. `wornOn` is a date with no time in it, so it becomes midday
+   * UTC: that renders as the right date anywhere between UTC-11 and UTC+11,
+   * where midnight would slip a day for half the world.
+   */
+  const wornAt = dayToSeconds(options.wornOn) ?? now;
+
   const links = await db.select().from(t.outfitItems).where(eq(t.outfitItems.outfitId, id));
   await db
     .update(t.outfits)
-    .set({ wearCount: sql`${t.outfits.wearCount} + 1`, lastWornAt: now })
+    .set({ wearCount: sql`${t.outfits.wearCount} + 1`, lastWornAt: wornAt })
     .where(eq(t.outfits.id, id));
 
   if (links.length) {
     await db
       .update(t.items)
-      .set({ wearCount: sql`${t.items.wearCount} + 1`, lastWornAt: now })
+      .set({ wearCount: sql`${t.items.wearCount} + 1`, lastWornAt: wornAt })
       .where(
         inArray(
           t.items.id,
@@ -422,6 +448,109 @@ export async function noteSuggestions(limit = 6): Promise<string[]> {
 
 /** A chip is a label. Anything longer is a sentence and belongs in the field. */
 const CHIP_MAX_CHARS = 40;
+
+/**
+ * Correcting a wearing: the day, the note, the thumb.
+ *
+ * THIS TABLE IS NOT APPEND-ONLY, AND SAYING IT WAS WAS MY MISTAKE. It was
+ * built in `item_analyses`' image — "the log is evidence, and evidence you can
+ * edit is evidence about nothing" — and that reasoning does not transfer.
+ * `item_analyses` holds what the MODEL said, and its whole value is that a
+ * human correction cannot destroy the claim being corrected: two parties, and
+ * the disagreement is the asset.
+ *
+ * A wearing has one author. It is her record of her own week, and when she
+ * gets the day wrong the honest version is the corrected one — not the wrong
+ * one preserved for a posterity nobody is auditing. "Maybe I've decided I
+ * didn't like it. Change the date if I decided, oops, I put it on the wrong
+ * day."
+ *
+ * What survives from that design is the shape that was right for other
+ * reasons: one row per wearing rather than one overwritable field on the
+ * outfit, so a second note never destroys the first.
+ */
+export async function updateWear(
+  id: string,
+  patch: { wornOn?: string; note?: string | null; verdict?: WearVerdict | null },
+): Promise<boolean> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const [row] = await db
+    .select({ outfitId: t.wears.outfitId })
+    .from(t.wears)
+    .where(and(eq(t.wears.id, id), eq(t.wears.accountId, accountId)))
+    .limit(1);
+  if (!row) return false;
+
+  const changes: Partial<typeof t.wears.$inferInsert> = {};
+  if (patch.wornOn !== undefined) changes.wornOn = patch.wornOn;
+  if (patch.note !== undefined) changes.note = patch.note?.trim() || null;
+  if (patch.verdict !== undefined) changes.verdict = patch.verdict;
+  if (Object.keys(changes).length) {
+    await db.update(t.wears).set(changes).where(eq(t.wears.id, id));
+  }
+
+  if (patch.wornOn !== undefined) await refreshLastWorn(row.outfitId, accountId);
+
+  return true;
+}
+
+/**
+ * Removing a wearing she logged by mistake.
+ *
+ * `wear_count` comes down with it, floored at zero. The counter is
+ * authoritative for HOW MANY and carries history from before this table
+ * existed, so it is never recomputed from the rows — that would erase every
+ * wearing that predates the log. Decrementing is the only move that is correct
+ * in both worlds.
+ */
+export async function deleteWear(id: string): Promise<boolean> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const [row] = await db
+    .select({ outfitId: t.wears.outfitId })
+    .from(t.wears)
+    .where(and(eq(t.wears.id, id), eq(t.wears.accountId, accountId)))
+    .limit(1);
+  if (!row) return false;
+
+  await db.delete(t.wears).where(eq(t.wears.id, id));
+  await db
+    .update(t.outfits)
+    .set({ wearCount: sql`max(0, ${t.outfits.wearCount} - 1)` })
+    .where(and(eq(t.outfits.id, row.outfitId), eq(t.outfits.accountId, accountId)));
+
+  await refreshLastWorn(row.outfitId, accountId);
+
+  return true;
+}
+
+/**
+ * Points "last worn" at the newest remaining wearing.
+ *
+ * Left alone when no rows are left: `wear_count` may still carry wearings from
+ * before this table existed, and blanking the date would claim she has never
+ * worn something she has.
+ */
+async function refreshLastWorn(outfitId: string, accountId: string): Promise<void> {
+  const db = await getDb();
+  const [newest] = await db
+    .select({ wornOn: t.wears.wornOn })
+    .from(t.wears)
+    .where(and(eq(t.wears.outfitId, outfitId), eq(t.wears.accountId, accountId)))
+    .orderBy(desc(t.wears.wornOn))
+    .limit(1);
+  if (!newest) return;
+
+  const seconds = dayToSeconds(newest.wornOn);
+  if (seconds === null) return;
+  await db
+    .update(t.outfits)
+    .set({ lastWornAt: seconds })
+    .where(and(eq(t.outfits.id, outfitId), eq(t.outfits.accountId, accountId)));
+}
 
 /** Every wearing of one outfit, newest first — the log on its own screen. */
 export async function wearsFor(outfitId: string) {

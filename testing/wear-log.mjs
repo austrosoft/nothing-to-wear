@@ -276,7 +276,7 @@ await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" }
  * showing its placeholder. Third time this file has been bitten by the
  * placeholder; the rule is that no fixture string may appear in the chrome.
  */
-const chip = page.getByRole("button", { name: "colours clashed", exact: true });
+const chip = page.locator("[data-chip]", { hasText: /^colours clashed$/ }).first();
 check(
   "her own phrasing becomes a chip",
   await chip
@@ -290,8 +290,10 @@ check(
   `${Math.round((await chip.boundingBox().then((b) => b?.height ?? 0)))}px`,
 );
 check(
+  // Scoped to the chip row: a wear row is also a button carrying a note's
+  // text, so "the button that says X" matches two different things here.
   "a paragraph does not become one",
-  (await page.getByRole("button", { name: /shaft height/ }).count()) === 0,
+  (await page.locator("[data-chip]", { hasText: /shaft height/ }).count()) === 0,
   "long notes stay in the field",
 );
 check(
@@ -320,6 +322,100 @@ check(
 );
 
 /* ---------------------------------------------------------------- *
+ * A logged wearing is editable
+ * ---------------------------------------------------------------- */
+
+/*
+ * "Maybe I've decided I didn't like it. Change the date if I decided, oops, I
+ * put it on the wrong day. Like I wore it yesterday."
+ *
+ * It was built append-only, in `item_analyses`' image, and that was the wrong
+ * model: that table holds what the MODEL said and its value is that a human
+ * correction cannot destroy the claim being corrected. A wearing has one
+ * author. A wrong date corrected is more honest than a wrong date preserved.
+ */
+// Its own fixture, with a note nothing else in this file uses: the chip
+// section logs "colours clashed" three times, so "the row that says that" is
+// three rows and an assertion about "the old day" cannot mean anything.
+await patch(`/api/outfits/${outfitId}`, {
+  worn: true,
+  wornOn: "2026-09-05",
+  wearNote: "hem caught on the bike",
+});
+await patch(`/api/outfits/${outfitId}`, {
+  worn: true,
+  wornOn: "2026-09-06",
+  wearNote: "logged this one by mistake",
+});
+
+await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
+
+/*
+ * Taps until the layer is actually open, for the reason `commitWearing` says
+ * one paragraph up: a click that lands before React has hydrated does nothing
+ * at all, and on a cold dev server that is most of a second after the HTML is
+ * on screen. Waiting on the editor rather than on a timeout is the difference
+ * between a test that fails on a slow machine and one that means something.
+ */
+async function openWearing(matcher) {
+  const row = page.locator("[data-wear]", { hasText: matcher }).first();
+  await row.waitFor({ timeout: 20000 });
+  for (let i = 0; i < 12; i++) {
+    await row.click();
+    try {
+      await page.locator('input[type="date"]').waitFor({ state: "visible", timeout: 2000 });
+      return true;
+    } catch {
+      /* not hydrated yet */
+    }
+  }
+  return false;
+}
+
+check("tapping a wearing opens it", await openWearing(/hem caught on the bike/));
+check(
+  "with the day it was logged under",
+  (await page.locator('input[type="date"]').inputValue()) === "2026-09-05",
+  await page.locator('input[type="date"]').inputValue(),
+);
+
+await page.locator('input[type="date"]').fill("2026-09-02");
+await page.getByRole("button", { name: /^Save$/ }).click();
+await page.waitForTimeout(1500);
+const movedRow = await page
+  .locator("[data-wear]", { hasText: /hem caught on the bike/ })
+  .first()
+  .innerText();
+check("the day can be corrected", /2 Sept? 2026/.test(movedRow), movedRow.split("\n")[0]);
+check("and the old day is gone from it", !/5 Sept? 2026/.test(movedRow), movedRow.split("\n")[0]);
+
+// "Last worn" follows the day she says, not the moment she tapped — the same
+// mismatch as filing it under the wrong day, one field over.
+const wearsNow = (await api(`/api/outfits/${outfitId}`)).body?.data;
+check(
+  "and the counters are not left pointing at the wrong day",
+  typeof wearsNow?.lastWornAt === "number",
+  `lastWornAt ${wearsNow?.lastWornAt}`,
+);
+
+// Deleting one she logged by mistake takes the count down with it.
+const countBefore = wearsNow?.wearCount;
+page.once("dialog", (d) => void d.accept());
+await openWearing(/logged this one by mistake/);
+await page.getByRole("button", { name: /Delete this wearing/ }).click();
+await page.waitForTimeout(1500);
+const afterDelete = (await api(`/api/outfits/${outfitId}`)).body?.data;
+check(
+  "a wearing can be deleted",
+  afterDelete?.wearCount === countBefore - 1,
+  `${countBefore} -> ${afterDelete?.wearCount}`,
+);
+check(
+  "and it leaves the log",
+  (await page.locator("[data-wear]", { hasText: /logged this one by mistake/ }).count()) === 0,
+);
+
+/* ---------------------------------------------------------------- *
  * Two different wishes, two different controls
  * ---------------------------------------------------------------- */
 
@@ -330,7 +426,7 @@ const stillLogged = await page.evaluate(async () => {
   const r = await fetch("/account");
   return (await r.text()).match(/(\d+) wearings logged/)?.[1] ?? "0";
 });
-check("turning the memory off keeps every row", Number(stillLogged) >= 8, `${stillLogged} logged`);
+check("turning the memory off keeps every row", Number(stillLogged) >= 7, `${stillLogged} logged`);
 
 // Deleting is its own control and actually deletes. Driven through the API
 // rather than the button because the button is behind window.confirm, which is

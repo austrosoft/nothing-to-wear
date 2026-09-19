@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import LongText from "@/components/LongText";
 
@@ -46,6 +46,7 @@ export default function WearLog({
   const router = useRouter();
   const [note, setNote] = useState("");
   const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [editing, setEditing] = useState<WearRow | null>(null);
   const [state, setState] = useState<"idle" | "saving" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -213,6 +214,10 @@ export default function WearLog({
               <button
                 key={text}
                 type="button"
+                // A stable hook for the browser tests. A wear row is also a
+                // button carrying a note's text, so "the button that says X"
+                // matches two different things on this screen.
+                data-chip
                 aria-pressed={note.trim() === text}
                 onClick={() =>
                   setNote((current) => (current.trim() === text ? "" : text))
@@ -279,23 +284,45 @@ export default function WearLog({
           <p className="label mt-4">Wear log</p>
           <ul className="space-y-2">
             {wears.map((wear) => (
-              <li key={wear.id} className="card p-3">
-                <p className="text-[12px] text-muted">
-                  {formatDay(wear.wornOn)}
-                  {wear.verdict && (
-                    <>
-                      {" · "}
-                      <span
-                        className={
-                          wear.verdict === "up" ? "text-accent" : "text-ink"
-                        }
-                      >
-                        {wear.verdict === "up" ? "Worked" : "Didn't work"}
-                      </span>
-                    </>
-                  )}
-                </p>
+              <li key={wear.id}>
                 {/*
+                  A LOGGED WEARING IS EDITABLE. "Maybe I've decided I didn't
+                  like it. Change the date if I decided, oops, I put it on the
+                  wrong day."
+
+                  It was built append-only, in `item_analyses`' image, and that
+                  was my mistake: that table holds what the MODEL said and its
+                  value is that a human correction cannot destroy the claim
+                  being corrected. A wearing has one author. It is her record
+                  of her own week, and a wrong date corrected is more honest
+                  than a wrong date preserved.
+
+                  A button rather than a link: the editor is a layer, the same
+                  shape `LongText` uses, so the outfit screen underneath keeps
+                  its scroll position.
+                */}
+                <button
+                  type="button"
+                  data-wear={wear.id}
+                  onClick={() => setEditing(wear)}
+                  className="card block w-full p-3 text-left active:bg-sunk"
+                >
+                  <p className="text-[12px] text-muted">
+                    {formatDay(wear.wornOn)}
+                    {wear.verdict && (
+                      <>
+                        {" · "}
+                        <span
+                          className={
+                            wear.verdict === "up" ? "text-accent" : "text-ink"
+                          }
+                        >
+                          {wear.verdict === "up" ? "Worked" : "Didn't work"}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                  {/*
                   Wraps rather than truncating. A wear note is a sentence she
                   wrote to be read back; cut short it is advice you cannot
                   follow, which is the styling-tip complaint in a quieter form.
@@ -304,23 +331,216 @@ export default function WearLog({
                   nothing — a thumb IS something, and printing that line under
                   it would contradict the word beside the date.
                 */}
-                {wear.note ? (
-                  <p className="mt-1 text-[13px] leading-relaxed">
-                    {wear.note}
-                  </p>
-                ) : (
-                  !wear.verdict && (
-                    <p className="mt-1 text-[13px] text-muted">
-                      Worn, nothing to change.
+                  {wear.note ? (
+                    <p className="mt-1 text-[13px] leading-relaxed">
+                      {wear.note}
                     </p>
-                  )
-                )}
+                  ) : (
+                    !wear.verdict && (
+                      <p className="mt-1 text-[13px] text-muted">
+                        Worn, nothing to change.
+                      </p>
+                    )
+                  )}
+                </button>
               </li>
             ))}
           </ul>
         </>
       )}
+
+      {editing && (
+        <WearEditor
+          wear={editing}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            setPending(null);
+            router.refresh();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/**
+ * One wearing, open for correction.
+ *
+ * A LAYER RATHER THAN A ROUTE, the same shape `LongText` uses and for the same
+ * reason: the outfit screen underneath keeps its scroll position, and the back
+ * gesture closes this rather than leaving the garment.
+ *
+ * Three things can be wrong and they are independent — the day, the thumb, the
+ * sentence — so all three sit on one screen under one Save. Delete is apart
+ * from them and last, because it is the one that cannot be undone.
+ */
+function WearEditor({
+  wear,
+  onClose,
+  onDone,
+}: {
+  wear: WearRow;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [wornOn, setWornOn] = useState(wear.wornOn);
+  const [note, setNote] = useState(wear.note ?? "");
+  const [verdict, setVerdict] = useState<Verdict | null>(wear.verdict);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send(method: string, body?: unknown) {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/wears/${wear.id}`, {
+        method,
+        headers:
+          body === undefined
+            ? undefined
+            : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const payload = await response.json();
+      if (!payload.ok)
+        throw new Error(
+          payload.error ?? `That did not work (${response.status})`,
+        );
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work.");
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    // The hardware and gesture back close the layer instead of leaving the
+    // outfit, which is what makes this read as a screen rather than a dialog.
+    window.history.pushState({ wear: wear.id }, "");
+    const onPop = () => onClose();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-canvas">
+      <div className="flex h-[var(--header-h)] shrink-0 items-center gap-2 border-b border-edge px-4">
+        <button
+          type="button"
+          onClick={onClose}
+          className="tap -ml-2 flex items-center gap-1 px-2 text-[15px] font-semibold text-accent"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="size-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          Back
+        </button>
+        <h2 className="min-w-0 flex-1 truncate text-center text-[15px] font-semibold">
+          This wearing
+        </h2>
+        <span className="w-[68px] shrink-0" aria-hidden />
+      </div>
+
+      <div className="space-y-4 px-4 py-4">
+        <div>
+          <label className="label" htmlFor={`worn-${wear.id}`}>
+            Day you wore it
+          </label>
+          {/*
+            A real date input: the phone's own picker beats three selects, and
+            globals.css already holds every input at 16px so iOS does not zoom.
+          */}
+          <input
+            id={`worn-${wear.id}`}
+            type="date"
+            className="field w-full"
+            value={wornOn}
+            onChange={(e) => setWornOn(e.target.value)}
+          />
+        </div>
+
+        <div>
+          <p className="label mb-0">How was it?</p>
+          <div className="mt-2 flex gap-2">
+            {(
+              [
+                ["up", "It worked"],
+                ["down", "It didn't"],
+              ] as const
+            ).map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={verdict === value}
+                onClick={() =>
+                  setVerdict((current) => (current === value ? null : value))
+                }
+                className={`tap min-h-11 flex-1 rounded-xl border text-[14px] font-medium active:opacity-70 ${
+                  verdict === value
+                    ? "border-accent bg-accent text-accent-ink"
+                    : "border-edge bg-sunk text-muted"
+                }`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <LongText
+          id={`note-${wear.id}`}
+          label="What would you change?"
+          hint="optional"
+          value={note}
+          placeholder="e.g. sleeves too warm"
+          onChange={setNote}
+        />
+
+        {error && <p className="text-[13px] text-danger">{error}</p>}
+
+        <button
+          className="btn-block"
+          disabled={busy}
+          onClick={() =>
+            void send("PATCH", { wornOn, note: note.trim() || null, verdict })
+          }
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+
+        {/*
+          Apart from the others and last, because it is the one that cannot be
+          undone. The confirm names what goes: a wearing logged by mistake is
+          the common reason to be here, and losing a note she wrote is not.
+        */}
+        <button
+          className="btn-ghost w-full text-danger"
+          disabled={busy}
+          onClick={() => {
+            if (
+              !window.confirm(
+                "Delete this wearing? The outfit stays in your closet.",
+              )
+            )
+              return;
+            void send("DELETE");
+          }}
+        >
+          Delete this wearing
+        </button>
+      </div>
+    </div>
   );
 }
 
