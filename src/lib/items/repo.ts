@@ -474,12 +474,32 @@ export async function applyLabel(
   return true;
 }
 
-/** Records that the AI could not read this one, so the closet can say so. */
+/**
+ * Records that the AI could not read this one — UNLESS IT ALREADY HAS A NAME.
+ *
+ * A garment goes back to `pending` every time a photo is attached to it, so a
+ * piece she photographs three times is read three times. If the second or
+ * third read fails, the first one's answer is still on the row — and marking
+ * it `failed` puts an amber "Needs a name" badge on a garment called "Mustang
+ * faded grey slim jeans". Reported exactly that way: "what does need a name
+ * mean? Because it did have a name and it's asking for need a name."
+ *
+ * `ai_generated` is the honest test: `applyLabel` sets it, so a 1 means a
+ * model has successfully named this garment at some point. A later failure
+ * costs nothing and the garment returns to `done`. Only a piece that has never
+ * been read is `failed`, which is what the badge is for.
+ *
+ * One statement rather than a read and a write, so two reads finishing at once
+ * cannot race into the wrong answer.
+ */
 export async function markLabelFailed(itemId: string, accountId: string): Promise<void> {
   const db = await getDb();
   await db
     .update(t.items)
-    .set({ labelState: "failed", updatedAt: Math.floor(Date.now() / 1000) })
+    .set({
+      labelState: sql`case when ${t.items.aiGenerated} = 1 then 'done' else 'failed' end`,
+      updatedAt: Math.floor(Date.now() / 1000),
+    })
     .where(
       and(
         eq(t.items.id, itemId),

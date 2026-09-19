@@ -11,7 +11,10 @@ export default function ItemCard({ item }: { item: Item }) {
   const imageId = item.primaryImageId ?? item.imageIds[0];
 
   return (
-    <Link href={`/closet/${item.id}`} className="card block overflow-hidden active:opacity-70">
+    <Link
+      href={`/closet/${item.id}`}
+      className="card block overflow-hidden active:opacity-70"
+    >
       <div className="relative aspect-square bg-sunk">
         {imageId ? (
           // Plain <img>: renditions are already sized and encoded by sharp, and
@@ -29,26 +32,29 @@ export default function ItemCard({ item }: { item: Item }) {
           </div>
         )}
         {/*
-          * Three states, one badge slot, in priority order. A garment being read
-          * is the most interesting thing the card can say — it is the reason she
-          * can walk away from the wardrobe instead of watching a spinner — so it
-          * outranks "check this label", which outranks nothing at all.
-          *
-          * The badge is also the ONLY thing that says WHICH garment. Dominik:
-          * "You kind of need the per-card badges, because then I don't know
-          * which ones haven't been processed and which ones have. The top bar
-          * is just meant to tell you how many." Those two are the whole set;
-          * the closet's state chips were a third copy and are gone.
-          *
-          * THREE STATES, THREE MEANINGS, AND NEITHER RED NOR GREEN. Red said
-          * something was broken about a garment that is merely waiting for a
-          * name, and green said the opposite of true — "green sounds like
-          * something is done". Dark = the app is working on it. Neutral = have
-          * a look when you like. Amber = this one wants something from you.
-          */}
+         * Three states, one badge slot, in priority order. A garment being read
+         * is the most interesting thing the card can say — it is the reason she
+         * can walk away from the wardrobe instead of watching a spinner — so it
+         * outranks "check this label", which outranks nothing at all.
+         *
+         * The badge is also the ONLY thing that says WHICH garment. Dominik:
+         * "You kind of need the per-card badges, because then I don't know
+         * which ones haven't been processed and which ones have. The top bar
+         * is just meant to tell you how many." Those two are the whole set;
+         * the closet's state chips were a third copy and are gone.
+         *
+         * THREE STATES, THREE MEANINGS, AND NEITHER RED NOR GREEN. Red said
+         * something was broken about a garment that is merely waiting for a
+         * name, and green said the opposite of true — "green sounds like
+         * something is done". Dark = the app is working on it. Neutral = have
+         * a look when you like. Amber = this one wants something from you.
+         */}
         {item.labelState === "pending" ? (
           <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-ink/80 px-2 py-0.5 text-[11px] font-semibold text-canvas backdrop-blur-sm">
-            <span className="size-1.5 animate-pulse rounded-full bg-canvas" aria-hidden />
+            <span
+              className="size-1.5 animate-pulse rounded-full bg-canvas"
+              aria-hidden
+            />
             Reading
           </span>
         ) : item.labelState === "failed" ? (
@@ -58,7 +64,18 @@ export default function ItemCard({ item }: { item: Item }) {
           <span className="absolute left-1.5 top-1.5 rounded-full bg-attention px-2 py-0.5 text-[11px] font-semibold text-attention-ink">
             Needs a name
           </span>
-        ) : item.aiGenerated === 1 ? (
+        ) : item.aiGenerated === 1 && item.reviewedAt === null ? (
+          /*
+             `reviewedAt`, not `aiGenerated` alone. Without it the badge never
+             cleared: `ai_generated` is a permanent fact about who wrote the
+             label, so every AI-named garment said "Check" for ever — including
+             ones she had opened, confirmed or edited. The progress bar counts
+             `toReview` as done + ai_generated + reviewedAt IS NULL, so the bar
+             read "nothing to check" while every card still asked. Two numbers
+             for one fact, disagreeing.
+
+             This is the same condition the item screen uses to decide whether
+             opening the garment counts as acknowledgement. */
           <span className="absolute left-1.5 top-1.5 rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-edge backdrop-blur-sm">
             Check
           </span>

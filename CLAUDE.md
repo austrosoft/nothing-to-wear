@@ -589,6 +589,22 @@ read is marked `failed` rather than left pending — a spinner that never
 resolves is the version of this that makes the app look broken, which is the
 thing it exists to prevent.
 
+**A FAILED RE-READ MUST NOT UNNAME A GARMENT THAT HAS A NAME.** Attaching a
+photo puts a piece back to `pending`, so one photographed three times is read
+three times; when read two failed, the card went amber and said "Needs a name"
+on a garment called "Mustang faded grey slim jeans". `markLabelFailed` tests
+`ai_generated` — set by `applyLabel`, so a 1 means a model has successfully
+named this piece at some point — and returns it to `done` instead. Only a
+garment that has never been read is `failed`, which is what that badge is for.
+
+**A badge must use the same definition as the count above it.** "Check" keyed
+on `ai_generated` alone, which is a permanent fact about WHO wrote the label,
+so every AI-named garment wore it for ever — including ones already opened,
+confirmed or edited — while the progress bar counted `reviewedAt IS NULL` and
+said there was nothing left. Two numbers for one fact, disagreeing on screen.
+The badge now uses `aiGenerated === 1 && reviewedAt === null`, the same
+condition the item screen uses to decide whether opening counts.
+
 **ONE CONTROL OPENS THE CAMERA, AND IT APPENDS.** A photo taken while a
 garment is on screen joins that garment. Starting a new one is "Next item" in
 the header, and nothing else starts one.

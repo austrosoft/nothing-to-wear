@@ -420,8 +420,34 @@ async function main() {
     await markLabelFailed(stuck.id, "main");
     assert.equal((await getItem(stuck.id))!.labelState, "failed", "a failed read must be visible, not eternal");
 
+    /*
+     * BUT A FAILED RE-READ MUST NOT UNNAME A GARMENT THAT HAS A NAME.
+     *
+     * Attaching a photo puts a garment back to `pending`, so a piece
+     * photographed three times is read three times. When read two or three
+     * failed, the badge went amber and said "Needs a name" on a garment called
+     * "Mustang faded grey slim jeans" — reported in exactly those words. The
+     * first read's answer is still on the row, so the failure cost nothing.
+     */
+    const named = await createItem({ name: "Reading…", labelState: "pending" }, [orphan]);
+    await applyLabel(named.id, "main", {
+      ...ANALYSIS_FIXTURE,
+      name: "Mustang faded grey slim jeans",
+    });
+    assert.equal((await getItem(named.id))!.aiGenerated, 1, "the model named it once");
+
+    await updateItem(named.id, { labelState: "pending" });
+    await markLabelFailed(named.id, "main");
+    assert.equal(
+      (await getItem(named.id))!.labelState,
+      "done",
+      "a later failed read leaves a named garment alone",
+    );
+    assert.equal((await getItem(named.id))!.name, "Mustang faded grey slim jeans");
+
     await deleteItem(pendingItem.id);
     await deleteItem(stuck.id);
+    await deleteItem(named.id);
     console.log("capture: garment first, label later, and she always wins");
   }
 
