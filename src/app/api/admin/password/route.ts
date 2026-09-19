@@ -35,12 +35,18 @@ export async function POST(req: Request) {
     const owner = await requireOwner();
     const { accountId, password } = Input.parse(await req.json());
 
+    // Logged on the way in, for the reason written out in the email route.
+    console.warn(
+      `[admin] ${owner.accountId} asks to set the password of "${accountId}"`,
+    );
+
     if (
       tooManyAttempts(`admin:${owner.accountId}`, {
         limit: 30,
         windowMs: 15 * 60 * 1000,
       })
     ) {
+      console.warn("[admin] refused: rate limited");
       return fail("Too many changes. Give it a few minutes.", 429);
     }
 
@@ -50,7 +56,10 @@ export async function POST(req: Request) {
       .from(t.accounts)
       .where(eq(t.accounts.id, accountId))
       .limit(1);
-    if (!account) return fail("No such account.", 404);
+    if (!account) {
+      console.warn(`[admin] refused: no account with id "${accountId}"`);
+      return fail("No such account.", 404);
+    }
 
     await db
       .update(t.accounts)

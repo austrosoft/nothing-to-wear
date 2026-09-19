@@ -40,6 +40,21 @@ export async function POST(req: Request) {
     const { accountId, email } = Input.parse(await req.json());
 
     /*
+     * EVERY ATTEMPT IS LOGGED, not just the ones that work.
+     *
+     * The first version logged only success and returned before that line on
+     * every refusal — so when "I keep typing it but nothing updates" came in,
+     * the log could prove the write had not happened and could not say why: a
+     * 409, a 404 and a button that never fired all leave exactly the same
+     * trace, which is none. An instrument that records only the happy path
+     * cannot diagnose the unhappy one, which is the only time anybody reads
+     * it.
+     */
+    console.warn(
+      `[admin] ${owner.accountId} asks to change the address of "${accountId}"`,
+    );
+
+    /*
      * Keyed on the OWNER, not the target. There is one owner, so this is a
      * bound on the console itself rather than on any account — and keying it
      * on the target would let a loop walk the table a few tries per account.
@@ -50,6 +65,7 @@ export async function POST(req: Request) {
         windowMs: 15 * 60 * 1000,
       })
     ) {
+      console.warn("[admin] refused: rate limited");
       return fail("Too many changes. Give it a few minutes.", 429);
     }
 
@@ -59,7 +75,10 @@ export async function POST(req: Request) {
       .from(t.accounts)
       .where(eq(t.accounts.id, accountId))
       .limit(1);
-    if (!account) return fail("No such account.", 404);
+    if (!account) {
+      console.warn(`[admin] refused: no account with id "${accountId}"`);
+      return fail("No such account.", 404);
+    }
 
     try {
       await db
@@ -74,6 +93,9 @@ export async function POST(req: Request) {
        * unreachable in the signup route for weeks.
        */
       if (isUniqueConstraintError(err)) {
+        console.warn(
+          "[admin] refused: that address already belongs to another account",
+        );
         return fail("Another account already uses that address.", 409);
       }
       throw err;
