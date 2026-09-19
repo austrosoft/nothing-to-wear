@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ShortText } from "@/components/LongText";
 
 /**
@@ -10,10 +11,11 @@ import { ShortText } from "@/components/LongText";
  * open forms is a wall, and the common visit is reading an address rather
  * than changing one. The controls appear when the row is opened.
  *
- * `ShortText`-style full-screen editing is deliberately NOT used here. That
- * rule exists for the garment forms, where a keyboard over a form of chips was
- * the reported bug; this is one field at a time under its own button, on a
- * screen only the owner ever sees.
+ * `ShortText` for both fields, which opens the app's full-screen text layer —
+ * the same rule every other form follows. The password is shown rather than
+ * masked on purpose: he is setting it FOR somebody and then has to tell them
+ * what it is, and a masked field he cannot read back is how a typo becomes a
+ * second lockout.
  */
 export function AccountRow({
   id,
@@ -30,9 +32,10 @@ export function AccountRow({
   items: number;
   sessions: number;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [nextEmail, setNextEmail] = useState(email ?? "");
   const [nextPassword, setNextPassword] = useState("");
 
@@ -46,14 +49,35 @@ export function AccountRow({
         body: JSON.stringify({ accountId: id, ...(body as object) }),
       });
       const payload = await response.json();
-      setSaid(
-        payload.ok
+      setSaid({
+        ok: payload.ok === true,
+        text: payload.ok
           ? done
           : (payload.error ?? `That did not work (${response.status})`),
-      );
-      if (payload.ok) setNextPassword("");
+      });
+      if (payload.ok) {
+        setNextPassword("");
+        /*
+         * THE ROW IS RENDERED BY THE SERVER AND NOTHING REFRESHED IT.
+         *
+         * This was the bug: the address in the header comes from a prop, so a
+         * change that landed in the database perfectly left the screen showing
+         * the OLD address — reported as "I keep typing it but nothing
+         * updates". Worse than a silent failure, because the app was saying
+         * the change had not happened when it had.
+         *
+         * The button's own disabled test compares against that same stale
+         * prop, so it stayed enabled too, inviting another go at a change that
+         * was already made.
+         *
+         * Every test passed: the API test asserted the database row, and the
+         * browser test called `fetch` directly rather than tapping the button,
+         * so nothing ever looked at what the screen said afterwards.
+         */
+        router.refresh();
+      }
     } catch {
-      setSaid("That did not work.");
+      setSaid({ ok: false, text: "That did not work." });
     } finally {
       setBusy(false);
     }
@@ -147,7 +171,21 @@ export function AccountRow({
             Set password
           </button>
 
-          {said && <p className="text-[13px] leading-relaxed">{said}</p>}
+          {/*
+            Says which it was. One neutral sentence made a refusal — "another
+            account already uses that address" — look exactly like a success,
+            at the bottom of a panel below two buttons.
+          */}
+          {said && (
+            <p
+              className={`text-[13px] leading-relaxed ${
+                said.ok ? "text-accent" : "text-[var(--attention)]"
+              }`}
+            >
+              {said.ok ? "✓ " : ""}
+              {said.text}
+            </p>
+          )}
         </div>
       )}
     </div>

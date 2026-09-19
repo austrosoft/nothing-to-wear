@@ -313,6 +313,77 @@ check(
 );
 
 /* ---------------------------------------------------------------- *
+ * Through the SCREEN, not through fetch
+ * ---------------------------------------------------------------- */
+
+/*
+ * THE GAP THAT SHIPPED A BUG. Everything above drives the API directly, so a
+ * change could land in the database perfectly while the screen went on showing
+ * the old address — which is exactly what happened: nothing called
+ * `router.refresh()`, the row is server-rendered, and it was reported as "I
+ * keep typing it but nothing updates". Every assertion above passed.
+ *
+ * So this half taps the real controls and then reads what the SCREEN says.
+ */
+const viaUi = "through-the-ui@example.com";
+await owner.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
+
+const row = owner.locator(".card", { hasText: strangerId }).first();
+await row.waitFor({ timeout: 20_000 });
+
+// Hydration, same as everywhere else in this suite.
+let opened = false;
+for (let i = 0; i < 12 && !opened; i++) {
+  await row.locator("button").first().click();
+  opened = await row
+    .getByRole("button", { name: /change address/i })
+    .isVisible()
+    .catch(() => false);
+  if (!opened) await owner.waitForTimeout(400);
+}
+check("the row opens its controls", opened);
+
+// The address field opens the full-screen text layer, the same as every other
+// text field in the app.
+await row.getByText("Edit").first().click();
+await owner.locator("input, textarea").last().fill(viaUi);
+await owner.getByRole("button", { name: /^Back$/ }).click();
+await owner.waitForTimeout(400);
+
+await owner.getByRole("button", { name: /change address/i }).click();
+await owner.waitForTimeout(2500);
+
+check(
+  "the database has the new address",
+  query(`SELECT email FROM accounts WHERE id = '${strangerId}'`)[0]?.email ===
+    viaUi,
+);
+/*
+ * THE ONE WITH TEETH. Not "did it save" — "does the screen now say what is
+ * true". A row still showing the old address is the app telling him the change
+ * did not happen when it did, which is worse than a plain failure.
+ */
+/*
+ * Scoped to the ROW'S OWN HEADER, not the page body — and that distinction is
+ * the assertion. Against the whole body this passed even with the refresh
+ * removed, because the address just typed is still sitting in the input
+ * field: the text was "on screen" while the row above it still showed the old
+ * one. An assertion that passes for the wrong reason is the thing this file
+ * keeps being bitten by.
+ */
+const header = await row.locator("button").first().innerText();
+check(
+  "and THE ROW says so too",
+  header.includes(viaUi),
+  "server-rendered row + no router.refresh() is how this shipped broken",
+);
+check(
+  "the old address is gone from it",
+  !header.includes(fixed),
+  "stale props make the button invite a change that already happened",
+);
+
+/* ---------------------------------------------------------------- *
  * 1 + 2. A non-owner gets a 404 from EVERY route
  * ---------------------------------------------------------------- */
 
@@ -320,7 +391,7 @@ const sc = await newCtx();
 const stranger = await sc.newPage();
 check(
   "the other account signs in with its new password",
-  await logIn(stranger, fixed, "a-brand-new-one"),
+  await logIn(stranger, viaUi, "a-brand-new-one"),
 );
 
 const routes = [

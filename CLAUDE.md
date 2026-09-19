@@ -438,6 +438,20 @@ node testing/password-reset.mjs   # the refusals, not the happy path
   owner being locked out himself — which is one typo away at all times. Break-
   glass must not depend on being able to log in.
 
+  **A SERVER-RENDERED ROW NEEDS `router.refresh()` AFTER AN ACTION.** Without
+  it the address in the row comes from a prop that never updates, so a change
+  that landed perfectly left the screen showing the OLD address — reported as
+  "I keep typing it but nothing updates". That is worse than a silent failure:
+  the app was saying the change had not happened when it had, and the button's
+  own disabled test compares against the same stale prop, so it stayed enabled
+  and invited another go at a change already made.
+
+  It shipped because every assertion drove the API with `fetch` and then read
+  the DATABASE. Nothing tapped the button and then read the SCREEN. The test
+  now does both, and both halves are needed: scoped to the page body the check
+  passed even with the refresh removed, because the address just typed is
+  still sitting in the input field. It reads the ROW'S OWN HEADER.
+
 ```bash
 node testing/admin.mjs   # a non-owner gets 404 from EVERY route, asserted per route
 ```
