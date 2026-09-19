@@ -185,9 +185,44 @@ check(
 
 await next.click();
 await page.waitForTimeout(300);
+const armed = await page.locator("body").innerText();
+check("and it says which piece the next photo starts", /Piece 2/.test(armed), "numbered, like the strip");
+
+/*
+ * THE PREVIOUS GARMENT LEAVES THE SCREEN. "When I add new, you see it says
+ * please take another picture. The old ones are still there, right? So I'm
+ * like, I don't know what to do with this."
+ *
+ * Arming creates no draft, so `Review` went on rendering the piece he had just
+ * left — its hero, its SAVED badge, its photo strip and its "In your closet"
+ * card, all directly under a banner saying the next photo starts a new one.
+ * Two states at once, both presented as current.
+ */
+check("the piece he left is gone from the screen", !/In your closet|Saved to your closet/.test(armed));
+check("and so is its photo strip", (await page.locator("figure").count()) === 0);
 check(
-  "and it says what the next photo will do",
-  /starts a new piece/i.test(await page.locator("body").innerText()),
+  "but the session strip stays, which is his way back",
+  await page.getByText("This session", { exact: true }).isVisible().catch(() => false),
+);
+check(
+  "and Cancel is offered",
+  await page.getByRole("button", { name: "Cancel", exact: true }).isVisible().catch(() => false),
+);
+/*
+ * Green means "you are here", and while armed he is not on any of these — the
+ * piece he is on has no tile yet. Caught by looking at the screen rather than
+ * by a test: tile 1 said "Current" under a card saying the next photo starts
+ * piece 2.
+ */
+const armedStrip = await page.evaluate(() =>
+  [...document.querySelectorAll("button")]
+    .map((b) => b.lastElementChild?.textContent?.trim())
+    .filter((t) => t && /^\d+( Current)?$/.test(t)),
+);
+check(
+  "and no tile claims to be the one you are on",
+  !armedStrip.some((t) => t?.includes("Current")),
+  armedStrip.join(",") || "no tiles",
 );
 
 check("the next photo creates a second garment", await shoot(await garment("/tmp/b1.jpg", "#a82f4f"), "/api/capture"));
@@ -217,7 +252,7 @@ const strip = await page.evaluate(() => {
   );
 });
 check("every piece is numbered in capture order", strip[0] === "1", strip.join(","));
-check("and the one you are on says so", strip.at(-1) === "Now", strip.join(","));
+check("and the one you are on says so", strip.at(-1) === "2 Current", strip.join(","));
 check(
   "the row is labelled, so it cannot be read as the piece's photos",
   await page.getByText("This session", { exact: true }).isVisible().catch(() => false),

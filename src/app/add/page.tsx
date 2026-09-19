@@ -538,10 +538,38 @@ export default function AddPage() {
           onFiles={handleFiles}
         />
 
+        {/*
+          ARMED, AND THE PREVIOUS GARMENT HAS LEFT THE SCREEN.
+
+          "When I add new, you see it says please take another picture. The old
+          ones are still there, right? So I'm like, I don't know what to do
+          with this... when you click add one, to go to the next article of
+          clothing, then the old one should disappear, because then I just
+          don't know what the fuck is going on."
+
+          `Review` renders whatever is selected, and arming does not create a
+          draft — so the banner sat directly above the previous piece's hero,
+          its SAVED badge, its photo strip and its "In your closet" card. The
+          screen showed two states at once and presented both as current.
+
+          What stays while armed is what is still true: the camera, the pieces
+          strip (his way back, and his reassurance the earlier ones still
+          exist) and Cancel in the header. Everything else was a statement
+          about a garment he has left.
+        */}
         {pendingNew && (
-          <p className="mt-2 rounded-xl bg-sunk px-3.5 py-2.5 text-[13px] leading-snug">
-            The next photo starts a new piece.
-          </p>
+          <div className="card mt-3 flex flex-col items-center gap-2 border-dashed px-6 py-10 text-center">
+            <span className="flex size-16 items-center justify-center rounded-full bg-accent text-accent-ink">
+              <CameraGlyph className="size-8" />
+            </span>
+            <span className="text-[17px] font-semibold">
+              Piece {drafts.length + 1}
+            </span>
+            <span className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
+              The next photo starts it. Tap Cancel above to go back to piece{" "}
+              {drafts.length}.
+            </span>
+          </div>
         )}
 
         {uploadError && (
@@ -560,24 +588,41 @@ export default function AddPage() {
           more than one piece to be ambiguous about. The photos row leads with
           "Front", which is a word rather than a number.
         */}
-        {drafts.length > 1 && <p className="label mb-1 mt-3">This session</p>}
+        {/*
+          Labelled while ARMED even with a single piece: that is exactly the
+          moment this strip is the only thing on screen saying the earlier
+          pieces still exist, and an unlabelled row of tiles under a "Piece 2"
+          card is the ambiguity the label is for.
+        */}
+        {(drafts.length > 1 || pendingNew) && (
+          <p className="label mb-1 mt-3">This session</p>
+        )}
         {drafts.length > 0 && (
           <div
-            className={`scroll-row py-0.5 ${drafts.length > 1 ? "" : "mt-3"}`}
+            className={`scroll-row py-0.5 ${
+              drafts.length > 1 || pendingNew ? "" : "mt-3"
+            }`}
           >
             {drafts.map((draft, i) => (
               <Thumb
                 key={draft.key}
                 draft={draft}
                 index={i + 1}
-                on={draft.key === selected}
+                /*
+                  NOTHING IS CURRENT WHILE ARMED. Caught by looking at the
+                  screen rather than by a test: with "Next item" tapped, tile 3
+                  still said "3 Current" while the card above it said the next
+                  photo starts piece 4. Green means "you are here", and he is
+                  not there — the piece he is on has no tile yet.
+                */
+                on={!pendingNew && draft.key === selected}
                 onSelect={() => setSelected(draft.key)}
               />
             ))}
           </div>
         )}
 
-        {current && (
+        {!pendingNew && current && (
           <Review
             key={current.key}
             draft={current}
@@ -750,22 +795,29 @@ function LibraryGlyph({ className }: { className?: string }) {
  * One garment in this session's strip: which piece it is, and whether it is
  * the one you are looking at.
  *
- * THE TICK IS GONE, and that is the fix rather than a restyle. "You see those
- * check marks? That gets confusing. Because I don't know what is that related
- * to... all I see is two green boxes, two check marks."
+ * THE TICK IS GONE AND THE GREEN IS RE-POINTED. "You see those check marks?
+ * That gets confusing. Because I don't know what is that related to... all I
+ * see is two green boxes, two check marks."
  *
- * Two faults, compounding. It covered the photo — `bg-accent/85` across a 64px
- * tile leaves the garment a ghost, and recognising the piece is the
- * thumbnail's only job. And it marked the thing that never varies: since
+ * Two faults, compounding. The overlay covered the photo — `bg-accent/85`
+ * across a 64px tile leaves the garment a ghost, and recognising the piece is
+ * a thumbnail's only job. And it marked the thing that never varies: since
  * capture-first, `saved` is the RESTING STATE of every tile here, reached
  * within a second of the shutter and never left. A marker that is on for
  * everything always carries no information, while the bit that does vary —
  * which tile is current — was a 2px border at 64px on a phone.
  *
- * So: a number under every tile, in capture order, and the current one says
- * so. His words: "one and two, like put a number... first article, second
- * current article." Previous pieces dim and take a neutral ring; they are
- * done, and this is where you are.
+ * The first fix deleted the green outright and he corrected it: "I actually
+ * like the green thing because I know which one's active, versus the ones that
+ * aren't active anymore." He is right, and the correction is better than
+ * either of us had it — the colour was never the problem, what it pointed at
+ * was. So green now means THE PIECE YOU ARE ON, the finished ones go grey, and
+ * the tint is a third of the tile rather than 85% of it so the garment still
+ * reads through it.
+ *
+ * Every tile carries its number in capture order and the current one says
+ * "Current": "one and two, like put a number... first article, second current
+ * article."
  *
  * Full-bleed overlays are kept for `failed` and `busy` only — rare,
  * actionable, and therefore worth covering the photo for.
@@ -795,7 +847,7 @@ function Thumb({
     >
       <span
         className={`cutout-bg relative block size-16 overflow-hidden rounded-xl border-2 ${
-          on ? "border-accent" : "border-edge opacity-60"
+          on ? "border-accent" : "border-edge grayscale opacity-60"
         }`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -804,6 +856,23 @@ function Thumb({
           alt=""
           className="size-full object-contain p-0.5"
         />
+        {/*
+          THE GREEN STAYS, POINTED AT SOMETHING THAT VARIES. "I actually like
+          the green thing because I know which one's active, versus the ones
+          that aren't active anymore." It used to mean `saved`, which is true
+          of every tile all the time and therefore said nothing; it now means
+          the piece you are on, which is the one bit of information in this
+          row. The finished ones go grey behind it.
+
+          A THIRD OF THE TILE, NOT 85%. "The green overlay is fine as long as
+          maybe it's more opaque" — said against a complaint that the tile was
+          a flat green square with a ghost of a garment in it. Recognising the
+          piece is a thumbnail's only job, so the tint sits under the photo
+          rather than over it. Checked at 430x932, not taken on the number.
+        */}
+        {on && (
+          <span className="pointer-events-none absolute inset-0 bg-accent/30" />
+        )}
         {busy && (
           <span className="absolute inset-0 flex items-center justify-center bg-canvas/70">
             <Spinner />
@@ -830,7 +899,7 @@ function Thumb({
           on ? "font-semibold text-accent" : "text-muted"
         }`}
       >
-        {on ? "Now" : index}
+        {on ? `${index} Current` : index}
       </span>
     </button>
   );

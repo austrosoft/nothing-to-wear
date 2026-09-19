@@ -586,20 +586,32 @@ does.
   photo" against "Take photo". One control, one meaning, and the meaning
   visible before the tap.
 
-- **The session strip numbers the pieces; it does not tick them.** "You see
-  those check marks? That gets confusing. Because I don't know what is that
-  related to... all I see is two green boxes, two check marks." The tick
-  covered the photo at 85% over a 64px tile — recognising the piece is a
-  thumbnail's only job — and it marked `saved`, which since capture-first is
-  the RESTING STATE of every tile there, reached within a second of the shutter
-  and never left. A marker that is on for everything always carries no
-  information, while the bit that does vary was a 2px border.
+- **GREEN MEANS THE PIECE YOU ARE ON. Grey means done.** It used to mean
+  `saved`, which since capture-first is the RESTING STATE of every tile in that
+  strip — green within a second of the shutter and never otherwise. A marker
+  that is on for everything, always, carries no information, while the bit that
+  does vary was a 2px border at 64px on a phone. "You see those check marks?
+  That gets confusing. Because I don't know what is that related to."
 
-  So: a number under every tile in capture order, the current one captioned
-  "Now", previous ones dimmed with a neutral ring. "One and two, like put a
-  number... first article, second current article." Full-bleed overlays are
-  kept for `failed` and `busy` only — rare, actionable, worth covering a photo
-  for.
+  The first fix deleted the green and he corrected it: "I actually like the
+  green thing because I know which one's active, versus the ones that aren't
+  active anymore." The colour was never the problem; what it pointed at was.
+  The tint is now about a third of the tile rather than 85%, because
+  recognising the garment is a thumbnail's only job.
+
+  Every tile carries its number in capture order and the current one says
+  "Current" — "one and two, like put a number... first article, second current
+  article". **Nothing is current while "Next item" is armed**: the piece he is
+  on has no tile yet. Full-bleed overlays are kept for `failed` and `busy`
+  only — rare, actionable, worth covering a photo for.
+- **Arming "Next item" takes the previous garment OFF the screen.** "When I add
+  new, you see it says please take another picture. The old ones are still
+  there, right? So I'm like, I don't know what to do with this." Arming creates
+  no draft, so `Review` went on rendering the piece he had just left — hero,
+  SAVED badge, photo strip and "In your closet" card — under a banner saying
+  the next photo starts a new one. Two states at once, both presented as
+  current. What stays while armed is what is still true: the camera, the
+  session strip, and Cancel.
 - **Two strips of 64px tiles can be on this screen, and they must not be
   confusable.** The pieces in this session, and the photos of the open piece.
   Once both carry bare numbers, mistaking one for the other is the same class
@@ -1079,6 +1091,18 @@ npm run dev:lan   # 0.0.0.0 + prints LAN URL and a QR code for your phone
 npm run check     # types, lint, pipeline smoke test, production build
 npm run smoke     # pipeline only — no API key needed, costs nothing
 ```
+
+**Look at the screen before pushing a change to one.** Four legibility
+problems were reported in under an hour, on screens that passed their tests —
+a tick that hid the garment, a marker on the one state that never varies, a
+banner over a garment he had left, a tile saying "Current" for a piece he was
+not on. Every one is obvious in a screenshot and invisible to an assertion,
+because a test checks that an element is THERE, not what it asserts.
+
+So for each element on a changed screen, ask what it claims and whether the
+thing that VARIES is the thing that is loudest. His words: "It's looking
+better, but we gotta work on some polish here. Like you really need to think
+about the user experience."
 
 To review the UI at real device sizes:
 
