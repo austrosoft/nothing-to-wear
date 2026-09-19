@@ -425,6 +425,34 @@ visible. It is now 173px. That is the standard.
   pixels: it exists only while work is outstanding, and making background
   labelling visible is the whole reason the capture loop is allowed to be
   asynchronous.
+- **Text is typed on a screen of its own — ALL text, no exceptions.** "Anywhere
+  we edit text, new screen, click back." `LongText` for prose, `ShortText` for a
+  word or two, both from `components/LongText.tsx`; there is no inline text
+  input left in a form. The first pass kept name, brand, material, size and
+  subcategory inline on the reasoning that a full-screen push to type "M" is
+  slower than typing it — and that reasoning lost, because NAME is the field his
+  screenshot had focused with the keyboard over the category chips and "Save
+  changes" floating between them. A rule with exceptions is a rule nobody can
+  predict.
+
+  It is a LAYER, not a route, and that is load-bearing: a real navigation
+  remounts the form and throws away every unsaved change beside the field being
+  edited. `history.pushState` on open is what makes the back gesture close the
+  layer instead of leaving the garment.
+
+  **Back accepts into the form; it does not write.** The page's own "Save
+  changes" stays the single commit — "you click back and it's not fully saved
+  until you click save". Two saves with different meanings on one screen is its
+  own confusion, and a text field that writes through while the category chip
+  beside it does not is an inconsistency nobody can reason about later.
+
+  The two excluded are search fields — the closet's and the item picker's —
+  because you need to see results WHILE typing, and a full screen hides the only
+  thing the field is for.
+
+```bash
+node testing/longtext-flow.mjs   # both field kinds: back accepts, back does not write, Save commits
+```
 - **Inputs are 16px, always.** `globals.css` sets this on `input`, `textarea`
   and `select`. Override it and iOS Safari zooms the page on focus and never
   zooms back. This is the single most important rule in the stylesheet.

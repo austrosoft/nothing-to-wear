@@ -1,6 +1,6 @@
 "use client";
 
-import LongText from "./LongText";
+import LongText, { ShortText } from "./LongText";
 
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -98,50 +98,24 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         : [...value.seasons, season],
     );
 
-  /**
-   * Enter and Escape on a phone keyboard.
+  /*
+   * There is deliberately no Enter/Escape handler here any more.
    *
-   * Every text field here already carries enterKeyHint="done", so iOS paints a
-   * Done key — and nothing was listening for it, so pressing it did nothing and
-   * the keyboard stayed up over whatever you were trying to read next. Blurring
-   * is what actually lowers it.
-   *
-   * One handler on the wrapper rather than a prop on every field, because
-   * keydown bubbles and the alternative is remembering to wire this up on each
-   * input somebody adds later — which is exactly how it came to be missing.
-   *
-   * Enter is deliberately ignored inside a textarea: styleDescription is prose,
-   * and there a return means a new line, not "I am finished". Escape lowers the
-   * keyboard without reverting anything — undo is a different feature, and
-   * silently discarding what someone just typed is a worse bug than the one
-   * being fixed.
+   * It existed because iOS paints a Done key on every text input and nothing
+   * was listening, so pressing it left the keyboard up over the form. There are
+   * now no text inputs in this form at all — every one of them opens on its own
+   * screen, which owns its own Enter and Escape — so a handler here would be
+   * code kept alive for a case that cannot occur.
    */
-  const dismissOnDone = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    const tag = target.tagName;
-    if (tag !== "INPUT" && tag !== "TEXTAREA") return;
-    if (e.key === "Escape" || (e.key === "Enter" && tag === "INPUT")) {
-      e.preventDefault();
-      target.blur();
-    }
-  };
-
   return (
-    <div className="space-y-4" onKeyDown={dismissOnDone}>
-      <div>
-        <label className="label" htmlFor={id("name")}>
-          Name
-        </label>
-        <input
-          id={id("name")}
-          className="field"
-          value={value.name}
-          enterKeyHint="done"
-          autoCapitalize="sentences"
-          onChange={(e) => set("name", e.target.value)}
-          placeholder="Navy linen button-down"
-        />
-      </div>
+    <div className="space-y-4">
+      <ShortText
+        id={id("name")}
+        label="Name"
+        value={value.name}
+        placeholder="Navy linen button-down"
+        onChange={(v) => set("name", v)}
+      />
 
       <div>
         <span className="label">Category</span>
@@ -222,22 +196,39 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
             />
           )}
 
-          <Text
+          {/* Same screen as the prose fields. A rule with exceptions is a rule
+              nobody can predict, and these are the ones typed while standing in
+              front of a wardrobe with the keyboard up. */}
+          <ShortText
             id={id("sub")}
             label="Type"
             value={value.subcategory}
             placeholder="oxford shirt"
+            autoCapitalize="none"
             onChange={(v) => set("subcategory", v)}
           />
-          <Text id={id("brand")} label="Brand" value={value.brand} onChange={(v) => set("brand", v)} />
-          <Text
+          <ShortText
+            id={id("brand")}
+            label="Brand"
+            value={value.brand}
+            autoCapitalize="words"
+            onChange={(v) => set("brand", v)}
+          />
+          <ShortText
             id={id("material")}
             label="Material"
             value={value.material}
             placeholder="cotton, wool blend"
+            autoCapitalize="none"
             onChange={(v) => set("material", v)}
           />
-          <Text id={id("size")} label="Size" value={value.size} onChange={(v) => set("size", v)} />
+          <ShortText
+            id={id("size")}
+            label="Size"
+            value={value.size}
+            autoCapitalize="none"
+            onChange={(v) => set("size", v)}
+          />
           <Select
             id={id("pattern")}
             label="Pattern"
@@ -487,36 +478,6 @@ function Segmented({
           );
         })}
       </div>
-    </div>
-  );
-}
-
-function Text({
-  id,
-  label,
-  value,
-  placeholder,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder?: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div>
-      <label className="label" htmlFor={id}>
-        {label}
-      </label>
-      <input
-        id={id}
-        className="field"
-        value={value}
-        placeholder={placeholder}
-        autoCapitalize="none"
-        onChange={(e) => onChange(e.target.value)}
-      />
     </div>
   );
 }

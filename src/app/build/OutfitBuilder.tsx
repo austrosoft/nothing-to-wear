@@ -1,6 +1,6 @@
 "use client";
 
-import LongText from "@/components/LongText";
+import LongText, { ShortText } from "@/components/LongText";
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
@@ -328,41 +328,30 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
         }
       >
         <div className="space-y-3 pt-1">
-          <div>
-            <label className="label" htmlFor="outfit-name">
-              Name
-            </label>
-            <input
-              id="outfit-name"
-              className="field"
-              value={name}
-              placeholder={suggestedName}
-              onChange={(e) => {
-                setName(e.target.value);
-                setState("idle");
-              }}
-            />
-          </div>
+          {/* All three on their own screen. The note is the one that routinely
+              runs past a line, but a name and an occasion still raise a keyboard
+              over the board you are naming — and one behaviour everywhere beats
+              a rule with exceptions. Back accepts into the form; Save commits. */}
+          <ShortText
+            id="outfit-name"
+            label="Name"
+            value={name}
+            placeholder={suggestedName}
+            onChange={(v) => {
+              setName(v);
+              setState("idle");
+            }}
+          />
 
-          <div>
-            <label className="label" htmlFor="outfit-occasion">
-              Occasion
-            </label>
-            <input
-              id="outfit-occasion"
-              className="field"
-              value={occasion}
-              placeholder="dinner, work, a long flight…"
-              onChange={(e) => setOccasion(e.target.value)}
-            />
-          </div>
+          <ShortText
+            id="outfit-occasion"
+            label="Occasion"
+            value={occasion}
+            placeholder="dinner, work, a long flight…"
+            autoCapitalize="none"
+            onChange={setOccasion}
+          />
 
-          {/*
-            The one field here that routinely runs past a line — how a thing is
-            worn is a sentence, where a name and an occasion are a word or two.
-            Same full-screen editor as the garment's prose fields, and the same
-            rule: back accepts into the form, Save commits.
-          */}
           <LongText
             id="outfit-note"
             label="Note"

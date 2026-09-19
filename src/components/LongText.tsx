@@ -3,17 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * A prose field that opens full screen to be typed into.
+ * Text is typed on a screen of its own. Nothing shares it with the keyboard.
+ *
+ * His instruction, twice: "anywhere we edit text, new screen, click back".
  *
  * On a 430x932 phone the keyboard leaves roughly 300px, and a form with a
- * sticky Save, a category row and a textarea inside that is fighting itself:
- * his screenshot had "Save changes" sitting on top of the category chips with
- * the row above them clipped. Editing two sentences about a pair of sneakers
+ * sticky Save, a category row and a field inside that is fighting itself: his
+ * screenshot of the edit screen with NAME focused has the keyboard covering the
+ * category chips entirely and "Save changes" floating between the two. Editing
+ * two sentences about a pair of sneakers, or correcting one word of a name,
  * should not require winning a fight for space.
  *
- * So: a preview and an Edit control inline, and the typing happens on a screen
- * of its own. His description, and the same thing iOS Settings and Contacts do
- * with a sub-field pushed out of a form that has its own Save.
+ * SHORT FIELDS GET THIS TOO, and that is a reversal. The first pass reasoned
+ * that a full-screen push to type "M" into Size is slower than typing it, and
+ * left name, brand, material, size and subcategory inline. That reasoning is
+ * fine in the abstract and wrong in his hand: NAME is the field his screenshot
+ * has focused, it is the one the app asks you to check after every photo, and a
+ * rule with exceptions is a rule nobody can predict. One behaviour everywhere.
  *
  * A LAYER, NOT A ROUTE, and that is the load-bearing decision. A real
  * navigation would throw away the rest of the unsaved form — change the
@@ -29,24 +35,40 @@ import { useEffect, useRef, useState } from "react";
  * later. Dominik endorsed this: "You click back and it's not fully saved until
  * you click save."
  */
-export default function LongText({
-  id,
-  label,
-  hint,
-  value,
-  placeholder,
-  onChange,
-}: {
+interface FieldProps {
   id: string;
   label: string;
   hint?: string;
   value: string;
   placeholder?: string;
   onChange: (next: string) => void;
-}) {
+  /** iOS keyboard capitalisation. Names are sentences; sizes and brands are not. */
+  autoCapitalize?: "none" | "sentences" | "words";
+}
+
+/** Prose: a textarea, and a preview that can run to two lines. */
+export default function LongText(props: FieldProps) {
+  return <TextField {...props} multiline />;
+}
+
+/** A word or two: a single-line input, and a preview that truncates. */
+export function ShortText(props: FieldProps) {
+  return <TextField {...props} />;
+}
+
+function TextField({
+  id,
+  label,
+  hint,
+  value,
+  placeholder,
+  onChange,
+  autoCapitalize = "sentences",
+  multiline = false,
+}: FieldProps & { multiline?: boolean }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
 
   function start() {
     setDraft(value);
@@ -103,18 +125,23 @@ export default function LongText({
       </label>
 
       {/*
-        A button, not a textarea. Tapping it opens the editor rather than
-        putting a keyboard under a box too small to use — which is the whole
-        complaint. `min-h-11` keeps it a real tap target even when empty.
+        A button, not an input. Tapping it opens the editor rather than putting
+        a keyboard under a box the form is about to hide — which is the whole
+        complaint. `min-h-11` keeps it a real tap target even when empty, and
+        `data-field` is the stable hook the browser tests reach for, because the
+        ids here come from useId() and change every render.
       */}
       <button
         type="button"
         id={id}
+        data-field={label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}
         onClick={start}
         className="field flex min-h-11 w-full items-start gap-2 text-left active:bg-sunk"
       >
         <span
-          className={`line-clamp-2 flex-1 text-[15px] leading-snug ${value ? "" : "text-muted"}`}
+          className={`flex-1 text-[15px] leading-snug ${multiline ? "line-clamp-2" : "truncate"} ${
+            value ? "" : "text-muted"
+          }`}
         >
           {value || placeholder || "Nothing yet"}
         </span>
@@ -156,14 +183,42 @@ export default function LongText({
             useKeyboardInset; where the browser shrinks the layout viewport
             instead, it reads 0 and dvh has already done the work.
           */}
-          <textarea
-            ref={area}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={placeholder}
-            className="w-full flex-1 resize-none bg-canvas px-4 py-3 text-[16px] leading-relaxed outline-none"
-            style={{ marginBottom: "var(--kb, 0px)" }}
-          />
+          {multiline ? (
+            <textarea
+              ref={area as React.RefObject<HTMLTextAreaElement>}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={placeholder}
+              autoCapitalize={autoCapitalize}
+              className="w-full flex-1 resize-none bg-canvas px-4 py-3 text-[16px] leading-relaxed outline-none"
+              style={{ marginBottom: "var(--kb, 0px)" }}
+            />
+          ) : (
+            /*
+             * A single line does not want the rest of the screen, so it keeps
+             * its own height and the space below it stays empty. Enter accepts:
+             * on one line a return has no other meaning, and enterKeyHint puts
+             * "done" on the key it is already pointing at.
+             */
+            <div className="flex-1" style={{ marginBottom: "var(--kb, 0px)" }}>
+              <input
+                ref={area as React.RefObject<HTMLInputElement>}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    accept();
+                  }
+                }}
+                placeholder={placeholder}
+                autoCapitalize={autoCapitalize}
+                autoCorrect="off"
+                enterKeyHint="done"
+                className="w-full bg-canvas px-4 py-3 text-[16px] leading-relaxed outline-none"
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

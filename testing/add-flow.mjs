@@ -110,23 +110,32 @@ check(
 );
 
 // The thing this change is for.
-const addNext = page.getByText("Add next", { exact: true });
+/*
+ * "Add next item", not "Add next". The button was renamed in b2e12ba — he read
+ * the old label as "another angle of this garment" — and this selector was not,
+ * so the check has been failing ever since on a string that no longer exists.
+ * An assertion nobody re-read is how a test stops measuring the product and
+ * starts measuring its own history.
+ */
+const addNext = page.getByText("Add next item", { exact: true });
 const done = page.getByRole("link", { name: "Done", exact: true });
-check("'Add next' is offered after saving", await addNext.isVisible().catch(() => false));
+const angle = page.getByText("Another angle of this piece", { exact: true });
+check("'Another angle of this piece' is offered after saving", await angle.isVisible().catch(() => false));
+check("'Add next item' is offered after saving", await addNext.isVisible().catch(() => false));
 check("'Done' is offered after saving", await done.isVisible().catch(() => false));
 
 // Both have to be reachable by thumb, not just present in the DOM.
-for (const [label, loc] of [["Add next", addNext], ["Done", done]]) {
+for (const [label, loc] of [["Another angle", angle], ["Add next item", addNext], ["Done", done]]) {
   const box = await loc.boundingBox().catch(() => null);
   const vh = page.viewportSize().height;
   check(`'${label}' is on screen and tappable`, !!box && box.y >= 0 && box.y + box.height <= vh && box.height >= 40,
     box ? `y=${Math.round(box.y)} h=${Math.round(box.height)} viewport=${vh}` : "no box");
 }
 
-// "Add next" must actually open the picker, not just look like it does.
+// "Add next item" must actually open the picker, not just look like it does.
 const chooser = page.waitForEvent("filechooser", { timeout: 5000 }).then(() => true).catch(() => false);
 await addNext.click();
-check("'Add next' opens the photo picker", await chooser);
+check("'Add next item' opens the photo picker", await chooser);
 
 // And "Done" must land in the closet with the garment in it.
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });

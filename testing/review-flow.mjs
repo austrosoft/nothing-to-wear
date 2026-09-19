@@ -92,7 +92,25 @@ await page.waitForTimeout(800);
 const remaining = await page.getByText(/\d+ left/).first().textContent().catch(() => "");
 check("the deck shows one garment with a count", /\d+ left/.test(remaining ?? ""), remaining ?? "none");
 
+/*
+ * Walk past the failed reads first.
+ *
+ * The deck puts garments the model could not read at the FRONT — they need a
+ * name, which is more urgent than confirming a label — so on any closet that
+ * has some, the first card offers "Name it" and not "Looks right". This test
+ * used to assume its own three garments were at the top, which was true only on
+ * a data directory with no failed reads in it, and false the moment it ran
+ * after capture-loop or add-flow. That is an assertion about the fixture
+ * wearing the clothes of an assertion about the app.
+ */
 const looksRight = page.getByRole("button", { name: /looks right/i }).first();
+const skip = page.getByRole("button", { name: /skip for now/i });
+for (let i = 0; i < 20; i++) {
+  if (await looksRight.isVisible().catch(() => false)) break;
+  if (!(await skip.isVisible().catch(() => false))) break;
+  await skip.click();
+  await page.waitForTimeout(150);
+}
 check("agreeing is one tap", await looksRight.isVisible().catch(() => false));
 /*
  * Wait for the WRITE, not for a duration.

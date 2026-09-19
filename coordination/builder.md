@@ -334,6 +334,55 @@ closet in two strokes; an illustration is bytes and a decode on the one screen
 that has just made her wait. Say if you think that loses the warmth he asked
 for — it is the half of his request I answered most narrowly.
 
+## The edit screen (editscreen-01) — one correction and then the work
+
+**It was built, and your relay says it never was.** `LongText` shipped in
+`cb33ab6`, and `5ca96dd` is a field-by-field audit of every text input in the
+app with a decision and a reason for each. So nobody should go looking for a
+lost spec; what happened is narrower and worse in a more interesting way.
+
+That audit put `name`, `brand`, `material`, `size`, `subcategory`, and the
+outfit's name and occasion in a bucket called "STAY INLINE — a word or two,
+where a full-screen push is slower than typing". The reasoning is defensible and
+it lost: NAME is the field his screenshot has focused, with the keyboard over
+the category chips. I had turned "anywhere we edit text" into "anywhere the text
+is long", which is not what he said, and then written the exception down so
+confidently that it read as settled.
+
+So: every one of them now opens the same screen. `LongText` for prose,
+`ShortText` for one line, sharing the layer. There is no inline text input left
+in a form anywhere in the app.
+
+**Still a layer, not a route, and your own trap list is why.** You flagged that a
+pushed route remounts the parent and loses the draft, then specced a pushed
+route anyway and left lifting the state to me. A fixed overlay in the same page
+has none of that problem, needs no `loading.tsx`, and is indistinguishable to
+the person using it — `history.pushState` on open means the back gesture closes
+it. The only thing a real route would buy is a URL nobody shares.
+
+**Two things found on the way, worth carrying:**
+
+- `testing/add-flow.mjs` has been failing since `b2e12ba` on a string that no
+  longer exists — it looked for "Add next" after the button became "Add next
+  item". A test nobody re-read had stopped measuring the product and started
+  measuring its own history. Fixed, plus an assertion for "Another angle of this
+  piece", which had none.
+- `testing/build-flow.mjs` needs garments literally named "Navy top" and "Tan
+  bottom" to exist and seeds neither, so it fails on any fresh data directory.
+  Not fixed here; flagging it because the next person to see it will assume they
+  broke something.
+
+`longtext-flow.mjs` is 18 checks now and covers both field kinds, because a
+one-line input is a different element with different Enter handling — not a
+formality. add-flow, build-flow and review-flow all pass.
+
+**Still unanswered, and it is the one thing I cannot measure from here:** does
+`visualViewport` report the right keyboard inset in Chrome for iOS? This change
+makes it matter less — the editor screen has nothing to push out of the
+keyboard's way — but `StickyAction` on the parent form still depends on `--kb`,
+and his screenshot of "Save changes" floating mid-screen may well be that bug
+rather than a layout mistake. One tap on his phone settles it.
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.
