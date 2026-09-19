@@ -1283,6 +1283,55 @@ npm run check     # types, lint, pipeline smoke test, production build
 npm run smoke     # pipeline only — no API key needed, costs nothing
 ```
 
+**The screens do not change unless somebody meant them to.** His words: "the
+visuals don't change unless we want to". Sixteen baselines — eight screens,
+light and dark, at 430x932 — live in `testing/baselines/` and are committed.
+
+```bash
+npm run visual:server     # a dev server on 3400 with the build stamp PINNED
+npm run visual            # compare
+npm run visual selftest   # capture twice; they must be pixel-identical
+npm run visual update     # re-take them, once you have looked at the diff
+```
+
+**DETERMINISM IS THE WHOLE PROBLEM.** A harness that cries wolf is worse than
+none: the second time a red diff is a false alarm, everyone stops looking, and
+then it never catches anything again. `selftest` is the guard — two captures
+of the same server must be pixel-identical — and it found all three sources
+before any baseline was taken:
+
+- **The build stamp.** `PageHeader` prints the commit and time at the foot of
+  EVERY page, so unpinned baselines differ on every single commit. An explicit
+  `CLOTHER_VERSION` now wins in `next.config.ts`, and the harness REFUSES to
+  run against a server reporting anything else. The check is in the script
+  rather than a README because a README does not fail.
+- **The account.** `testing/session.mjs` mints a fresh account per run with a
+  timestamp in the address — right there, where shared state would make "B's
+  closet is empty" unassertable, and wrong here, because `/account` prints the
+  email. One fixed fixture account instead.
+- **The renditions.** Building the closet DURING the first pass caught the
+  cards before their `card` renditions existed, so run one was placeholders
+  and run two was garments — a 37% difference. The fixture is finished,
+  renditions requested and all, before the browser is pointed at anything.
+
+**It signs in ONCE and reuses the cookie**, because signing in per context
+burns the login limiter: ten attempts per fifteen minutes on one address, and
+a run needs three. Two runs and the fixture locks itself out, which reads as a
+broken password. The limiter was doing its job; the harness was the thing
+behaving like an attacker.
+
+**A check that cannot fail is the thing this is guarding against, so prove it
+fails.** The first perturbation used to test it — shrinking a `text-[Npx]` in
+`ItemCard` — hit the "No photo" placeholder, which never renders for a garment
+that has one, and sixteen screens came back "unchanged" against a real source
+change. Perturb something that is ON the screen: moving the garment name from
+13px to 15px moves 3.96% of the closet's pixels. Do this again after changing
+the harness.
+
+`scripts/shots.mjs` never signs in, so every page it claimed to shoot was in
+fact the login redirect. It is still useful for the sizes it covers and the
+horizontal-overflow check; do not build a regression suite on it.
+
 **Look at the screen before pushing a change to one.** Four legibility
 problems were reported in under an hour, on screens that passed their tests —
 a tick that hid the garment, a marker on the one state that never varies, a

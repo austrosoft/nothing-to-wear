@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && eslint && npm run smoke && npm run guard:cutout && next build",
     "smoke": "CLOTHER_DATA_DIR=/tmp/clother-smoke CLOTHER_ACCOUNT=main tsx scripts/smoke.ts",
+    "visual:server": "CLOTHER_DATA_DIR=/tmp/clother-visual CLOTHER_INVITE_CODE=test-invite CLOTHER_VERSION=visual-baseline next dev -p 3400",
+    "visual": "node scripts/visual.mjs",
     "recut": "CLOTHER_ACCOUNT=main tsx scripts/recut.ts",
     "guard:cutout": "CLOTHER_ACCOUNT=main tsx scripts/cutout-isolation.mts"
   },

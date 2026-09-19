@@ -44,6 +44,17 @@ function lanOrigins() {
  */
 function buildStamp() {
   /*
+   * AN EXPLICIT `CLOTHER_VERSION` WINS, and the visual baselines are why it
+   * has to. `PageHeader` prints this stamp at the foot of every page, so a
+   * baseline screenshot taken against a real commit hash differs on every
+   * single commit — which would make the whole visual suite cry wolf within a
+   * day, and a suite nobody trusts catches nothing. `npm run visual:server`
+   * pins it; see scripts/visual.mjs.
+   */
+  const explicit = process.env.CLOTHER_VERSION?.trim();
+  if (explicit) return explicit;
+
+  /*
    * A deploy platform builds from a tarball, not a git checkout, so `git
    * rev-parse` fails there and the stamp read "nogit" in production — which is
    * the one place it matters. Chasing "is the fix actually live?" without an
