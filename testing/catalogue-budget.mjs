@@ -48,7 +48,9 @@ const { clip, descriptionAllowance } = await import(
 
 let failures = 0;
 const check = (label, ok, detail) => {
-  console.log(`${ok ? "  ok  " : "  FAIL"}  ${label}${detail ? `\n          ${detail}` : ""}`);
+  console.log(
+    `${ok ? "  ok  " : "  FAIL"}  ${label}${detail ? `\n          ${detail}` : ""}`,
+  );
   if (!ok) failures++;
 };
 
@@ -67,18 +69,33 @@ console.log(`blazer description: ${BLAZER.length} chars\n`);
 console.log("a seven-garment closet");
 
 const small = descriptionAllowance(7);
-check("allowance is the whole description, not 260", small >= BLAZER.length, `allowance ${small}`);
+check(
+  "allowance is the whole description, not 260",
+  small >= BLAZER.length,
+  `allowance ${small}`,
+);
 const sent = clip(BLAZER, small);
-check("the sentence survives whole", sent.includes("sharpens a slip dress or tailored trousers"));
+check(
+  "the sentence survives whole",
+  sent.includes("sharpens a slip dress or tailored trousers"),
+);
 check("nothing was cut", !sent.endsWith("…"));
 
 console.log("\na full catalogue");
 
 const full = descriptionAllowance(120);
-check("floors at the old 260, so the token ceiling does not move", full === 260, `allowance ${full}`);
+check(
+  "floors at the old 260, so the token ceiling does not move",
+  full === 260,
+  `allowance ${full}`,
+);
 const cut = clip(BLAZER, full);
 check("something had to go", cut.length <= full);
-check("but not mid-word", !/\s\S{1,3}…$/.test(cut) && !/[a-z]…$/.test(cut.replace(/\.\s*…$/, "")), cut.slice(-48));
+check(
+  "but not mid-word",
+  !/\s\S{1,3}…$/.test(cut) && !/[a-z]…$/.test(cut.replace(/\.\s*…$/, "")),
+  cut.slice(-48),
+);
 check(
   "it ends at a sentence, not inside one",
   cut.endsWith(".") || cut.endsWith("…"),
@@ -102,13 +119,63 @@ const oldClip = (text, max) => {
 };
 const was = oldClip(BLAZER, 260);
 check("it cut inside a word", /[a-z]…$/.test(was), was.slice(-40));
-check("keeping the half that recommends it with jeans", was.includes("so it lifts"));
-check("and dropping the half about dresses and trousers", !was.includes("sharpens"));
+check(
+  "keeping the half that recommends it with jeans",
+  was.includes("so it lifts"),
+);
+check(
+  "and dropping the half about dresses and trousers",
+  !was.includes("sharpens"),
+);
 
 console.log("\nedge cases");
-check("an empty catalogue does not divide by zero", descriptionAllowance(0) === 260);
-check("short text is returned untouched", clip("Navy crewneck.", 260) === "Navy crewneck.");
+check(
+  "an empty catalogue does not divide by zero",
+  descriptionAllowance(0) === 260,
+);
+check(
+  "short text is returned untouched",
+  clip("Navy crewneck.", 260) === "Navy crewneck.",
+);
 check("whitespace is still flattened", clip("a\n\n  b", 260) === "a b");
+
+/* ---------------------------------------------------------------- *
+ * What the stylist is actually told about a garment
+ * ---------------------------------------------------------------- */
+
+/*
+ * `serialiseItem` is the ONLY thing the stylist reads about a piece, so a
+ * field missing from it is a field the app collects and never uses. `fit` was
+ * exactly that: the vision pass writes it on every photo, the column stores
+ * it, the repo carries it, and the catalogue line left it out — so outfits
+ * were assembled blind to silhouette while the model that judged it sat one
+ * table over.
+ *
+ * Read off the real source rather than by running it, because the function
+ * closes over the taxonomy's label maps. That is weaker than executing it and
+ * it is the right weak check: what is being guarded is that a FIELD IS
+ * MENTIONED AT ALL, which is a thing source can answer.
+ */
+console.log("\nthe catalogue line");
+const line = src.slice(src.indexOf("function serialiseItem("));
+const body = line.slice(0, line.indexOf("\n}"));
+
+for (const field of [
+  "item.category",
+  "item.fit",
+  "item.warmth",
+  "item.formality",
+]) {
+  check(
+    `the stylist is told ${field.replace("item.", "")}`,
+    body.includes(field),
+  );
+}
+check(
+  "an unset fit is not guessed at",
+  /item\.fit \?\? "unstated"/.test(body),
+  "most garments predate the field; defaulting to 'regular' reads our default back as her wardrobe",
+);
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

@@ -176,6 +176,27 @@ outfits and the effort are parameters.
   check: names are built from colours and materials, so any substring match
   against catalogue garments flags "Olive Silk, Dark Leather" the moment a
   garment called "olive silk shirt" exists in another slot.
+- **`fit` IS ON THE CATALOGUE LINE, and it was not for a long time.** The
+  vision pass writes `items.fit` on every photo, the column stores it and the
+  repo carries it — and `serialiseItem`, the only thing the stylist ever reads
+  about a garment, left it out. So the app asked a model to judge silhouette,
+  kept the answer, and then assembled outfits blind to it. That is the
+  `style_for` trap one row over: a field that influences nothing is worse than
+  no field, because everyone assumes it works.
+
+  Silhouette is also the half of "do these go together" that colour and
+  formality cannot carry — oversized over relaxed is a different outfit from
+  slim over slim in the same colours at the same formality.
+
+  An unset fit reads "unstated", never a guess. Most garments predate the
+  field, and defaulting them to "regular" would be the model reading OUR
+  default back as her wardrobe.
+
+  **The vocabulary is a separate, unmade decision.** `FITS` is seven
+  category-blind words, so a bootcut jean and a flowy skirt both come out
+  "relaxed". Widening it means widening a closed vocabulary that appears in
+  her filters, which is his taste call, not a refactor.
+
 - **The catalogue's description budget is spread, not per garment.** It was a
   flat 260 characters each, which is right at 120 garments and was the bug at
   seven: every description is longer than that, so every line was cut, and a

@@ -53,7 +53,10 @@ const QUICK_MODEL = "claude-sonnet-5";
  * Keyed by the union in `depths.ts`, so a new row there — "think harder",
  * "five options" — fails the build until it is answered here.
  */
-const DEPTH_CONFIG: Record<StylistDepth, { model: string; effort: "low" | "high"; maxTokens: number }> = {
+const DEPTH_CONFIG: Record<
+  StylistDepth,
+  { model: string; effort: "low" | "high"; maxTokens: number }
+> = {
   // 2000 is generous for one outfit and a sentence; it exists to stop a runaway
   // rather than to shape the answer.
   quick: { model: QUICK_MODEL, effort: "low", maxTokens: 2000 },
@@ -100,7 +103,10 @@ const MIN_DESCRIPTION_CHARS = 260;
 
 function descriptionAllowance(catalogueSize: number) {
   if (catalogueSize <= 0) return MIN_DESCRIPTION_CHARS;
-  return Math.max(MIN_DESCRIPTION_CHARS, Math.floor(DESCRIPTION_BUDGET_CHARS / catalogueSize));
+  return Math.max(
+    MIN_DESCRIPTION_CHARS,
+    Math.floor(DESCRIPTION_BUDGET_CHARS / catalogueSize),
+  );
 }
 
 /** Head to toe with jewellery and a bag is about eight. Twelve is a runaway. */
@@ -125,10 +131,14 @@ const WEAR_NOTE_WINDOW = 10;
  * ------------------------------------------------------------------ */
 
 const ProposedPieceSchema = z.object({
-  itemId: z.string().describe("The id of a garment, copied exactly from the catalogue."),
+  itemId: z
+    .string()
+    .describe("The id of a garment, copied exactly from the catalogue."),
   slot: z
     .enum([...OUTFIT_SLOTS])
-    .describe("Where this piece sits in the look. Must match the garment's category."),
+    .describe(
+      "Where this piece sits in the look. Must match the garment's category.",
+    ),
   styleNote: z
     .string()
     .nullable()
@@ -339,9 +349,38 @@ const SEASON_WORDS: Record<Season, string[]> = {
 
 const FORMALITY_WORDS: Record<number, string[]> = {
   1: ["lounge", "loungewear", "pyjama", "pajama", "sofa", "duvet", "hungover"],
-  2: ["casual", "errand", "errands", "weekend", "relaxed", "chill", "coffee", "walk", "school run"],
-  3: ["smart casual", "dinner", "date", "drinks", "brunch", "party", "birthday", "cute", "pretty"],
-  4: ["work", "office", "business", "interview", "meeting", "presentation", "dressy", "smart"],
+  2: [
+    "casual",
+    "errand",
+    "errands",
+    "weekend",
+    "relaxed",
+    "chill",
+    "coffee",
+    "walk",
+    "school run",
+  ],
+  3: [
+    "smart casual",
+    "dinner",
+    "date",
+    "drinks",
+    "brunch",
+    "party",
+    "birthday",
+    "cute",
+    "pretty",
+  ],
+  4: [
+    "work",
+    "office",
+    "business",
+    "interview",
+    "meeting",
+    "presentation",
+    "dressy",
+    "smart",
+  ],
   5: ["formal", "black tie", "gala", "wedding", "ceremony", "opera", "funeral"],
 };
 
@@ -369,7 +408,10 @@ export function deriveHints(request: string): RequestHints {
   let formality: number | null = null;
   for (const [level, label] of Object.entries(FORMALITY_LABELS)) {
     const n = Number(level);
-    if (text.includes(label.toLowerCase()) || matches(text, FORMALITY_WORDS[n] ?? [])) {
+    if (
+      text.includes(label.toLowerCase()) ||
+      matches(text, FORMALITY_WORDS[n] ?? [])
+    ) {
       // Later (dressier) matches win: "casual dinner at a formal venue" is formal.
       formality = formality === null ? n : Math.max(formality, n);
     }
@@ -392,7 +434,8 @@ function relevance(item: Item, hints: RequestHints): number {
 
   if (hints.formality !== null) {
     const distance = Math.abs(item.formality - hints.formality);
-    score += distance === 0 ? 2 : distance === 1 ? 1 : distance === 2 ? -0.5 : -2;
+    score +=
+      distance === 0 ? 2 : distance === 1 ? 1 : distance === 2 ? -0.5 : -2;
   }
 
   if (hints.warmth !== null) {
@@ -434,7 +477,9 @@ export function selectCandidates(
   hints: RequestHints,
   limit = CATALOGUE_LIMIT,
 ): Item[] {
-  const wearable = items.filter((item) => CATEGORY_TO_SLOT[item.category as Category]);
+  const wearable = items.filter(
+    (item) => CATEGORY_TO_SLOT[item.category as Category],
+  );
   if (wearable.length <= limit) return wearable;
 
   const scored = new Map<string, number>(
@@ -458,7 +503,9 @@ export function selectCandidates(
   const taken = new Set<string>();
 
   // Round-robin: slot by slot, best first, until the ranked budget is spent.
-  const queues = OUTFIT_SLOTS.map((slot) => bySlot.get(slot) ?? []).filter((q) => q.length);
+  const queues = OUTFIT_SLOTS.map((slot) => bySlot.get(slot) ?? []).filter(
+    (q) => q.length,
+  );
   for (let depth = 0; chosen.length < rankedBudget; depth++) {
     const before = chosen.length;
     for (const queue of queues) {
@@ -477,7 +524,11 @@ export function selectCandidates(
   const room = limit - chosen.length;
   if (room > 0 && leftovers.length) {
     const stride = Math.max(1, Math.floor(leftovers.length / room));
-    for (let i = 0; i < leftovers.length && chosen.length < limit; i += stride) {
+    for (
+      let i = 0;
+      i < leftovers.length && chosen.length < limit;
+      i += stride
+    ) {
       chosen.push(leftovers[i]);
       taken.add(leftovers[i].id);
     }
@@ -503,7 +554,11 @@ function clip(text: string, max: number) {
   if (flat.length <= max) return flat;
 
   const head = flat.slice(0, max);
-  const sentence = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
+  const sentence = Math.max(
+    head.lastIndexOf(". "),
+    head.lastIndexOf("! "),
+    head.lastIndexOf("? "),
+  );
   // Only if it leaves most of the allowance used — one sentence out of four is
   // worse than a clean word break near the limit.
   if (sentence >= max * 0.6) return flat.slice(0, sentence + 1);
@@ -524,11 +579,33 @@ function serialiseItem(item: Item, descriptionChars: number): string {
     item.id,
     item.name,
     item.category,
+    /*
+     * FIT, WHICH THE MODEL WROTE AND THEN COULD NOT SEE.
+     *
+     * `items.fit` is filled by the vision pass on every photo and carried
+     * through the repo, and this line — the only thing the stylist reads
+     * about a garment — never included it. So the app asked a model to judge
+     * silhouette, stored the answer, and then assembled outfits blind to it.
+     *
+     * That is the `style_for` trap one row over: a field that influences
+     * nothing is worse than no field, because everybody assumes it works.
+     * Silhouette is also the half of "does this go together" that colour and
+     * formality cannot carry — oversized over relaxed is a different outfit
+     * from slim over slim in the same colours at the same formality.
+     *
+     * Next to the category, because the two are one fact about shape. Labelled
+     * rather than positional, matching `f2`/`w3`, and "unstated" rather than a
+     * guess: most garments predate the field, and inventing "regular" for them
+     * would be the model reading our default back as her wardrobe.
+     */
+    `fit ${item.fit ?? "unstated"}`,
     colors,
     `f${item.formality} ${FORMALITY_LABELS[item.formality]?.toLowerCase() ?? "?"}`,
     `w${item.warmth} ${WARMTH_LABELS[item.warmth]?.toLowerCase() ?? "?"}`,
     seasons,
-    item.styleDescription ? clip(item.styleDescription, descriptionChars) : "no description",
+    item.styleDescription
+      ? clip(item.styleDescription, descriptionChars)
+      : "no description",
   ].join(" | ");
 }
 
@@ -558,7 +635,9 @@ export function outfitSignature(pieces: { itemId: string }[]): string {
  */
 function serialiseExclusions(excluded: Set<string>): string {
   if (!excluded.size) return "";
-  const lines = [...excluded].map((sig) => `- ${sig.split("+").join(", ")}`).join("\n");
+  const lines = [...excluded]
+    .map((sig) => `- ${sig.split("+").join(", ")}`)
+    .join("\n");
   return `\n\nAlready shown for this request — propose a DIFFERENT set of garments, not these:\n\n${lines}`;
 }
 
@@ -636,8 +715,14 @@ function serialiseWearNotes(notes: WearNote[]): string {
       // without being told what the column means, and the line still has to
       // make sense when the thumb is the ONLY thing on it.
       const verdict =
-        n.verdict === "up" ? "liked it" : n.verdict === "down" ? "did not like it" : null;
-      return [n.wornOn, n.outfitName, verdict, n.note].filter(Boolean).join(" | ");
+        n.verdict === "up"
+          ? "liked it"
+          : n.verdict === "down"
+            ? "did not like it"
+            : null;
+      return [n.wornOn, n.outfitName, verdict, n.note]
+        .filter(Boolean)
+        .join(" | ");
     })
     .join("\n");
   return `\n\nWhat they said after wearing things recently (newest first):\n\n${lines}`;
@@ -668,11 +753,11 @@ Vocabularies:
 - slot: ${OUTFIT_SLOTS.join(", ")}
 - seasons: ${SEASONS.join(", ")}
 - formality f1-f5: ${Object.entries(FORMALITY_LABELS)
-  .map(([n, label]) => `f${n} ${label.toLowerCase()}`)
-  .join(", ")}
+    .map(([n, label]) => `f${n} ${label.toLowerCase()}`)
+    .join(", ")}
 - warmth w1-w5: ${Object.entries(WARMTH_LABELS)
-  .map(([n, label]) => `w${n} ${label.toLowerCase()}`)
-  .join(", ")}
+    .map(([n, label]) => `w${n} ${label.toLowerCase()}`)
+    .join(", ")}
 
 Rules:
 ${
@@ -744,17 +829,23 @@ export function validateOutfits(
         continue;
       }
       if (usedItems.has(item.id)) {
-        warnings.push(`"${proposal.name}": ${item.name} was used twice; kept it once.`);
+        warnings.push(
+          `"${proposal.name}": ${item.name} was used twice; kept it once.`,
+        );
         continue;
       }
 
       const slot = CATEGORY_TO_SLOT[item.category as Category];
       if (!slot) {
-        warnings.push(`"${proposal.name}": ${item.name} can't be part of an outfit.`);
+        warnings.push(
+          `"${proposal.name}": ${item.name} can't be part of an outfit.`,
+        );
         continue;
       }
       if (!MULTI_SLOTS.has(slot) && usedSlots.has(slot)) {
-        warnings.push(`"${proposal.name}": dropped a second ${slot} (${item.name}).`);
+        warnings.push(
+          `"${proposal.name}": dropped a second ${slot} (${item.name}).`,
+        );
         continue;
       }
 
@@ -769,7 +860,9 @@ export function validateOutfits(
       });
     }
 
-    const wearable = usedSlots.has("dress") || (usedSlots.has("top") && usedSlots.has("bottom"));
+    const wearable =
+      usedSlots.has("dress") ||
+      (usedSlots.has("top") && usedSlots.has("bottom"));
     if (!wearable) {
       /*
        * Names the gap, not the discarded proposal.
@@ -782,12 +875,16 @@ export function validateOutfits(
        *
        * What the person can act on is that there is nothing here to wear yet.
        */
-      warnings.push("Not enough in the closet yet to finish that one — add a few more pieces.");
+      warnings.push(
+        "Not enough in the closet yet to finish that one — add a few more pieces.",
+      );
       continue;
     }
 
     // Head to toe, so the board and the list read in the same order.
-    pieces.sort((a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot));
+    pieces.sort(
+      (a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot),
+    );
 
     outfits.push({
       name: proposal.name,
@@ -839,12 +936,17 @@ export async function suggestOutfits(
   options: SuggestOptions = {},
 ): Promise<StylistResult> {
   const trimmed = request.trim();
-  if (!trimmed) throw new Error("Describe the vibe or occasion you want dressing for");
+  if (!trimmed)
+    throw new Error("Describe the vibe or occasion you want dressing for");
 
   const depth = options.depth ?? DEFAULT_DEPTH;
   const config = DEPTH_CONFIG[depth];
 
-  const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT, labelledOnly: true });
+  const owned = await listItems({
+    status: "owned",
+    limit: CLOSET_SCAN_LIMIT,
+    labelledOnly: true,
+  });
   /*
    * TWO ways to get nothing, and they are different wishes. `fresh` is this
    * one request — "surprise me" — and changes no stored state.
@@ -854,7 +956,9 @@ export async function suggestOutfits(
    * prompt is byte-for-byte the one that existed before this feature.
    */
   const notes =
-    options.fresh || !(await wearNotesEnabled()) ? [] : await recentWearNotes(WEAR_NOTE_WINDOW);
+    options.fresh || !(await wearNotesEnabled())
+      ? []
+      : await recentWearNotes(WEAR_NOTE_WINDOW);
   /*
    * NOT affected by `fresh`. "Surprise me" is about ignoring what past outfits
    * turned out like; it is not permission to dress a man in womenswear or to
@@ -862,7 +966,11 @@ export async function suggestOutfits(
    */
   const profile = await styleProfile();
   const hints = deriveHints(trimmed);
-  const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
+  const catalogue = selectCandidates(
+    owned,
+    hints,
+    options.limit ?? CATALOGUE_LIMIT,
+  );
   const descriptionChars = descriptionAllowance(catalogue.length);
 
   if (!catalogue.length) {
@@ -905,11 +1013,17 @@ export async function suggestOutfits(
   let warnings: string[] = [];
   let shortfall: string | null = null;
 
-  for (let attempt = 0; attempt <= (askedFor ? EXCLUDE_RETRIES : 0); attempt++) {
+  for (
+    let attempt = 0;
+    attempt <= (askedFor ? EXCLUDE_RETRIES : 0);
+    attempt++
+  ) {
     const response = await ask(excluded);
 
     if (!response.parsed_output) {
-      throw new Error("The stylist returned nothing usable — try rephrasing the request");
+      throw new Error(
+        "The stylist returned nothing usable — try rephrasing the request",
+      );
     }
 
     const round = validateOutfits(
@@ -920,7 +1034,9 @@ export async function suggestOutfits(
     shortfall = response.parsed_output.shortfall?.trim() || null;
     warnings = round.warnings;
 
-    const unseen = round.outfits.filter((o) => !excluded.has(outfitSignature(o.pieces)));
+    const unseen = round.outfits.filter(
+      (o) => !excluded.has(outfitSignature(o.pieces)),
+    );
     if (unseen.length) {
       outfits = unseen;
       break;
@@ -940,7 +1056,9 @@ export async function suggestOutfits(
    * together" says the same thing again in the app's voice, worse.
    */
   if (!outfits.length && !warnings.length && !shortfall && !exhausted) {
-    warnings.push("The stylist couldn't put a complete outfit together from this closet.");
+    warnings.push(
+      "The stylist couldn't put a complete outfit together from this closet.",
+    );
   }
 
   return {
@@ -957,35 +1075,41 @@ export async function suggestOutfits(
 
   function ask(skip: Set<string>) {
     return client.messages.parse({
-    model: config.model,
-    // Thinking is left at the model's default rather than pinned, so overriding
-    // CLOTHER_MODEL doesn't hand an older model a config it rejects.
-    max_tokens: config.maxTokens,
-    system: [
-      { type: "text", text: SYSTEM_PROMPTS[depth], cache_control: { type: "ephemeral" } },
-    ],
-    output_config: {
-      // Deep is the reasoning half of the app — the whole point is the pairing
-      // nobody obvious would have made, and that is worth twenty seconds. Quick
-      // is a different question, not a cheaper answer to the same one.
-      effort: config.effort,
-      format: zodOutputFormat(suggestionSchema(depth)),
-    },
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            // Volatile content, after the cache breakpoint: the closet changes
-            // as pieces are added, and the request changes every time.
-            type: "text" as const,
-            text: `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
-              .map((item) => serialiseItem(item, descriptionChars))
-              .join("\n")}${serialiseWearNotes(notes)}${serialiseExclusions(skip)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
-          },
-        ],
+      model: config.model,
+      // Thinking is left at the model's default rather than pinned, so overriding
+      // CLOTHER_MODEL doesn't hand an older model a config it rejects.
+      max_tokens: config.maxTokens,
+      system: [
+        {
+          type: "text",
+          text: SYSTEM_PROMPTS[depth],
+          cache_control: { type: "ephemeral" },
+        },
+      ],
+      output_config: {
+        // Deep is the reasoning half of the app — the whole point is the pairing
+        // nobody obvious would have made, and that is worth twenty seconds. Quick
+        // is a different question, not a cheaper answer to the same one.
+        effort: config.effort,
+        format: zodOutputFormat(suggestionSchema(depth)),
       },
-    ],
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              // Volatile content, after the cache breakpoint: the closet changes
+              // as pieces are added, and the request changes every time.
+              type: "text" as const,
+              text: `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
+                .map((item) => serialiseItem(item, descriptionChars))
+                .join(
+                  "\n",
+                )}${serialiseWearNotes(notes)}${serialiseExclusions(skip)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
+            },
+          ],
+        },
+      ],
     });
   }
 }
