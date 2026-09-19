@@ -29,12 +29,43 @@ export function ownerAccountId(): string | null {
   return process.env.CLOTHER_OWNER_ACCOUNT?.trim() || null;
 }
 
-/** The signed-in owner, or null — for anyone else, and for nobody at all. */
+/**
+ * The signed-in owner, or null — for anyone else, and for nobody at all.
+ *
+ * MATCHED ON THE ID ALONE, never the email, and that is deliberate even
+ * though the id is the harder thing to know. `accounts.email` is a column a
+ * person can change about themselves; the moment the owner is "whoever holds
+ * this address", somebody who claims an address the owner has moved away from
+ * becomes the owner. The id cannot be changed by anybody, which is the whole
+ * property this file exists to have.
+ *
+ * The cost is that the id has to be discoverable, and it was not: `/admin`
+ * 404'd for the owner because the variable named a different account, and
+ * nothing in the app could tell him which. Hence the line below and the id
+ * now printed on `/account`.
+ */
 export async function currentOwner() {
   const owner = ownerAccountId();
-  if (!owner) return null;
   const user = await currentAccount();
-  return user && user.accountId === owner ? user : null;
+  if (!owner) return null;
+  if (user && user.accountId === owner) return user;
+
+  /*
+   * Says WHO was refused, which is the one fact needed to fix a
+   * misconfiguration and is otherwise unobtainable: the console is the only
+   * screen that prints account ids, and it is the screen being refused.
+   * `console.warn`, so it reaches Railway's stream. The id, never the email —
+   * the same rule `/api/log` follows.
+   *
+   * Only for somebody who IS signed in: a signed-out request is the ordinary
+   * case and would bury the useful line under noise.
+   */
+  if (user) {
+    console.warn(
+      `[owner] refused account "${user.accountId}" — CLOTHER_OWNER_ACCOUNT names a different one`,
+    );
+  }
+  return null;
 }
 
 /**

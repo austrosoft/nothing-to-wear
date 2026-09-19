@@ -52,7 +52,8 @@ export default async function AccountPage({
   }>;
 }) {
   const user = await requireAccount();
-  const { failed, why, name, email, changed, saved, forgot, updated } = await searchParams;
+  const { failed, why, name, email, changed, saved, forgot, updated } =
+    await searchParams;
   const [wearCount, profile] = await Promise.all([
     countWears(),
     styleProfile(),
@@ -295,6 +296,21 @@ export default async function AccountPage({
             Sign out
           </button>
         </form>
+        {/*
+          THE ACCOUNT ID, because nothing in the app printed one and two
+          things need it: `CLOTHER_OWNER_ACCOUNT`, which decides who reaches
+          the console, and `CLOTHER_RESET_ACCOUNT`, whose whole value is
+          naming an account whose address has been mistyped. `/admin` 404'd
+          for the owner himself and the id that would have explained it was
+          only visible on the screen being refused.
+
+          Monospace and verbatim: ids are case-sensitive and both variables
+          match one exactly. Small and last, because it is a thing you come
+          looking for rather than a thing you read.
+        */}
+        <p className="mt-6 text-center text-[11px] text-muted">
+          Account id <span className="font-mono">{user.accountId}</span>
+        </p>
       </Screen>
     </>
   );
