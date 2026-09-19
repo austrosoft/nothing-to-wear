@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb, sqlClient } from "@/lib/db";
 import { deleteImage } from "@/lib/storage/images";
@@ -668,6 +668,139 @@ export async function dismissReviewQueue(): Promise<number> {
 }
 
 /**
+ * Takes a photo off a garment.
+ *
+ * THE LAST ONE CANNOT GO. A garment with no photo has nothing to render in the
+ * grid and nothing to re-read, and silently turning "remove" into "delete the
+ * whole piece" is the kind of helpfulness nobody asks for twice. The caller
+ * gets `"last"` and says so; deleting the garment is its own control, in the
+ * header, where it already is.
+ *
+ * REMOVING THE FRONT PROMOTES THE NEXT ONE, with no prompt. Somebody removing
+ * the cover shot is not asking to choose a new cover, they are asking for that
+ * photo to be gone — and order is the only thing there is to go on.
+ *
+ * The image row itself is deleted only when nothing else uses it. Photos are
+ * content-addressed and deduped within a closet, so the same shot attached to
+ * two garments is ONE row: dropping it because one of them let go would take
+ * the other's picture with it. Same check `deleteItem` makes.
+ */
+export async function detachPhoto(
+  itemId: string,
+  imageId: string,
+): Promise<{ imageIds: string[] } | "last" | null> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const [item] = await db
+    .select()
+    .from(t.items)
+    .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)))
+    .limit(1);
+  if (!item) return null;
+
+  const existing = await db
+    .select({ imageId: t.itemImages.imageId, sortOrder: t.itemImages.sortOrder })
+    .from(t.itemImages)
+    .where(eq(t.itemImages.itemId, itemId))
+    .orderBy(asc(t.itemImages.sortOrder));
+
+  if (!existing.some((e) => e.imageId === imageId)) return null;
+  if (existing.length <= 1) return "last";
+
+  await db
+    .delete(t.itemImages)
+    .where(and(eq(t.itemImages.itemId, itemId), eq(t.itemImages.imageId, imageId)));
+
+  const remaining = existing.filter((e) => e.imageId !== imageId).map((e) => e.imageId);
+
+  // Re-number, so "the next one" keeps meaning something after a few removals.
+  for (const [index, id] of remaining.entries()) {
+    await db
+      .update(t.itemImages)
+      .set({ sortOrder: index })
+      .where(and(eq(t.itemImages.itemId, itemId), eq(t.itemImages.imageId, id)));
+  }
+
+  /*
+   * The front must always be one of the photos that are left — and "was it the
+   * one removed?" is not the same question. A garment created without photos
+   * and given some afterwards had `primary_image_id` NULL the whole time (the
+   * grid falls back to the first id, so nothing looked wrong), and a check
+   * against the removed id would leave that NULL forever. Asking whether the
+   * stored value still points at something covers both.
+   */
+  if (!item.primaryImageId || !remaining.includes(item.primaryImageId)) {
+    await db
+      .update(t.items)
+      .set({ primaryImageId: remaining[0] ?? null, updatedAt: Math.floor(Date.now() / 1000) })
+      .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)));
+  }
+
+  const stillUsed = await db
+    .select({ itemId: t.itemImages.itemId })
+    .from(t.itemImages)
+    .where(eq(t.itemImages.imageId, imageId))
+    .limit(1);
+  if (stillUsed.length === 0) await deleteImage(imageId);
+
+  logWrite("detach", accountId, itemId);
+  return { imageIds: remaining };
+}
+
+/**
+ * Read the photos again, on purpose, replacing the labels.
+ *
+ * THIS IS THE ONE PLACE `reviewed_via` MOVES DOWN THE LADDER, and it is
+ * deliberate rather than a bug in the upgrade-only rule. That rule exists so a
+ * glance at a garment she corrected last week cannot downgrade it. Here the
+ * labels genuinely become AI-written again, so the garment belongs back in the
+ * queue — `reviewed_at` clears and `reviewed_via` resets, because nobody has
+ * read THESE labels.
+ *
+ * It also has to move `label_state` back to `pending`, and that is not
+ * cosmetic: `applyLabel` writes only while a garment is pending, so that a
+ * slow model can never overwrite somebody who gave up waiting and typed the
+ * name herself. Without this the whole feature is a silent no-op — the call is
+ * made, the money is spent, and nothing changes.
+ *
+ * `item_analyses` needs nothing. It is append-only and already expects a
+ * garment to be analysed more than once; a re-read is a new row with its own
+ * model and variant, which is what it was built for.
+ */
+export async function markForReread(itemId: string): Promise<string[] | null> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const [item] = await db
+    .select({ id: t.items.id })
+    .from(t.items)
+    .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)))
+    .limit(1);
+  if (!item) return null;
+
+  const rows = await db
+    .select({ imageId: t.itemImages.imageId })
+    .from(t.itemImages)
+    .where(eq(t.itemImages.itemId, itemId))
+    .orderBy(asc(t.itemImages.sortOrder));
+  if (!rows.length) return null;
+
+  await db
+    .update(t.items)
+    .set({
+      labelState: "pending",
+      reviewedAt: null,
+      reviewedVia: null,
+      updatedAt: Math.floor(Date.now() / 1000),
+    })
+    .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)));
+
+  logWrite("reread", accountId, itemId);
+  return rows.map((r) => r.imageId);
+}
+
+/**
  * Adds a photo to a garment that already exists, and says whether that garment
  * should be read again.
  *
@@ -718,6 +851,16 @@ export async function attachPhoto(
   const imageIds = [...existing.map((e) => e.imageId), imageId].filter(
     (id, i, all) => all.indexOf(id) === i,
   );
+
+  // The first photo on a garment that had none becomes its front. `createItem`
+  // does this when it is handed images; a garment created empty and
+  // photographed afterwards was getting no front at all.
+  if (!item.primaryImageId) {
+    await db
+      .update(t.items)
+      .set({ primaryImageId: imageIds[0], updatedAt: Math.floor(Date.now() / 1000) })
+      .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)));
+  }
 
   const relabel = item.reviewedAt === null;
   if (relabel) {

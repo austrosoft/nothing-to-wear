@@ -545,6 +545,50 @@ Two rules around the bulk button, both easy to get wrong:
 node testing/dismiss-flow.mjs   # looking is enough, dismiss all, and the ladder
 ```
 
+**Photos can be added, removed and re-read from the garment itself.** "I should
+be able to retake pictures, which causes the AI to retrigger... update
+pictures, you can remove pictures, add new pictures, and there's a note there
+that says, hey, if you do this, by the way, we will reprocess it."
+
+- **A RE-READ MUST MOVE THE GARMENT BACK TO `pending`, or it is a silent
+  no-op.** `applyLabel` writes only while a garment is pending — the guard that
+  stops a slow model overwriting somebody who gave up waiting and typed the
+  name herself. Forget it and the call is made, the money is spent, and nothing
+  changes. That is what the keyed pass of `testing/photos.mjs` exists to catch.
+- **It is the ONE place `reviewed_via` moves DOWN the ladder**, and that is
+  deliberate rather than a hole in the upgrade-only rule. The labels genuinely
+  become AI-written again, so `reviewed_at` clears and `reviewed_via` resets:
+  nobody has read THESE labels. Everywhere else, a glance must never downgrade
+  a garment she corrected last week.
+- **The warning names the cost instead of waving at it.** "Any information
+  might get lost" is what people click through. `reviewed_via` already knows
+  whether a human endorsed the labels — `edited`/`confirmed` yes,
+  `opened`/`dismissed`/null no — so a garment nobody read gets a quiet line and
+  one she named gets told what re-reading will take.
+- **Re-reading is its own button.** Adding or removing a photo does not trigger
+  it: each read is a paid vision call and it replaces words she may have typed.
+  `attachPhoto` still re-reads on its own, but only for a garment nobody has
+  reviewed, where nothing of hers is at stake.
+- **The last photo cannot be removed** (409, "delete the piece instead"), and
+  removing the front promotes the next one with no prompt. Turning "remove"
+  into "delete the whole garment" is helpfulness nobody asks for twice.
+- **The image row survives if another garment still uses it.** Photos are
+  content-addressed and deduped WITHIN a closet, so the same shot on two
+  garments is one row; dropping it because one let go would blank the other.
+  Same check `deleteItem` makes, and the test asserts it.
+- `item_analyses` needed nothing: it is append-only and already expects a
+  garment to be analysed more than once. A re-read is a new row with its own
+  model and variant, which is what it was built for.
+
+```bash
+node testing/photos.mjs   # run it BOTH ways — the keyed pass is the one with teeth
+```
+
+  It branches on the route's own 503 rather than on a flag, because `next dev`
+  will not start a second server against the same `.next` directory. Without a
+  key it proves the refusal is clean and changes nothing; with one it proves
+  the garment lands back in the queue.
+
 **The wear log is a log, and the stylist reads it back.** `outfits.wear_count`
 says 3. It cannot say that the third time the sleeves were too warm, or that
 the boots were wrong with that skirt — and those sentences are what Dominik

@@ -2,10 +2,11 @@ import Link from "next/link";
 import DeleteItemButton from "@/components/DeleteItemButton";
 import ItemEditor from "@/components/ItemEditor";
 import MarkOpened from "@/components/MarkOpened";
+import PhotoManager from "@/components/PhotoManager";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import { imageUrl } from "@/lib/images/url";
 import { getItem } from "@/lib/items/repo";
 import { currentClosetName } from "@/components/ClosetSwitch";
+import { isAIConfigured } from "@/lib/ai/client";
 import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -87,22 +88,20 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           (item.reviewedVia === null || item.reviewedVia === "dismissed") && (
             <MarkOpened id={item.id} />
           )}
-        {photos.length === 0 ? (
-          <div className="card px-4 py-10 text-center text-[13px] text-muted">No photo</div>
-        ) : photos.length === 1 ? (
-          <Photo id={photos[0]} alt={item.name} className="h-[260px] w-full" />
-        ) : (
-          <div className="scroll-row py-0.5">
-            {photos.map((imageId) => (
-              <Photo
-                key={imageId}
-                id={imageId}
-                alt={item.name}
-                className="h-[240px] w-[78vw] max-w-[320px]"
-              />
-            ))}
-          </div>
-        )}
+        {/*
+          `endorsed` is what makes the re-read warning specific rather than the
+          kind people click through. `edited` and `confirmed` mean a human
+          wrote or agreed with these labels and has something to lose;
+          `opened`, `dismissed` and null do not. That distinction is the whole
+          reason `reviewed_via` exists.
+        */}
+        <PhotoManager
+          itemId={item.id}
+          itemName={item.name}
+          photos={photos}
+          endorsed={item.reviewedVia === "edited" || item.reviewedVia === "confirmed"}
+          aiConfigured={isAIConfigured()}
+        />
 
         {item.aiGenerated === 1 && (
           <p className="mt-3 rounded-xl bg-sunk px-3.5 py-2.5 text-[13px] leading-snug">
@@ -115,14 +114,5 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         </div>
       </Screen>
     </>
-  );
-}
-
-function Photo({ id, alt, className }: { id: string; alt: string; className: string }) {
-  return (
-    <div className={`card cutout-bg overflow-hidden ${className}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={imageUrl(id, "detail")} alt={alt} className="size-full object-contain p-2" />
-    </div>
   );
 }

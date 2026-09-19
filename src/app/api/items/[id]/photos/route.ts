@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { handleError, ok } from "@/lib/api";
+import { fail, handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
-import { attachPhoto } from "@/lib/items/repo";
+import { attachPhoto, detachPhoto } from "@/lib/items/repo";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
 import { currentAccountId } from "@/lib/accounts";
 import { hasVariant } from "@/lib/storage/images";
@@ -43,6 +43,39 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     return ok({ id, photos: attached.imageIds.length, labelling });
+  } catch (err) {
+    return handleError(err);
+  }
+}
+
+/**
+ * Taking a photo back off.
+ *
+ * "You can remove pictures, add new pictures" — and until now the only way to
+ * unpick a photo attached to the wrong garment was to delete the garment. The
+ * add screen could put an angle on the wrong piece (see the `??` selection
+ * bug), so the ability to undo that is the other half of that fix.
+ *
+ * Removing does NOT re-read. The labels were written from a set of photos that
+ * included this one, so they may now be wrong — but re-reading is a paid call
+ * and a decision, which is what the re-read control is for. Silently spending
+ * money and overwriting her words because she tidied up a picture is the
+ * behaviour this app spends a lot of effort not having.
+ */
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const { imageId } = BodySchema.parse(await request.json());
+
+    const result = await detachPhoto(id, imageId);
+    if (result === null) throw new NotFoundError("That photo is not on this garment.");
+    if (result === "last") {
+      // Not silently reinterpreted as "delete the garment". That control is in
+      // the header and says what it does.
+      return fail("A garment keeps at least one photo. Delete the piece instead.", 409);
+    }
+
+    return ok({ id, photos: result.imageIds.length });
   } catch (err) {
     return handleError(err);
   }
