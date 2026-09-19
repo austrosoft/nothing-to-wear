@@ -1,6 +1,7 @@
 import { fail, handleError } from "@/lib/api";
-import { buildCardRendition, readVariant, type Variant } from "@/lib/storage/images";
+import { accountOwnsImage, buildCardRendition, readVariant, type Variant } from "@/lib/storage/images";
 import { ensureCutout } from "@/lib/vision/queue";
+import { currentAccountId } from "@/lib/accounts";
 
 export const runtime = "nodejs";
 
@@ -21,6 +22,23 @@ const CONTENT_TYPE: Record<Variant, string> = {
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
+
+    /*
+     * OWNERSHIP FIRST, BEFORE A SINGLE BYTE IS READ.
+     *
+     * This route used to serve any id to any caller, which was fine while one
+     * household had the only closet. It is the isolation hole with teeth now:
+     * image ids are printed in the HTML of every closet page, so guessing was
+     * never even required — reading someone else's page source was enough.
+     *
+     * 404 rather than 403 for an image belonging to somebody else, and the same
+     * 404 for one that does not exist. A 403 would confirm the id is real,
+     * which is the one bit of information this check exists to withhold.
+     */
+    if (!(await accountOwnsImage(id, await currentAccountId()))) {
+      return fail("No such image", 404);
+    }
+
     const requested = new URL(request.url).searchParams.get("v") ?? "full";
     const variant = (VARIANTS.has(requested as Variant) ? requested : "full") as Variant;
 

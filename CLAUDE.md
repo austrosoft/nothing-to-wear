@@ -200,6 +200,54 @@ such a trace, read the named file: if its imports are clean, stop every server,
 `rm -rf .next`, and build again. Chasing a phantom boundary violation costs
 more than the rebuild does.
 
+**Accounts: one account is one closet, and everything fails closed.**
+Other people use Clother now, which changed what "account" means — it was a
+preference naming one of two hardcoded closets, with one shared password on the
+front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
+
+- **`currentAccountId()` is the boundary, not the middleware.** It throws
+  `UnauthorizedError` when no session resolves, and every repository read
+  already calls it — so isolation is a property of the path the data takes
+  rather than a checklist of routes somebody will miss an entry in. It used to
+  fall back to `main`, the owner's closet, whenever a cookie was missing. With
+  strangers in the database that same line shows one person another's wardrobe.
+- **Middleware is the front door, not the lock.** It runs on the Edge runtime,
+  which has no `node:crypto` and no database, so it can only ask whether a
+  session cookie exists and redirect those without one. A forged cookie gets
+  past it and then finds nothing. Anything middleware imports must be
+  Edge-safe: the cookie's name lives in `lib/session-cookie.ts`, which imports
+  NOTHING, because importing `lib/auth.ts` there breaks every route in the app
+  with "Native module not found: node:crypto" — including the login page you
+  would need to fix it.
+- **Outside a request, `CLOTHER_ACCOUNT` names the closet, and only outside
+  one.** `cookies()` throws when there is no request, which is exactly how a
+  script is told from a browser. That distinction is load-bearing: if the env
+  fallback were reachable from a signed-out request, a server variable would
+  become a way to read any closet. Scripts that write must set it — `smoke`,
+  `recut` and `guard:cutout` do, in package.json.
+- **Passwords are scrypt from `node:crypto`**, salt and parameters stored
+  inline. Never a fast digest: a leaked table of SHA-256 passwords is a leaked
+  table of passwords. Session tokens are stored hashed for the same reason a
+  stolen database must not be a stolen set of live logins. Login verifies a hash
+  even when no account matched, so the timing does not answer the question the
+  wording refuses to.
+- **The owner's password never enters the repository.**
+  `scripts/seed-account.ts` reads it from the environment and writes only the
+  hash. Run again, it resets — which is also the answer to "I forgot mine"
+  until there is a reset flow.
+- **Images are owned.** `/api/images/[id]` checks before it reads a byte, and
+  404s for someone else's id as well as for one that does not exist — a 403
+  would confirm the id is real. `saveImage()` dedupes by hash WITHIN an account:
+  matching across accounts meant two people who own the same white tee shared a
+  row, so one person's garment pointed at another person's photo.
+
+```bash
+node testing/isolation.mjs   # two accounts, and every "B cannot" paired with an "A can"
+```
+
+  That pairing is the whole design of that file. A test that only asserts 404s
+  passes just as well against an app that is entirely broken.
+
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 
@@ -243,10 +291,14 @@ The tool suppresses itself when they are actively watching the terminal and
 reports "not sent"; that is the expected result, not a failure, so do not retry
 or work around it.
 
-**Clother is personal-use-only until the cutout dependency is swapped.** It is
-AGPL-3.0; hosting this for anyone but its owner requires replacing it first.
-Read `LICENSING.md` before adding any deployment, auth, sharing or hosting
-feature, and say so rather than quietly shipping it.
+**The AGPL cutout dependency is gone, and a guard keeps it gone.** Clother is
+hosted for other people now, which is the trigger `LICENSING.md` always named,
+and the answer was "remove the cutout" — cutouts had been disabled for weeks, so
+it was an uninstall. `scripts/cutout-isolation.mts` fails the build if either
+`@imgly` package returns to `package.json`, because `model-cutout.ts` still
+names it and reinstalling looks like a one-line dependency bump rather than a
+licensing decision. Cutouts come back on `onnxruntime-node` (MIT) with U²-Net or
+ISNet weights (Apache-2.0), behind the same `.d.ts` contract.
 
 **Cutouts go through `CutoutStrategy`** in `src/lib/vision/`. `model` (a local
 matting model) is the default via `auto`, with `floodfill` as the fallback for

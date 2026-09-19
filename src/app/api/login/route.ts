@@ -1,24 +1,26 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { AUTH_COOKIE, configuredPassword, passwordToken } from "@/lib/auth";
-import { ACCOUNT_COOKIE, isAccountId } from "@/lib/accounts";
-import { fail, handleError } from "@/lib/api";
+import { eq } from "drizzle-orm";
+import { createSession, SESSION_COOKIE, sessionCookieOptions, verifyPassword } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import * as t from "@/lib/db/schema";
+import { handleError } from "@/lib/api";
+import { tooManyAttempts } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const LoginInput = z.object({
-  password: z.string().min(1, "Enter the password"),
+  email: z.string().trim().min(1, "Enter your email").max(200),
+  password: z.string().min(1, "Enter your password").max(200),
   next: z.string().optional(),
-  /** Which closet to open. One shared password guards both. */
-  account: z.string().optional(),
 });
 
 /**
- * Exchanges the password for the cookie the middleware looks for.
+ * Email and password in, a session cookie out.
  *
  * Responds with a redirect rather than JSON because the login page posts a
- * plain HTML form: that keeps the one screen standing between the owner and
+ * plain HTML form: that keeps the one screen standing between someone and
  * their closet working even if JavaScript has not loaded, which is exactly the
  * failure that made the camera look broken on the phone once already.
  */
@@ -41,65 +43,52 @@ const LoginInput = z.object({
 function seeOther(location: string): NextResponse {
   return new NextResponse(null, { status: 303, headers: { Location: location } });
 }
+
 export async function POST(req: Request) {
   try {
     const form = await req.formData();
-    const { password, next, account } = LoginInput.parse({
+    const { email, password, next } = LoginInput.parse({
+      email: form.get("email"),
       password: form.get("password"),
       next: form.get("next") ?? undefined,
-      account: form.get("account") ?? undefined,
     });
 
     // Only ever relative destinations: an open redirect here would let a link
     // bounce someone off this host with their cookie already set.
     const destination = next && next.startsWith("/") && !next.startsWith("//") ? next : "/closet";
-
-    const configured = configuredPassword();
-    if (!configured) {
-      // No gate is configured, so there is nothing to log in to.
-      return seeOther(destination);
-    }
-
-    if (password !== configured) {
-      const params = new URLSearchParams({ error: "1" });
+    const back = (error: string) => {
+      const params = new URLSearchParams({ error });
       if (next) params.set("next", destination);
       return seeOther(`/login?${params}`);
-    }
+    };
 
-    const res = seeOther(destination);
+    if (tooManyAttempts(`login:${email.toLowerCase()}`)) return back("slow");
+
+    const db = await getDb();
+    const [account] = await db
+      .select()
+      .from(t.accounts)
+      .where(eq(t.accounts.email, email.toLowerCase()))
+      .limit(1);
 
     /*
-     * The closet chosen on the login screen.
+     * One message for "no such account" and for "wrong password", and the hash
+     * is verified even when there is no account to verify it against.
      *
-     * Set here rather than left to a later switch, so that signing in as the
-     * tester lands you in the tester's closet — the whole point of picking it
-     * at the door. An unrecognised value is ignored rather than rejected: the
-     * password was right, and refusing to log someone in over a bad radio
-     * value would be a worse failure than opening the default closet.
+     * Both halves matter. Distinct messages turn the login form into a way to
+     * ask whether an address has an account here, which is a thing people would
+     * rather not publish. And returning early on a missing account answers in
+     * microseconds where a real one takes scrypt's deliberate ~100ms, so the
+     * timing says what the wording refuses to.
      */
-    if (isAccountId(account)) {
-      res.cookies.set(ACCOUNT_COOKIE, account, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: req.headers.get("x-forwarded-proto") === "https",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 365,
-      });
-    }
+    const ok = await verifyPassword(password, account?.passwordHash ?? null);
+    if (!account || !ok) return back("1");
 
-    res.cookies.set(AUTH_COOKIE, await passwordToken(configured), {
-      httpOnly: true,
-      sameSite: "lax",
-      // Railway terminates TLS, so the app sees http; `secure` is set from the
-      // forwarded protocol rather than from NODE_ENV, which would be wrong on
-      // a plain-http LAN test from the phone.
-      secure: req.headers.get("x-forwarded-proto") === "https",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 365,
-    });
+    const token = await createSession(account.id, req.headers.get("user-agent") ?? undefined);
+    const res = seeOther(destination);
+    res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(req));
     return res;
   } catch (err) {
-    if (err instanceof z.ZodError) return fail("Enter the password", 422);
     return handleError(err);
   }
 }

@@ -61,7 +61,7 @@ export default async function ClosetPage({ searchParams }: Props) {
             ? `${closet} · ${total} ${total === 1 ? "piece" : "pieces"} · reading ${pending}`
             : `${closet} · ${total} ${total === 1 ? "piece" : "pieces"}`
         }
-        action={<ClosetSwitch next="/closet" />}
+        action={<ClosetSwitch />}
       />
 
       <Screen>

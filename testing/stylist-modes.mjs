@@ -22,6 +22,7 @@
  *   node testing/stylist-modes.mjs
  */
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 
 const BASE = "http://localhost:3100";
 const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
@@ -34,6 +35,9 @@ const check = (n, ok, d = "") => {
 const browser = await chromium.launch({ executablePath: EXE });
 const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 3 });
 const page = await ctx.newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "stylist-modes");
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 

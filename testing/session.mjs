@@ -1,0 +1,28 @@
+/**
+ * Sign a Playwright page in, because the app has accounts now.
+ *
+ * Every browser test in here used to open `/closet` and find a closet. With
+ * real sessions they find the login screen instead, so each one starts by
+ * making an account — a fresh one per run, so tests never share state and a
+ * failure is never last run's leftovers.
+ *
+ * Signing up rather than signing in as a fixture user on purpose: a fixture
+ * account would have to be seeded, would accumulate the litter of every test
+ * that ever ran, and would make "B's closet is empty" impossible to assert.
+ */
+export async function signIn(page, base, label = "test") {
+  const stamp = `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  await page.goto(`${base}/signup`, { waitUntil: "domcontentloaded" });
+  await page.locator("#name").waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("#name").fill(`ZZ ${label}`);
+  await page.locator("#email").fill(`zz-${stamp}@example.com`);
+  await page.locator("#password").fill(`password-${stamp}`);
+
+  await Promise.all([
+    page.waitForURL((u) => !u.pathname.startsWith("/signup"), { timeout: 30000 }),
+    page.getByRole("button", { name: /make my closet/i }).click(),
+  ]);
+
+  return { email: `zz-${stamp}@example.com`, password: `password-${stamp}` };
+}

@@ -21,6 +21,7 @@
  */
 import os from "node:os";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 import sharp from "sharp";
 import { writeFile } from "node:fs/promises";
 
@@ -46,6 +47,9 @@ const browser = await chromium.launch({ executablePath: EXE });
 // iPhone-ish viewport: this flow is a phone flow and nothing else matters.
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "add-flow");
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 

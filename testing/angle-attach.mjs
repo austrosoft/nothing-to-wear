@@ -1,5 +1,6 @@
 import os from "node:os";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 import sharp from "sharp";
 import { writeFile } from "node:fs/promises";
 const BASE = "http://localhost:3100";
@@ -14,6 +15,9 @@ async function shot(p, fill) {
 
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
 const page = await (await b.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2 })).newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "angle-attach");
 const errs = []; page.on("pageerror", (e) => errs.push(String(e).slice(0, 150)));
 
 await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });

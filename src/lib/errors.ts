@@ -26,6 +26,19 @@ export class AppError extends Error {
   }
 }
 
+/**
+ * Nobody is signed in, so there is no closet to read.
+ *
+ * Thrown by `currentAccountId()`, which every repository read already calls —
+ * so this is enforced on the path the data actually takes rather than on a
+ * route-by-route checklist somebody will forget an entry in.
+ */
+export class UnauthorizedError extends AppError {
+  constructor(message = "Sign in to Clother first.", detail?: string) {
+    super(message, 401, detail);
+  }
+}
+
 /** Something addressed by id is not there. */
 export class NotFoundError extends AppError {
   constructor(message = "Not found", detail?: string) {

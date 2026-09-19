@@ -94,8 +94,56 @@ function init() {
     await client.execute("PRAGMA foreign_keys = ON");
     await migrate(client);
     await releaseOrphanedLabels(client);
+    await bootstrapOwner(client);
   })();
   return { db, client, ready };
+}
+
+/**
+ * Gives the owner's account a login on first boot, from the environment.
+ *
+ * WITHOUT THIS, SHIPPING ACCOUNTS LOCKS HIM OUT OF HIS OWN WARDROBE. His rows
+ * carry `account_id = 'main'` and that account has existed since migration 004
+ * — with a name, and no credential, because nothing could sign in back then.
+ * The deploy that adds a login screen would therefore present one he cannot
+ * answer: signing up would make a NEW, empty closet, and his clothes would sit
+ * in a row nobody can reach. Running a script on the container is the other fix
+ * and it needs shell access to a machine that may just have restarted.
+ *
+ * ONLY EVER FILLS A BLANK. It refuses to touch an account that already has a
+ * password, so leaving the variables set cannot silently reset a password he
+ * later changes, and it cannot be used to take over somebody else's account by
+ * pointing CLOTHER_OWNER_ACCOUNT at it.
+ *
+ * The password is read, hashed, and dropped. It is never logged — the line
+ * below names the account and the email and stops there — and once he has
+ * signed in once, both variables can be deleted from Railway.
+ */
+async function bootstrapOwner(client: Client) {
+  const email = process.env.CLOTHER_OWNER_EMAIL?.trim().toLowerCase();
+  const password = process.env.CLOTHER_OWNER_PASSWORD;
+  if (!email || !password) return;
+
+  const accountId = process.env.CLOTHER_OWNER_ACCOUNT?.trim() || "main";
+  const existing = await client.execute({
+    sql: "SELECT id, password_hash FROM accounts WHERE id = ?",
+    args: [accountId],
+  });
+  const row = existing.rows[0] as { password_hash?: string | null } | undefined;
+  if (!row) {
+    console.warn(`[db] CLOTHER_OWNER_* names account "${accountId}", which does not exist`);
+    return;
+  }
+  if (row.password_hash) return; // Already has a login. Never overwrite one.
+
+  // Imported here rather than at the top: auth.ts pulls in the schema and the
+  // client, and this module is what those are built on.
+  const { hashPassword } = await import("@/lib/auth");
+  await client.execute({
+    sql: "UPDATE accounts SET email = ?, password_hash = ? WHERE id = ?",
+    args: [email, await hashPassword(password), accountId],
+  });
+  console.log(`[db] gave account "${accountId}" a login as ${email}`);
 }
 
 

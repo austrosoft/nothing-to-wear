@@ -12,12 +12,35 @@
  */
 import os from "node:os";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 const BASE = "http://localhost:3100";
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
 const page = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "build-flow");
 const fails = [];
 const check = (n, ok, d="") => { console.log(`${ok?"ok  ":"FAIL"}  ${n}${d?" — "+d:""}`); if(!ok) fails.push(n); };
 const errs = []; page.on("pageerror", e => errs.push(String(e).slice(0,160)));
+
+/*
+ * Seed the two garments this drives. They used to have to already exist, which
+ * meant the test passed or failed on the contents of somebody's closet — and
+ * failed outright on any fresh data directory. An account starts empty now, so
+ * the fixtures come from the test.
+ */
+for (const [name, category] of [["Navy top", "top"], ["Tan bottom", "bottom"]]) {
+  await page.evaluate(
+    async ([n, c]) => {
+      await fetch("/api/items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: n, category: c }),
+      });
+    },
+    [name, category],
+  );
+}
 
 await page.goto(`${BASE}/build`, { waitUntil: "networkidle" });
 await page.waitForTimeout(600);

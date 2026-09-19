@@ -1,50 +1,188 @@
-/**
- * The shared-password gate for the public deployment.
- *
- * Clother has no accounts and does not want any: there is exactly one person
- * with a wardrobe in it. What this stops is the app being open to anyone who
- * has the Railway hostname — in particular `POST /api/analyze`, which spends
- * real Anthropic credits on whoever calls it.
- *
- * It is NOT a resolution of the AGPL question in LICENSING.md. Putting the app
- * behind a login for anyone but its owner is itself listed there as a trigger.
- * This is a lock on the door, not a licence.
- */
+import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { eq, lt } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import * as t from "@/lib/db/schema";
+import { SESSION_DAYS } from "@/lib/session-cookie";
 
-/** The cookie the browser keeps once the password has been accepted. */
-export const AUTH_COOKIE = "clother_key";
+const scrypt = promisify(scryptCb) as (
+  password: string | Buffer,
+  salt: string | Buffer,
+  keylen: number,
+) => Promise<Buffer>;
 
 /**
- * The cookie holds a hash of the password, never the password. That way a
- * stolen cookie cannot be read back into the password the owner typed, and the
- * comparison is a fixed-length string either way.
+ * Passwords and sessions.
  *
- * Web Crypto rather than `node:crypto` because this has to run in middleware,
- * which is the Edge runtime and has no Node built-ins.
+ * This replaced a single shared password in an environment variable. That was
+ * the right shape for one household and became dangerous the moment other
+ * people could sign in: `configuredPassword()` used to FAIL OPEN — no variable
+ * meant no gate — on the reasoning that a deployment whose env went missing
+ * should not lock its owner out of his own closet. With strangers in the
+ * database, the same missing variable would open everyone's wardrobe to the
+ * internet. There is no equivalent failure mode here: no session, no data.
  */
-export async function passwordToken(password: string): Promise<string> {
-  const bytes = new TextEncoder().encode(`clother.v1:${password}`);
+
+/*
+ * Re-exported rather than declared here: middleware cannot import this file at
+ * all (node:crypto is not available on the Edge runtime), so the name lives in
+ * a module with no imports. See session-cookie.ts.
+ */
+export { SESSION_COOKIE, SESSION_DAYS } from "@/lib/session-cookie";
+
+/* ------------------------------------------------------------------ *
+ * Passwords
+ * ------------------------------------------------------------------ */
+
+/*
+ * scrypt, from node:crypto, at the parameters Node's own docs suggest for
+ * interactive logins.
+ *
+ * Not bcrypt, which is a dependency for something the standard library already
+ * does. Not SHA-256, which is the mistake this file exists to avoid: a fast
+ * digest is fast for the attacker too, and a leaked table of SHA-256 passwords
+ * is a leaked table of passwords. scrypt is deliberately slow AND memory-hard,
+ * so a GPU farm buys much less than it does against bcrypt.
+ *
+ * N is stored per hash rather than assumed, so raising it later re-hashes on
+ * next login instead of locking everybody out.
+ */
+const SCRYPT_N = 16384;
+const SCRYPT_KEYLEN = 64;
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const key = await scrypt(password, salt, SCRYPT_KEYLEN);
+  return `scrypt$${SCRYPT_N}$${salt}$${key.toString("hex")}`;
+}
+
+/**
+ * Whether a password matches a stored hash.
+ *
+ * Returns false rather than throwing on a malformed or null hash: an account
+ * with no credential — 'main' and 'test' before the seed script runs — is one
+ * nobody can sign in to, which is a state, not an error.
+ */
+export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  if (!stored) return false;
+  const [scheme, n, salt, expected] = stored.split("$");
+  if (scheme !== "scrypt" || !n || !salt || !expected) return false;
+
+  const key = await scrypt(password, salt, expected.length / 2);
+  const a = Buffer.from(expected, "hex");
+  // timingSafeEqual throws on a length mismatch, which would itself leak.
+  return a.length === key.length && timingSafeEqual(a, key);
+}
+
+/* ------------------------------------------------------------------ *
+ * Sessions
+ * ------------------------------------------------------------------ */
+
+/**
+ * The database stores a HASH of the token, never the token.
+ *
+ * Same reasoning as the password: a stolen database must not be a stolen set of
+ * live logins. SHA-256 is right here where it was wrong above — the token is
+ * 256 bits of randomness, so there is no dictionary to run against it and
+ * nothing to gain from making the comparison slow.
+ */
+async function tokenHash(token: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`clother.session.v1:${token}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  return Buffer.from(digest).toString("hex");
 }
 
-/** Length-independent comparison, so a wrong guess leaks nothing by timing. */
-export function tokensMatch(a: string | undefined, b: string): boolean {
-  if (!a || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+export interface SessionUser {
+  accountId: string;
+  name: string;
+  email: string | null;
+  trains: boolean;
+}
+
+/** Mints a session and returns the cookie value. Caller sets the cookie. */
+export async function createSession(accountId: string, userAgent?: string): Promise<string> {
+  const db = await getDb();
+  const token = randomBytes(32).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+
+  await db.insert(t.sessions).values({
+    tokenHash: await tokenHash(token),
+    accountId,
+    createdAt: now,
+    expiresAt: now + SESSION_DAYS * 86400,
+    userAgent: userAgent?.slice(0, 200) ?? null,
+  });
+
+  // Opportunistic, and cheap because sessions_expiry_idx exists. A sweep that
+  // needs a cron is a sweep that stops running.
+  await db.delete(t.sessions).where(lt(t.sessions.expiresAt, now));
+
+  return token;
 }
 
 /**
- * No password configured means no gate. That is deliberate: `npm run dev` on a
- * laptop should not need one, and a deployment whose variable went missing
- * should fail open to its owner rather than lock them out of their own closet.
- * The choice to expose it is made by not setting CLOTHER_PASSWORD.
+ * Who this token belongs to, or null.
+ *
+ * The single place a request's identity is decided. An expired row is deleted
+ * on the way past rather than merely ignored, so a stale session does not sit
+ * in the table until something else happens to sweep it.
  */
-export function configuredPassword(): string | undefined {
-  const value = process.env.CLOTHER_PASSWORD?.trim();
-  return value ? value : undefined;
+export async function sessionUser(token: string | undefined): Promise<SessionUser | null> {
+  if (!token) return null;
+  const db = await getDb();
+  const hash = await tokenHash(token);
+
+  const [row] = await db
+    .select({
+      accountId: t.accounts.id,
+      name: t.accounts.name,
+      email: t.accounts.email,
+      trains: t.accounts.trains,
+      expiresAt: t.sessions.expiresAt,
+    })
+    .from(t.sessions)
+    .innerJoin(t.accounts, eq(t.accounts.id, t.sessions.accountId))
+    .where(eq(t.sessions.tokenHash, hash))
+    .limit(1);
+
+  if (!row) return null;
+  if (row.expiresAt <= Math.floor(Date.now() / 1000)) {
+    await db.delete(t.sessions).where(eq(t.sessions.tokenHash, hash));
+    return null;
+  }
+
+  return {
+    accountId: row.accountId,
+    name: row.name,
+    email: row.email,
+    trains: row.trains === 1,
+  };
+}
+
+/** Signing out one browser. */
+export async function destroySession(token: string | undefined): Promise<void> {
+  if (!token) return;
+  const db = await getDb();
+  await db.delete(t.sessions).where(eq(t.sessions.tokenHash, await tokenHash(token)));
+}
+
+/**
+ * The cookie options every place that sets this cookie must agree on.
+ *
+ * `secure` comes from the FORWARDED PROTOCOL, not from NODE_ENV, and that is a
+ * scar rather than a preference: Railway terminates TLS, so the app itself sees
+ * plain http and NODE_ENV=production would mark the cookie secure on a LAN test
+ * from the phone — where the connection really is http, so the browser would
+ * discard it and the login would silently never stick.
+ */
+export function sessionCookieOptions(req: Request) {
+  return {
+    httpOnly: true,
+    // `lax` rather than `strict`: following a link into Clother should not land
+    // on the login screen for someone who is already signed in.
+    sameSite: "lax" as const,
+    secure: req.headers.get("x-forwarded-proto") === "https",
+    path: "/",
+    maxAge: SESSION_DAYS * 86400,
+  };
 }

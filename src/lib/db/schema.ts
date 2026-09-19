@@ -25,8 +25,35 @@ export const images = sqliteTable(
      */
     uprightRotation: integer("upright_rotation").notNull().default(0),
     createdAt: integer("created_at").notNull(),
+    /**
+     * Who may fetch this image. See migration 009.
+     *
+     * The default is the empty string, not "main", and that is deliberate: an
+     * insert that forgets an owner then matches no account and 404s, rather
+     * than filing a stranger's photo into the owner's closet.
+     */
+    accountId: text("account_id").notNull().default(""),
   },
-  (t) => [index("images_sha256_idx").on(t.sha256)],
+  (t) => [index("images_sha256_idx").on(t.sha256), index("images_account_idx").on(t.accountId)],
+);
+
+/** One row per signed-in browser. The token is hashed, never stored raw. */
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    /** Shown in a device list. Never used to authenticate anything. */
+    userAgent: text("user_agent"),
+  },
+  (t) => [
+    index("sessions_account_idx").on(t.accountId),
+    index("sessions_expiry_idx").on(t.expiresAt),
+  ],
 );
 
 /**
@@ -34,9 +61,31 @@ export const images = sqliteTable(
  * in middleware still guards everything. This partitions what you see, so a
  * test run and a real wardrobe can share a deployment without sharing a closet.
  */
+/**
+ * A person, and their closet — one account is one of each. `items.account_id`
+ * already meant exactly this, which is why adding credentials moved no rows.
+ */
 export const accounts = sqliteTable("accounts", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
+  /**
+   * Lowercased and trimmed before it arrives, and unique via
+   * `accounts_email_idx` rather than a column constraint — SQLite cannot
+   * ADD COLUMN ... UNIQUE, and the uniqueness has to live in the database
+   * because a check-then-insert in code has a gap two signups fit through.
+   *
+   * Nullable, and so is the hash: 'main' and 'test' predate any credential, and
+   * NULL says "cannot be signed in to", which is true of both until
+   * scripts/seed-account.ts gives one an email and a password.
+   */
+  email: text("email"),
+  passwordHash: text("password_hash"),
+  /**
+   * Whether this account's corrections may be kept as reference data. Per
+   * account, because consent the owner gave about his own wardrobe is not
+   * consent a stranger gave about theirs.
+   */
+  trains: integer("trains").notNull().default(1),
   createdAt: integer("created_at").notNull(),
 });
 

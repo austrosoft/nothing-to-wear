@@ -12,9 +12,13 @@
  *   npm i playwright && node testing/keyboard-dismiss.mjs
  */
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 const BASE = "http://localhost:3100";
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
 const page = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "keyboard-dismiss");
 const active = () => page.evaluate(() => document.activeElement?.tagName ?? "none");
 const fails = [];
 const check = (n, ok, d="") => { console.log(`${ok?"ok  ":"FAIL"}  ${n}${d?" — "+d:""}`); if(!ok) fails.push(n); };

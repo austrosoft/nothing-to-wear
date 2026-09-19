@@ -24,6 +24,7 @@
 import os from "node:os";
 import { writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 import sharp from "sharp";
 
 const BASE = "http://localhost:3100";
@@ -37,6 +38,9 @@ const check = (n, ok, d = "") => {
 const browser = await chromium.launch({ executablePath: EXE });
 const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 3 });
 const page = await ctx.newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "dismiss-flow");
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 

@@ -10,9 +10,9 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && eslint && npm run smoke && npm run guard:cutout && next build",
-    "smoke": "CLOTHER_DATA_DIR=/tmp/clother-smoke tsx scripts/smoke.ts",
-    "recut": "tsx scripts/recut.ts",
-    "guard:cutout": "tsx scripts/cutout-isolation.mts"
+    "smoke": "CLOTHER_DATA_DIR=/tmp/clother-smoke CLOTHER_ACCOUNT=main tsx scripts/smoke.ts",
+    "recut": "CLOTHER_ACCOUNT=main tsx scripts/recut.ts",
+    "guard:cutout": "CLOTHER_ACCOUNT=main tsx scripts/cutout-isolation.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.126.0",

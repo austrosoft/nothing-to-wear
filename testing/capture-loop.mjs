@@ -17,6 +17,7 @@
  */
 import os from "node:os";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 import sharp from "sharp";
 import { writeFile } from "node:fs/promises";
 
@@ -40,6 +41,9 @@ async function garment(path, fill) {
 const browser = await chromium.launch({ executablePath: EXE });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "capture-loop");
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 

@@ -1,0 +1,169 @@
+/**
+ * Two accounts, and the assertion that each is blind to the other.
+ *
+ * This is the test the account port exists for. Everything else — signup,
+ * login, sessions — is plumbing that either works or obviously does not; THIS
+ * is the property that fails silently, shows nobody an error, and is
+ * catastrophic when it breaks.
+ *
+ * So it is written as negative controls. Every check below is "B cannot", and
+ * each one is paired with the corresponding "A can", because a test that only
+ * asserts a 404 passes just as well against an app that is completely broken.
+ *
+ * Run:
+ *   CLOTHER_DATA_DIR=/tmp/clother-iso npx next dev -p 3100
+ *   node testing/isolation.mjs
+ */
+import { chromium } from "playwright";
+
+const BASE = "http://localhost:3100";
+const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
+const fails = [];
+const check = (n, ok, d = "") => {
+  console.log(`${ok ? "ok  " : "FAIL"}  ${n}${d ? " — " + d : ""}`);
+  if (!ok) fails.push(n);
+};
+
+const browser = await chromium.launch({ executablePath: EXE });
+
+/** A signed-up person, in a browser context of their own. */
+async function person(label) {
+  const ctx = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  const page = await ctx.newPage();
+  const stamp = `${label}${Date.now()}`;
+
+  await page.goto(`${BASE}/signup`, { waitUntil: "domcontentloaded" });
+  await page.locator("#name").fill(`ZZ ${label}`);
+  await page.locator("#email").fill(`zz-${stamp}@example.com`);
+  await page.locator("#password").fill(`password-${stamp}`);
+  await Promise.all([
+    page.waitForURL((u) => !u.pathname.startsWith("/signup"), { timeout: 30000 }),
+    page.getByRole("button", { name: /make my closet/i }).click(),
+  ]);
+
+  const api = (path, init) =>
+    page.evaluate(
+      async ([p, i]) => {
+        const r = await fetch(p, i);
+        return { status: r.status, body: await r.json().catch(() => null) };
+      },
+      [path, init],
+    );
+
+  return { label, page, ctx, api, email: `zz-${stamp}@example.com` };
+}
+
+const a = await person("Ava");
+const b = await person("Ben");
+check("two people can each make a closet", a.page.url().includes("/add") && b.page.url().includes("/add"));
+
+/* ---- A puts a garment and a photo in hers -------------------------------- */
+
+const created = await a.api("/api/items", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ name: "ZZ-ISO Ava's silk shirt", category: "top" }),
+});
+const itemId = created.body?.data?.id;
+check("A can create a garment", Boolean(itemId), itemId ?? `status ${created.status}`);
+
+// A real upload, so there is an image id to try to steal.
+const upload = await a.page.evaluate(async () => {
+  // A 1x1 PNG is a valid image sharp can decode.
+  const bytes = Uint8Array.from(
+    atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    ),
+    (c) => c.charCodeAt(0),
+  );
+  const form = new FormData();
+  form.append("files", new Blob([bytes], { type: "image/png" }), "dot.png");
+  const r = await fetch("/api/images", { method: "POST", body: form });
+  return { status: r.status, body: await r.json().catch(() => null) };
+});
+// The route answers with an ARRAY — it accepts several photos at once.
+const imageId = upload.body?.data?.[0]?.id;
+check("A can upload a photo", Boolean(imageId), imageId ?? `status ${upload.status} ${JSON.stringify(upload.body).slice(0, 120)}`);
+
+const aSees = await a.api("/api/items");
+check(
+  "A sees her own garment",
+  (aSees.body?.data?.items ?? []).some((i) => i.id === itemId),
+  `${(aSees.body?.data?.items ?? []).length} in her closet`,
+);
+
+if (imageId) {
+  const own = await a.page.evaluate(async (id) => (await fetch(`/api/images/${id}`)).status, imageId);
+  check("A can fetch her own photo", own === 200, `status ${own}`);
+}
+
+/* ---- and B can reach none of it ------------------------------------------ */
+
+const bSees = await b.api("/api/items");
+check(
+  "B's closet is empty, not A's",
+  (bSees.body?.data?.items ?? []).length === 0,
+  `${(bSees.body?.data?.items ?? []).length} garments`,
+);
+
+const stolenItem = await b.api(`/api/items/${itemId}`);
+check("B cannot read A's garment by id", stolenItem.status === 404, `status ${stolenItem.status}`);
+
+if (imageId) {
+  /*
+   * THE ONE WITH TEETH. Image ids are printed in the HTML of every closet page,
+   * so this was never even guesswork — reading someone's page source was
+   * enough. 404 rather than 403, so the answer does not confirm the id is real.
+   */
+  const stolenImage = await b.page.evaluate(
+    async (id) => (await fetch(`/api/images/${id}`)).status,
+    imageId,
+  );
+  check("B cannot fetch A's photo", stolenImage === 404, `status ${stolenImage}`);
+}
+
+const stolenProgress = await b.api("/api/progress");
+check(
+  "B's counts are B's",
+  stolenProgress.body?.data?.toReview === 0 && stolenProgress.body?.data?.failed === 0,
+  JSON.stringify(stolenProgress.body?.data ?? {}),
+);
+
+/* ---- and nobody at all reaches anything ---------------------------------- */
+
+const anon = await browser.newContext();
+const anonPage = await anon.newPage();
+/*
+ * Land on the login page FIRST. A fetch from about:blank is cross-origin and
+ * throws, which the first version of this caught and scored as a pass — a
+ * check that reported "refused" because the browser refused to make the
+ * request at all, not because the server refused to answer it.
+ */
+await anonPage.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+const anonItems = await anonPage.evaluate(async () => (await fetch("/api/items")).status);
+check("a signed-out request is refused", anonItems === 401, `status ${anonItems}`);
+
+const anonCloset = await anonPage.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+check(
+  "a signed-out browser lands on the login screen",
+  anonPage.url().includes("/login"),
+  `${anonPage.url()} (${anonCloset?.status()})`,
+);
+
+/* ---- signing out really ends the session --------------------------------- */
+
+await b.page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+await b.page.getByRole("button", { name: /sign out/i }).click();
+await b.page.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
+const afterSignOut = await b.page.evaluate(
+  async (base) => (await fetch(`${base}/api/items`)).status,
+  BASE,
+);
+check("after signing out the session is dead", afterSignOut === 401, `status ${afterSignOut}`);
+
+await browser.close();
+if (fails.length) {
+  console.error(`\n${fails.length} failed: ${fails.join(", ")}`);
+  process.exit(1);
+}
+console.log("\nall good");

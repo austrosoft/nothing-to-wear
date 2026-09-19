@@ -22,6 +22,7 @@
  */
 import os from "node:os";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 
 const BASE = "http://localhost:3100";
 const fails = [];
@@ -32,6 +33,9 @@ const check = (n, ok, d = "") => {
 
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
 const page = await (await b.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2 })).newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "longtext-flow");
 const errs = [];
 page.on("pageerror", (e) => errs.push(String(e).slice(0, 150)));
 
@@ -43,8 +47,22 @@ const api = (p, i) =>
 
 await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
 await page.waitForResponse((r) => r.url().includes("/api/log"), { timeout: 60000 }).catch(() => {});
-const items = (await api("/api/items")).data.items;
-const target = items.find((i) => i.styleDescription) ?? items[0];
+/*
+ * Seed its own garment. This used to take whatever happened to be in the
+ * closet, which worked only because there was one closet and somebody had
+ * already put clothes in it — a test that depends on the state of a real
+ * wardrobe. A signed-up account starts empty, so now it makes what it needs.
+ */
+const made = await api("/api/items", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    name: "ZZ-LT navy linen shirt",
+    category: "top",
+    styleDescription: "Crisp and dry-handed, it lifts plain jeans as easily as it sharpens trousers.",
+  }),
+});
+const target = made.data;
 
 await page.goto(`${BASE}/closet/${target.id}`, { waitUntil: "domcontentloaded" });
 await page.waitForTimeout(1200);

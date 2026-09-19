@@ -3,9 +3,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { nanoid } from "nanoid";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { DATA_DIR, getDb, schema } from "@/lib/db";
 import { imageUrl, type Variant } from "@/lib/images/url";
+import { currentAccountId } from "@/lib/accounts";
 import { eq as whereEq } from "drizzle-orm";
 
 // Re-exported so server-side callers can keep importing from one place. Client
@@ -88,12 +89,28 @@ async function writeRenditions(id: string, source: Buffer, rotate = 0) {
  */
 export async function saveImage(input: Buffer, mimeType = "image/jpeg") {
   const db = await getDb();
+  const accountId = await currentAccountId();
   const sha256 = crypto.createHash("sha256").update(input).digest("hex");
 
+  /*
+   * DEDUPE WITHIN AN ACCOUNT, NEVER ACROSS ONE.
+   *
+   * This matched on the hash alone, which was right when there was one closet
+   * and is two bugs with more than one. Two people photographing the same
+   * mass-produced white tee produce identical bytes: the second upload would
+   * return the FIRST person's row, so one user's garment would point at
+   * another user's image — and then fail to load, because the ownership check
+   * in /api/images would refuse it. A silent cross-account reference that
+   * renders as a broken photo.
+   *
+   * The cost is a duplicate file when two accounts hold the same picture,
+   * which is the right trade: disk is cheap and shared rows between strangers
+   * are not.
+   */
   const [existing] = await db
     .select()
     .from(schema.images)
-    .where(eq(schema.images.sha256, sha256))
+    .where(and(eq(schema.images.sha256, sha256), eq(schema.images.accountId, accountId)))
     .limit(1);
   if (existing) return existing;
 
@@ -147,11 +164,33 @@ export async function saveImage(input: Buffer, mimeType = "image/jpeg") {
       bytes,
       sha256,
       originalExt,
+      accountId,
       createdAt: Math.floor(Date.now() / 1000),
     })
     .returning();
 
   return row;
+}
+
+/**
+ * Whether this account may see this image.
+ *
+ * `/api/images/[id]` served any id to any caller until accounts arrived. That
+ * was harmless with one user and a way to read someone else's wardrobe with
+ * two — and the ids are not secret: they are printed in the HTML of every
+ * closet page, so it was not even obscurity.
+ *
+ * Returns false for an unknown id as well as for someone else's, so the route
+ * can answer 404 either way and never confirm that an image exists.
+ */
+export async function accountOwnsImage(id: string, accountId: string): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ accountId: schema.images.accountId })
+    .from(schema.images)
+    .where(eq(schema.images.id, id))
+    .limit(1);
+  return row?.accountId === accountId;
 }
 
 export async function readVariant(id: string, variant: Variant): Promise<Buffer | null> {

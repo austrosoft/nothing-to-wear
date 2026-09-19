@@ -15,6 +15,7 @@
  */
 import os from "node:os";
 import { chromium } from "playwright";
+import { signIn } from "./session.mjs";
 
 const BASE = "http://localhost:3100";
 const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
@@ -27,6 +28,9 @@ const check = (n, ok, d = "") => {
 const browser = await chromium.launch({ executablePath: EXE });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
+
+// Accounts exist now: without this every goto below lands on /login.
+await signIn(page, BASE, "review-flow");
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 

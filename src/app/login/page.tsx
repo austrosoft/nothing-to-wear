@@ -1,95 +1,89 @@
+import Link from "next/link";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import { configuredPassword } from "@/lib/auth";
-import { ACCOUNTS } from "@/lib/accounts";
-import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Unlock · Clother",
+  title: "Sign in · Clother",
+};
+
+const MESSAGES: Record<string, string> = {
+  "1": "That email and password do not match.",
+  slow: "Too many attempts. Give it a few minutes.",
 };
 
 /**
- * The one screen between the internet and the wardrobe.
+ * The one screen between the internet and a wardrobe.
  *
  * A plain HTML form on purpose — no client component, no fetch. If the bundle
- * fails to load, this still works, which matters more here than anywhere else
- * in the app: everything is behind it.
+ * fails to load this still works, which matters more here than anywhere else in
+ * the app: everything is behind it.
+ *
+ * The closet radios that used to be here are gone. They existed because one
+ * shared password opened two closets and you picked which at the door; an
+ * account is a closet now, so the email picks it.
  */
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
-  // Nothing to unlock when no password is configured.
-  if (!configuredPassword()) redirect("/closet");
-
   const { next, error } = await searchParams;
 
   return (
     <>
-      <PageHeader title="Clother" subtitle="Enter the password" />
+      <PageHeader title="Clother" subtitle="Dressed from what you own" />
       <Screen>
         <form action="/api/login" method="post" className="mt-6 flex flex-col gap-3">
           {next ? <input type="hidden" name="next" value={next} /> : null}
 
-          {/*
-            Pick the closet here, not after signing in.
+          <label className="label" htmlFor="email">
+            Email
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            className="field"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="next"
+            required
+          />
 
-            His design, and it is the right one: "you pick your account on the
-            login, tester or live — if you pick tester it takes you to the
-            tester view, you pick live it takes you to the primary user's view." One
-            shared password across both, because what he wants separated is the
-            DATA, not the credentials.
-
-            Radios rather than a dropdown: two options, both visible, no control
-            to open, and it works with no JavaScript like the rest of this form.
-          */}
-          <span className="text-[11px] uppercase tracking-wide text-muted">Closet</span>
-          <div className="flex gap-2">
-            {ACCOUNTS.map((a, i) => (
-              <label
-                key={a.id}
-                className="tap flex flex-1 items-center justify-center gap-2 rounded-xl border
-                           border-edge bg-canvas px-3 text-[15px] has-[:checked]:border-accent
-                           has-[:checked]:bg-accent has-[:checked]:text-accent-ink"
-              >
-                <input
-                  type="radio"
-                  name="account"
-                  value={a.id}
-                  defaultChecked={i === 0}
-                  className="sr-only"
-                />
-                {a.name}
-              </label>
-            ))}
-          </div>
-
-          <label htmlFor="password" className="text-[11px] uppercase tracking-wide text-muted">
+          <label className="label" htmlFor="password">
             Password
           </label>
           <input
             id="password"
             name="password"
             type="password"
+            className="field"
+            // The browser and the password manager both need this to offer to
+            // fill and to save. Without it, signing in on a phone is typing.
             autoComplete="current-password"
-            // autoFocus is deliberately absent: on iOS it raises the keyboard
-            // before the page has settled and the field scrolls out of view.
+            enterKeyHint="go"
             required
-            className="min-h-11 rounded-xl border border-edge bg-canvas px-3"
           />
 
-          {error ? (
-            <p role="alert" className="text-[13px] text-rose-600 dark:text-rose-400">
-              That is not the password.
+          {error && (
+            <p className="text-[13px] text-danger">
+              {MESSAGES[error] ?? "That did not work. Try again."}
             </p>
-          ) : null}
+          )}
 
-          <button type="submit" className="btn-block mt-2">
-            Unlock
+          <button className="btn-block mt-1" type="submit">
+            Sign in
           </button>
         </form>
+
+        <p className="mt-6 text-center text-[13px] text-muted">
+          No closet yet?{" "}
+          <Link href="/signup" className="font-medium text-accent">
+            Make one
+          </Link>
+        </p>
       </Screen>
     </>
   );

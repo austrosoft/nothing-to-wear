@@ -1,56 +1,92 @@
 import { cookies } from "next/headers";
+import { UnauthorizedError } from "@/lib/errors";
+import { SESSION_COOKIE, sessionUser, type SessionUser } from "@/lib/auth";
 
 /**
- * Separate closets in one deployment.
+ * Who is asking, and therefore which closet they may see.
  *
- * This exists because a tester filled the owner's wardrobe with forty ZZ-TEST
- * garments, and that is not a one-off — any automated run against the real app
- * leaves its litter in the real closet. An account scopes what you see.
+ * THIS FILE USED TO FAIL OPEN AND NOW FAILS CLOSED, which is the single most
+ * important change in the account port. It used to read a cookie naming one of
+ * two hardcoded closets and fall back to `main` — the owner's — whenever the
+ * cookie was missing, malformed or unrecognised. That was a preference, like a
+ * filter that persists, and its own comment said so. With other people in the
+ * database the same fallback becomes: an expired session shows a stranger the
+ * owner's wardrobe.
  *
- * It is deliberately NOT a user system. There is one person here, the password
- * gate in middleware still guards the whole app, and nothing below authenticates
- * anybody. Switching closets is a preference, like a filter that persists.
- * When real users with real credentials are wanted, that is a different feature
- * built on top of this, not a rename of it.
+ * So there is no default account any more. No session, no data.
  */
-export const ACCOUNTS = [
-  { id: "main", name: "My closet" },
-  { id: "test", name: "Test closet" },
-] as const;
-
-export type AccountId = (typeof ACCOUNTS)[number]["id"];
-
-export const DEFAULT_ACCOUNT: AccountId = "main";
-export const ACCOUNT_COOKIE = "clother_account";
-
-export function isAccountId(value: string | undefined): value is AccountId {
-  return !!value && ACCOUNTS.some((a) => a.id === value);
-}
-
-export function accountName(id: string): string {
-  return ACCOUNTS.find((a) => a.id === id)?.name ?? id;
-}
 
 /**
- * The closet the current request is looking at.
+ * An account id, opaque.
  *
- * Read here rather than threaded through every repository call, because the
- * alternative is an extra argument on a dozen functions and a dozen call sites
- * that can each forget it — and a forgotten scope silently shows the wrong
- * closet rather than failing.
- *
- * `cookies()` only exists inside a request, so scripts (smoke, seed, backup)
- * fall back to CLOTHER_ACCOUNT, then to main. That fallback is why this is
- * async and tolerant rather than strict.
+ * This was `"main" | "test"` — a literal union that the type system enforced
+ * and `isAccountId()` validated a cookie against. With real signups the set is
+ * whatever is in the table, so the guarantee moves from the compiler to the
+ * session lookup: an id only ever comes from a session row, and a session row
+ * only ever comes from a login.
  */
-export async function currentAccountId(): Promise<AccountId> {
+export type AccountId = string;
+
+/** The current request's account, or null. Never throws. */
+export async function currentAccount(): Promise<SessionUser | null> {
   try {
     const jar = await cookies();
-    const chosen = jar.get(ACCOUNT_COOKIE)?.value;
-    if (isAccountId(chosen)) return chosen;
+    return await sessionUser(jar.get(SESSION_COOKIE)?.value);
   } catch {
-    // Not in a request — a script, a background job, a build.
+    // Not in a request — a script, a background job, a build. See below.
+    return null;
   }
+}
+
+/**
+ * The closet this read belongs to, or a 401.
+ *
+ * Every repository function calls this, which is what makes isolation a
+ * property of the data path rather than a checklist of routes to remember. A
+ * handler that forgets to check the session still cannot read anybody's
+ * clothes.
+ */
+export async function currentAccountId(): Promise<string> {
+  let inRequest = true;
+  try {
+    const jar = await cookies();
+    const user = await sessionUser(jar.get(SESSION_COOKIE)?.value);
+    if (user) return user.accountId;
+  } catch {
+    /*
+     * `cookies()` throws only when there is no request at all, which is exactly
+     * how a script is told apart from a browser. That distinction is load
+     * bearing: the environment fallback below must be available to
+     * smoke/seed/backup and must NEVER be reachable from a signed-out request,
+     * or CLOTHER_ACCOUNT becomes a way to read any closet by setting a variable
+     * on the server.
+     */
+    inRequest = false;
+  }
+
+  if (inRequest) throw new UnauthorizedError();
+
   const fromEnv = process.env.CLOTHER_ACCOUNT?.trim();
-  return isAccountId(fromEnv) ? fromEnv : DEFAULT_ACCOUNT;
+  if (fromEnv) return fromEnv;
+  throw new UnauthorizedError(
+    "No account: set CLOTHER_ACCOUNT when running this outside a request.",
+  );
+}
+
+/**
+ * For pages rather than data: send a signed-out browser to the login screen.
+ *
+ * Middleware already redirects anyone with no cookie at all, so this catches
+ * the narrower case of a cookie whose session has been revoked or has expired.
+ */
+export async function requireAccount(): Promise<SessionUser> {
+  const user = await currentAccount();
+  if (user) return user;
+  // `redirect()` throws, so nothing after it runs; the import is dynamic so
+  // that scripts importing this module do not pull in next/navigation.
+  const { redirect } = await import("next/navigation");
+  redirect("/login");
+  // Unreachable: redirect() throws. TypeScript cannot see that through a
+  // dynamic import, and a `never` return type on the import is worse noise.
+  throw new UnauthorizedError();
 }

@@ -1,0 +1,17 @@
+/**
+ * The session cookie's name and lifetime, and NOTHING ELSE.
+ *
+ * Edge-safe because it imports nothing. `middleware.ts` runs on the Edge
+ * runtime and needs to know what the cookie is called; `auth.ts` knows how to
+ * mint and verify one and therefore imports `node:crypto`, which the Edge
+ * runtime cannot load at all — importing auth.ts from middleware fails the
+ * whole app with "Native module not found: node:crypto" on every route,
+ * including the login page you would need in order to fix it.
+ *
+ * Same shape as `lib/images/url.ts` and `lib/ai/depths.ts`: the constant lives
+ * where both sides can reach it, and the machinery stays where it belongs.
+ */
+export const SESSION_COOKIE = "clother_session";
+
+/** How long a signed-in browser stays signed in. */
+export const SESSION_DAYS = 30;

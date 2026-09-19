@@ -1,6 +1,52 @@
 # Plan: a lightweight account system
 
-**Status: proposed, not started. Four decisions below are his and only his.**
+**Status: BUILT, 2026-09-19. All four decisions answered; reset deferred by
+his choice. Section 9 is kept as the record of what was asked and said.**
+
+> His answers, verbatim: **1) remove the cutout. 2) Ok skip reset for now.
+> 3) it's the deal they get a free app we train on it. 4) railway same place.**
+>
+> On (3): implemented as collection WITH the deal stated, in one plain sentence
+> above the signup button, and an `accounts.trains` column rather than an
+> assumption. A deal only exists if both sides heard it; said out loud it is
+> exactly what he described, and unsaid it would be collecting strangers'
+> corrections without mentioning it. The column also means an account can be
+> switched off later without rewriting what the table means.
+>
+> On (2): no `password_resets` table was created. Unused schema is rot, and the
+> shape is in section 3 for whenever it is wanted. Until then
+> `scripts/seed-account.ts` resets a password from the server.
+
+What shipped, against the order in section 8:
+
+1. AGPL dependency removed, with a build-time guard — `0690789`.
+2. `migrations/009_accounts.sql`: credentials on the EXISTING accounts table
+   (004 created it and the app never read it), a `sessions` table, and
+   `images.account_id` backfilled from the garment each photo hangs on.
+3. `currentAccountId()` fails closed and throws `UnauthorizedError`; `AccountId`
+   is an opaque string; the env fallback is reachable only outside a request.
+4. Signup, login, sign-out, session middleware, in-process rate limiting.
+   `CLOTHER_PASSWORD` and the shared-password gate are gone.
+5. `/api/images/[id]` checks ownership before reading a byte, and `saveImage()`
+   dedupes within an account rather than across all of them.
+6. Reset: deferred, per his answer.
+7. `testing/isolation.mjs` — every "B cannot" paired with an "A can".
+
+Two things found while building that were not in the plan:
+
+- **`saveImage()` deduped by hash across every account.** Two people
+  photographing the same mass-produced tee produce identical bytes, so the
+  second upload would have returned the first person's row — one user's garment
+  pointing at another user's image, rendering as a broken photo once the
+  ownership check refused it.
+- **Middleware cannot import `lib/auth.ts`.** It runs on the Edge runtime and
+  `node:crypto` is not available there; the import took down every route in the
+  app, including the login page. The cookie's name now lives in
+  `lib/session-cookie.ts`, which imports nothing.
+
+---
+
+## Original plan, as written before any of it was built
 
 Asked for on 2026-09-19: *"I've gotten interest about this app from others.
 Could we build a light weight account system? Account creation, login, isolation
