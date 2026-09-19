@@ -257,6 +257,32 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   a closet". The helper walks the `cause` chain, which is the only place the
   code lives. Found by a test of the account-details route, which had the same
   shape.
+- **A failure must be visible from where the person LANDS after the action.**
+  For a form that redirects, that is the top of the page; for an in-place
+  control, beside the control. This screen had one `{error && …}` and it sat
+  inside the PASSWORD form, while `/api/account` redirected its failures to the
+  same `?error=` — so the sentence explaining why an email would not save
+  rendered under a different heading, past the stylist settings, off the bottom
+  of a 430x932 screen. "I had no clue why it wasn't working. It just wasn't
+  doing shit. Like it should be clear."
+
+  Inline-above-each-button would not have fixed it: these forms answer 303, so
+  the browser reloads scrolled to the top. A banner where the page lands is the
+  only placement that serves both forms, and it NAMES THE ACTION — two forms
+  share this page, so "that is not your password" could belong to either.
+
+  **One `?error=` for two forms is the bug underneath the bug.** Each carries
+  its own key (`failed=details` | `password` | `settings`), or a password
+  failure surfaces on the details form even when the placement is right.
+
+  **A rejected save must not throw away what was typed.** `defaultValue` reads
+  the database, so a failed email change silently restored the old address and
+  he retyped it without learning what was wrong. The name and email ride back
+  in the query string; the password never does.
+
+  A test that asserts the redirect and the database row passes against a page
+  that renders the error off-screen. Assert the banner is visible and inside
+  the viewport.
 - **Changing a password kills every session, including the one doing it** —
   which then gets a fresh one. Someone changes a password because they think
   another person has it, so leaving that person signed in is the one outcome it

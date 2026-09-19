@@ -47,7 +47,9 @@ export async function POST(req: Request) {
 
     const form = await req.formData();
     const parsed = Input.safeParse({ wearNotes: form.get("wearNotes") });
-    if (!parsed.success) return seeOther("/account?error=Could+not+save+that");
+    if (!parsed.success) {
+      return seeOther("/account?failed=settings&why=Could+not+save+that");
+    }
 
     const db = await getDb();
     await db

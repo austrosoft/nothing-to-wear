@@ -10,6 +10,19 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Account · Clother" };
 
 /**
+ * Which form the banner is about.
+ *
+ * Two forms share this page and both redirect here on failure, so a bare
+ * sentence — "That is not your password" — could plausibly belong to either.
+ * Naming the action is what makes one banner enough.
+ */
+const FAILED_LABEL: Record<string, string> = {
+  details: "Couldn't save your details",
+  password: "Couldn't change your password",
+  settings: "Couldn't save that setting",
+};
+
+/**
  * Who you are, and the one thing you can change about it.
  *
  * It began as the one screen with the one thing you could change, because the
@@ -25,7 +38,13 @@ export default async function AccountPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    error?: string;
+    /** Which form failed: "details" | "password" | "settings". */
+    failed?: string;
+    /** What went wrong, in a sentence. */
+    why?: string;
+    /** What he typed, so a failed save does not throw it away. */
+    name?: string;
+    email?: string;
     changed?: string;
     saved?: string;
     forgot?: string;
@@ -33,7 +52,7 @@ export default async function AccountPage({
   }>;
 }) {
   const user = await requireAccount();
-  const { error, changed, saved, forgot, updated } = await searchParams;
+  const { failed, why, name, email, changed, saved, forgot, updated } = await searchParams;
   const [wearCount, profile] = await Promise.all([
     countWears(),
     styleProfile(),
@@ -47,6 +66,33 @@ export default async function AccountPage({
         back={{ href: "/closet" }}
       />
       <Screen>
+        {/*
+          THE FAILURE GOES WHERE THE PERSON LANDS, which for a form that
+          redirects is the top of the page.
+
+          "I had no clue why it wasn't working. It just wasn't doing shit. Like
+          it should be clear. Any error messages should be clear at the top or
+          something." He was right and the cause was mine: there was one
+          `{error && …}` on this page and it sat inside the PASSWORD form,
+          while `/api/account` redirected its failures to the same `?error=`.
+          So the sentence explaining why his email would not save rendered
+          under a different heading, past the stylist settings, off the bottom
+          of a 430x932 screen. He was told why, twice, somewhere he could not
+          see.
+
+          Inline-above-each-button would not have fixed it either: these forms
+          answer 303, so the browser reloads scrolled to the TOP. A banner
+          where the page lands is the only placement that serves both forms.
+
+          IT NAMES THE ACTION, because two forms share this page and a bare
+          sentence could belong to either.
+        */}
+        {failed && why && (
+          <p className="card mt-3 border-danger/50 px-3.5 py-3 text-[13px] leading-relaxed text-danger">
+            {FAILED_LABEL[failed] ?? "That did not work"}: {why}
+          </p>
+        )}
+
         {changed && (
           <p className="card mt-3 px-3.5 py-3 text-[13px] leading-relaxed">
             Password changed. Every other device has been signed out.
@@ -86,7 +132,7 @@ export default async function AccountPage({
             id="name"
             name="name"
             className="field"
-            defaultValue={user.name}
+            defaultValue={name ?? user.name}
             autoComplete="name"
             autoCapitalize="words"
             enterKeyHint="next"
@@ -101,7 +147,7 @@ export default async function AccountPage({
             name="email"
             type="email"
             className="field"
-            defaultValue={user.email ?? ""}
+            defaultValue={email ?? user.email ?? ""}
             autoComplete="username"
             autoCapitalize="none"
             autoCorrect="off"
@@ -238,8 +284,6 @@ export default async function AccountPage({
           <p className="text-[12px] text-muted">
             At least 8 characters. Changing it signs out every other device.
           </p>
-
-          {error && <p className="text-[13px] text-danger">{error}</p>}
 
           <button className="btn-block mt-1" type="submit">
             Change password

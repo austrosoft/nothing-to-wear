@@ -37,7 +37,25 @@ function seeOther(location: string): NextResponse {
   return new NextResponse(null, { status: 303, headers: { Location: location } });
 }
 
-const back = (message: string) => seeOther(`/account?error=${encodeURIComponent(message)}`);
+/**
+ * Fails back to the TOP of the account screen, naming this form and carrying
+ * what was typed.
+ *
+ * `failed=details` rather than a shared `?error=`: both forms on that page
+ * redirect here, and one parameter for two of them lets the password form
+ * claim this form's sentence. The name and email ride along so a rejected save
+ * does not also throw away the address he just typed — he would retype it
+ * without having learned what was wrong, which is how this went round twice.
+ *
+ * THE PASSWORD NEVER GOES IN THE URL. It is the one field not echoed back;
+ * query strings end up in history, in logs, and in a screenshot.
+ */
+const back = (message: string, typed: { name?: string; email?: string } = {}) => {
+  const params = new URLSearchParams({ failed: "details", why: message });
+  if (typed.name) params.set("name", typed.name.slice(0, 80));
+  if (typed.email) params.set("email", typed.email.slice(0, 200));
+  return seeOther(`/account?${params}`);
+};
 
 /**
  * Your name and the address you sign in with.
@@ -63,10 +81,17 @@ export async function POST(req: Request) {
       email: form.get("email"),
       password: form.get("password"),
     });
-    if (!parsed.success) return back(parsed.error.issues[0]?.message ?? "Check those details");
+    if (!parsed.success) {
+      return back(parsed.error.issues[0]?.message ?? "Check those details", {
+        name: String(form.get("name") ?? ""),
+        email: String(form.get("email") ?? ""),
+      });
+    }
+
+    const typed = { name: parsed.data.name, email: parsed.data.email };
 
     if (tooManyAttempts(`account:${user.accountId}`)) {
-      return back("Too many attempts. Try later.");
+      return back("Too many attempts. Try later.", typed);
     }
 
     const db = await getDb();
@@ -77,7 +102,7 @@ export async function POST(req: Request) {
       .limit(1);
 
     if (!account || !(await verifyPassword(parsed.data.password, account.passwordHash))) {
-      return back("That is not your password.");
+      return back("That is not your password.", typed);
     }
 
     try {
@@ -98,7 +123,7 @@ export async function POST(req: Request) {
        * The helper walks the cause chain, which is the only place it lives.
        */
       if (isUniqueConstraintError(err)) {
-        return back("Another closet already uses that email.");
+        return back("Another closet already uses that email.", typed);
       }
       throw err;
     }

@@ -27,7 +27,13 @@ function seeOther(location: string): NextResponse {
   return new NextResponse(null, { status: 303, headers: { Location: location } });
 }
 
-const back = (message: string) => seeOther(`/account?error=${encodeURIComponent(message)}`);
+/**
+ * `failed=password`, so the banner at the top of the account screen can name
+ * which form it is about. A shared `?error=` let one form's sentence appear
+ * under the other's heading — see the comment on that banner.
+ */
+const back = (message: string) =>
+  seeOther(`/account?failed=password&why=${encodeURIComponent(message)}`);
 
 /**
  * Changing a password, knowing the old one.

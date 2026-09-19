@@ -236,6 +236,31 @@ check(
   aElsewherePage.url(),
 );
 
+/* ---- a failed password change says so at the top, and names itself -------- */
+
+/*
+ * One `?error=` for two forms is the bug underneath the bug: even placed
+ * correctly, a password failure would surface on the details form. So each
+ * form carries its own key and the banner names the action.
+ */
+await a.page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
+await a.page.locator("#current").fill("not-the-password");
+await a.page.locator("#next").fill("another-password-entirely");
+await Promise.all([
+  a.page.waitForURL(/failed=password/, { timeout: 30000 }),
+  a.page.getByRole("button", { name: /change password/i }).click(),
+]);
+const pwBanner = await a.page.locator("body").innerText();
+check(
+  "a password failure names the password form",
+  /Couldn't change your password/i.test(pwBanner),
+  "not the details form, which shares this page",
+);
+check(
+  "and does not claim the details form failed",
+  !/Couldn't save your details/i.test(pwBanner),
+);
+
 /* ---- changing your name and email, which nothing could do ---------------- */
 
 /*
@@ -258,13 +283,47 @@ await a.page.locator("#name").fill("ZZ Renamed");
 await a.page.locator("#email").fill(aNewEmail);
 await a.page.locator("#confirm").fill("not-my-password");
 await Promise.all([
-  a.page.waitForURL(/error=/, { timeout: 30000 }),
+  a.page.waitForURL(/failed=details/, { timeout: 30000 }),
   a.page.getByRole("button", { name: /save details/i }).click(),
 ]);
+// Read off the PAGE, not the URL. `decodeURIComponent` leaves `+` as a plus,
+// so a query-string assertion silently stopped matching the moment the params
+// changed shape — and the rendered sentence is the thing that matters anyway.
 check(
   "a wrong password will not move the account",
-  /not your password/i.test(decodeURIComponent(a.page.url())),
+  /not your password/i.test(await a.page.locator("body").innerText()),
   a.page.url(),
+);
+
+/*
+ * AND HE HAS TO BE ABLE TO SEE WHY. This is the assertion that was missing:
+ * the redirect and the database row were both correct while the sentence
+ * explaining the failure rendered inside the OTHER form on the page, past the
+ * stylist settings, off the bottom of a 430x932 screen. "I had no clue why it
+ * wasn't working. It just wasn't doing shit."
+ *
+ * These forms answer 303, so the browser lands at the TOP — which is where the
+ * banner has to be, and what "visible" is measured against here.
+ */
+const banner = a.page.getByText(/Couldn't save your details/i);
+check("and it says so where the page lands", await banner.isVisible().catch(() => false));
+const bannerBox = await banner.boundingBox().catch(() => null);
+check(
+  "above the fold, not past the settings below",
+  (bannerBox?.y ?? 9999) < a.page.viewportSize().height,
+  `y=${Math.round(bannerBox?.y ?? -1)} of ${a.page.viewportSize().height}`,
+);
+check(
+  "it names which form failed, since two share the page",
+  /Couldn't save your details: .*not your password/i.test(await a.page.locator("body").innerText()),
+);
+// A rejected save must not also throw away what was typed — otherwise he
+// retypes the address without having learned what was wrong, which is how
+// this went round twice.
+check(
+  "and keeps the address he typed",
+  (await a.page.locator("#email").inputValue()) === aNewEmail,
+  await a.page.locator("#email").inputValue(),
 );
 
 await a.page.locator("#name").fill("ZZ Renamed");
@@ -285,12 +344,12 @@ await b.page.locator("#name").fill("ZZ B");
 await b.page.locator("#email").fill(aNewEmail);
 await b.page.locator("#confirm").fill(b.password);
 await Promise.all([
-  b.page.waitForURL(/error=/, { timeout: 30000 }),
+  b.page.waitForURL(/failed=details/, { timeout: 30000 }),
   b.page.getByRole("button", { name: /save details/i }).click(),
 ]);
 check(
   "one closet cannot take another's email",
-  /already uses that email/i.test(decodeURIComponent(b.page.url())),
+  /already uses that email/i.test(await b.page.locator("body").innerText()),
   b.page.url(),
 );
 
