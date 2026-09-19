@@ -335,8 +335,26 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   fills a BLANK.
 
   `CLOTHER_RESET_ACCOUNT` (an email or an account id) plus
-  `CLOTHER_RESET_PASSWORD` set that account's password once at boot. Remove
-  both afterwards.
+  `CLOTHER_RESET_PASSWORD` and/or `CLOTHER_RESET_EMAIL` fix that account once
+  at boot. Remove them afterwards.
+
+  **The ADDRESS is there because that is what actually broke.** The first
+  version reset a password only, and the lockout it was written for was not a
+  password: "I think I mistyped your email." He changed the primary user's address,
+  typed it wrong, the app took it, and the account's only handle became a
+  string nobody could read. A password-only break-glass fixes nothing when you
+  cannot name the account — so it takes an account ID too, which is the one
+  handle a typo cannot take away.
+
+  **An address already in use is refused rather than crashed into.**
+  `accounts.email` is UNIQUE and this runs INSIDE the boot path, so the update
+  would throw where nothing catches it and the app would not start. That is a
+  worse outcome than an account still being lost, and trying his own address
+  while correcting a typo is an obvious thing to do.
+
+  **Correcting an address does not end sessions; resetting a password does.**
+  The same distinction `/api/account` already draws — housekeeping is not a
+  credential in doubt, and signing her phone out over a typo is a punishment.
 
   **It is a SEPARATE function from `bootstrapOwner` because it inverts that
   one's central rule.** "Never overwrite" is exactly what makes it safe to

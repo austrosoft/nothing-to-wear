@@ -193,7 +193,7 @@ check(
 // The variables are the hazard, so the warning is not conditional on acting.
 check(
   "it nags about the variables on every boot",
-  /Delete it and CLOTHER_RESET_PASSWORD/.test(done.out),
+  /Delete it, with CLOTHER_RESET_PASSWORD/.test(done.out),
   "left set, a later deploy reverts a password she chose herself",
 );
 
@@ -223,6 +223,113 @@ check(
 );
 
 /* ---------------------------------------------------------------- *
+ * The address, which is what actually broke
+ * ---------------------------------------------------------------- */
+
+/*
+ * "I think I mistyped your email." The lockout was never a password: he
+ * changed the primary user's address, typed it wrong, the app accepted it, and the
+ * account's only handle became a string nobody could read. A password-only
+ * break-glass could not have fixed it — you cannot name the account.
+ *
+ * So the account is named by its ID here, which is the one handle a typo
+ * cannot take away.
+ */
+const moved = boot(
+  {
+    CLOTHER_RESET_ACCOUNT: "locked",
+    CLOTHER_RESET_EMAIL: "Correct@Example.com",
+  },
+  `
+const r = await sqlClient.execute({ sql: "SELECT email e, password_hash h FROM accounts WHERE id = ?", args: ["locked"] });
+say("email", r.rows[0].e);
+say("passwordUntouched", await verifyPassword("a-new-password", r.rows[0].h));
+const n = await sqlClient.execute({ sql: "SELECT count(*) c FROM sessions WHERE account_id = ?", args: ["locked"] });
+say("sessions", Number(n.rows[0].c));
+`,
+);
+check(
+  "a mistyped address can be corrected by account id",
+  moved.result.email === "correct@example.com",
+  moved.result.email,
+);
+check(
+  "and it is stored lowercased, the way login looks it up",
+  moved.result.email === moved.result.email?.toLowerCase(),
+);
+check(
+  "correcting an address does not touch the password",
+  moved.result.passwordUntouched === true,
+);
+check(
+  "nor sign her out — that is housekeeping, not a credential in doubt",
+  moved.result.sessions === 1,
+  `${moved.result.sessions} session(s) survived`,
+);
+
+/*
+ * THE ONE THAT WOULD TAKE THE APP DOWN. `accounts.email` is UNIQUE and this
+ * runs inside the boot path, so an address already in use would throw where
+ * nothing catches it — and an app that will not start is a worse outcome than
+ * an account that is still lost. It is also a completely plausible mistake
+ * while correcting a typo: his own address is the obvious thing to try.
+ */
+/*
+ * Seeded in a boot of its OWN, with no reset variables set. The first version
+ * of this test created the rival account in the same boot's body — which runs
+ * after the reset has already happened — so there was nothing to clash with
+ * and the address moved anyway. The assertion failed for the right reason and
+ * the setup was what was wrong.
+ */
+const rival = boot(
+  {},
+  `
+await sqlClient.execute({
+  sql: "INSERT OR IGNORE INTO accounts (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+  args: ["other", "Someone", "someone@example.com", await hashPassword("theirs-not-yours"), 1],
+});
+const r = await sqlClient.execute({ sql: "SELECT email e FROM accounts WHERE id = ?", args: ["other"] });
+say("email", r.rows[0]?.e ?? null);
+`,
+);
+check(
+  "a second account exists to clash with",
+  rival.result.email === "someone@example.com",
+  String(rival.result.email),
+);
+
+const taken = boot(
+  {
+    CLOTHER_RESET_ACCOUNT: "locked",
+    CLOTHER_RESET_EMAIL: "someone@example.com",
+  },
+  `
+const r = await sqlClient.execute({ sql: "SELECT email e FROM accounts WHERE id = ?", args: ["locked"] });
+say("email", r.rows[0].e);
+`,
+);
+check(
+  "an address belonging to someone else is refused, not crashed into",
+  taken.result.email === "correct@example.com",
+  taken.result.email,
+);
+check(
+  "and it names who has it",
+  /already belongs to account "other"/.test(taken.out),
+  "UNIQUE would otherwise throw inside the boot path and stop the app starting",
+);
+
+// Malformed input is refused rather than written.
+const notAnEmail = boot({
+  CLOTHER_RESET_ACCOUNT: "locked",
+  CLOTHER_RESET_EMAIL: "someone at example dot com",
+});
+check(
+  "a string that is not an address is refused",
+  /not an address/i.test(notAnEmail.out),
+);
+
+/* ---------------------------------------------------------------- *
  * 4. bootstrapOwner still refuses to overwrite
  * ---------------------------------------------------------------- */
 
@@ -246,7 +353,8 @@ check(
 );
 check(
   "nor move the address out from under it",
-  owner.result.email === "locked@example.com",
+  owner.result.email === "correct@example.com",
+  String(owner.result.email),
 );
 
 rmSync(DIR, { recursive: true, force: true });

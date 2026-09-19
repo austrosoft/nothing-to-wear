@@ -187,7 +187,21 @@ async function bootstrapOwner(client: Client) {
 async function resetPassword(client: Client) {
   const who = process.env.CLOTHER_RESET_ACCOUNT?.trim();
   const password = process.env.CLOTHER_RESET_PASSWORD;
-  if (!who || !password) return;
+  /*
+   * THE ADDRESS, BECAUSE THAT IS WHAT ACTUALLY BROKE. The first version of
+   * this reset a password only, and the lockout it was written for was not a
+   * password: he changed the primary user's email, mistyped it, and the app took it.
+   * Her password was fine. The account simply could not be found, because its
+   * only handle had become a string nobody could read — and a password-only
+   * break-glass fixes nothing when you cannot name the account to point it
+   * at.
+   *
+   * So the account can be named by its ID, which never changes and appears in
+   * every log line this file writes, and the address can be corrected in the
+   * same pass. Either variable alone is enough to be useful.
+   */
+  const email = process.env.CLOTHER_RESET_EMAIL?.trim().toLowerCase();
+  if (!who || (!password && !email)) return;
 
   /*
    * Nags on EVERY boot while the variables are set, because the one real
@@ -197,15 +211,20 @@ async function resetPassword(client: Client) {
    * until she changes it; this line is what stops it lasting that long.
    */
   console.warn(
-    "[db] CLOTHER_RESET_ACCOUNT is set. Delete it and CLOTHER_RESET_PASSWORD " +
-      "once the account is back in — left set, a later deploy will overwrite " +
-      "whatever password they choose for themselves.",
+    "[db] CLOTHER_RESET_ACCOUNT is set. Delete it, with " +
+      "CLOTHER_RESET_PASSWORD and CLOTHER_RESET_EMAIL, once the account is " +
+      "back in — left set, a later deploy overwrites whatever password or " +
+      "address they choose for themselves.",
   );
 
-  if (password.length < 8) {
+  if (password && password.length < 8) {
     console.error(
       "[db] CLOTHER_RESET_PASSWORD is shorter than 8 characters. Refusing.",
     );
+    return;
+  }
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    console.error("[db] CLOTHER_RESET_EMAIL is not an address. Refusing.");
     return;
   }
 
@@ -215,11 +234,11 @@ async function resetPassword(client: Client) {
    * is what he will reach for.
    */
   const found = await client.execute({
-    sql: "SELECT id, password_hash FROM accounts WHERE lower(email) = lower(?) OR id = ?",
+    sql: "SELECT id, email, password_hash FROM accounts WHERE lower(email) = lower(?) OR id = ?",
     args: [who, who],
   });
   const row = found.rows[0] as
-    | { id?: string; password_hash?: string | null }
+    | { id?: string; email?: string | null; password_hash?: string | null }
     | undefined;
 
   /*
@@ -237,21 +256,56 @@ async function resetPassword(client: Client) {
 
   const { hashPassword, verifyPassword } = await import("@/lib/auth");
 
-  // Already this password, so this is a redeploy with the variables still set.
-  // Doing nothing is both correct and the thing that keeps sessions alive.
-  if (
-    row.password_hash &&
-    (await verifyPassword(password, row.password_hash))
-  ) {
-    console.log(
-      `[db] account "${row.id}" already has that password — nothing to do`,
-    );
+  /*
+   * Already in the state asked for, so this is a redeploy with the variables
+   * still set. Doing nothing is both correct and what keeps live sessions
+   * alive across a deploy.
+   */
+  const passwordSettled =
+    !password ||
+    (!!row.password_hash &&
+      (await verifyPassword(password, row.password_hash)));
+  const emailSettled = !email || row.email?.toLowerCase() === email;
+  if (passwordSettled && emailSettled) {
+    console.log(`[db] account "${row.id}" is already as asked — nothing to do`);
     return;
   }
 
+  /*
+   * The address already belongs to somebody else, which is exactly what can
+   * happen while correcting a mistyped one. Refused LOUDLY: `accounts.email`
+   * is UNIQUE, so the update would throw here — inside the boot path — and
+   * take the whole app down with it. An app that will not start is a worse
+   * outcome than an account that is still lost.
+   */
+  if (email) {
+    const clash = await client.execute({
+      sql: "SELECT id FROM accounts WHERE lower(email) = ? AND id != ?",
+      args: [email, row.id],
+    });
+    if (clash.rows.length) {
+      console.error(
+        `[db] CLOTHER_RESET_EMAIL already belongs to account ` +
+          `"${String(clash.rows[0].id)}". Nothing was changed.`,
+      );
+      return;
+    }
+  }
+
+  const sets: string[] = [];
+  const args: (string | number)[] = [];
+  if (password) {
+    sets.push("password_hash = ?");
+    args.push(await hashPassword(password));
+  }
+  if (email) {
+    sets.push("email = ?");
+    args.push(email);
+  }
+  args.push(row.id);
   await client.execute({
-    sql: "UPDATE accounts SET password_hash = ? WHERE id = ?",
-    args: [await hashPassword(password), row.id],
+    sql: `UPDATE accounts SET ${sets.join(", ")} WHERE id = ?`,
+    args,
   });
 
   /*
@@ -261,10 +315,18 @@ async function resetPassword(client: Client) {
    * anything here in practice — an account that cannot log in has no live
    * session to lose.
    */
-  const killed = await client.execute({
-    sql: "DELETE FROM sessions WHERE account_id = ?",
-    args: [row.id],
-  });
+  /*
+   * Only a PASSWORD change ends sessions. Correcting a mistyped address is
+   * housekeeping, not a credential in doubt — and signing her phone out over
+   * it would be a punishment, the same distinction `/api/account` already
+   * draws between changing your details and changing your password.
+   */
+  const killed = password
+    ? await client.execute({
+        sql: "DELETE FROM sessions WHERE account_id = ?",
+        args: [row.id],
+      })
+    : { rowsAffected: 0 };
 
   /*
    * The id, never the email, and never the password. The address adds nothing
@@ -272,8 +334,14 @@ async function resetPassword(client: Client) {
    * lines sit in Railway's log store outside the data directory.
    */
   console.log(
-    `[db] reset the password for account "${row.id}" and ended ` +
-      `${Number(killed.rowsAffected ?? 0)} session(s)`,
+    `[db] account "${row.id}": ` +
+      [
+        password &&
+          `password reset, ${Number(killed.rowsAffected ?? 0)} session(s) ended`,
+        email && "address corrected",
+      ]
+        .filter(Boolean)
+        .join("; "),
   );
 }
 
