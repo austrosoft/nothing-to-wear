@@ -4,6 +4,7 @@ import { NotFoundError } from "@/lib/errors";
 import { ensureAnalysis, analysisRunning } from "@/lib/ai/analysis-queue";
 import { recordedAnalysisFor } from "@/lib/items/analyses";
 import { currentAccountId } from "@/lib/accounts";
+import { spendModelCall } from "@/lib/ai/budget";
 import { hasVariant } from "@/lib/storage/images";
 
 export const runtime = "nodejs";
@@ -48,7 +49,12 @@ export async function POST(request: Request) {
      * produced. Now abandoning this await abandons only the await — the job
      * finishes and records its answer, and the phone collects it with GET.
      */
-    const analysis = (await ensureAnalysis(imageIds, { hint, accountId: await currentAccountId() }))
+    const accountId = await currentAccountId();
+    // After the missing-photo check, so a request that was never going to
+    // reach the model does not spend a slot, and before the call itself.
+    spendModelCall(accountId, "label");
+
+    const analysis = (await ensureAnalysis(imageIds, { hint, accountId }))
       .analysis;
 
     return ok(analysis);
@@ -72,7 +78,11 @@ export async function GET(request: Request) {
 
     const analysis = await recordedAnalysisFor(imageIds);
     if (analysis) return ok({ status: "done" as const, analysis });
-    return ok({ status: analysisRunning(imageIds) ? ("running" as const) : ("none" as const) });
+    return ok({
+      status: analysisRunning(imageIds)
+        ? ("running" as const)
+        : ("none" as const),
+    });
   } catch (err) {
     return handleError(err);
   }

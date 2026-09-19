@@ -3,6 +3,7 @@ import { handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
 import { currentAccountId } from "@/lib/accounts";
+import { withinBudget } from "@/lib/ai/budget";
 import { createItem } from "@/lib/items/repo";
 import { hasVariant } from "@/lib/storage/images";
 import { isAIConfigured } from "@/lib/ai/client";
@@ -51,8 +52,18 @@ export async function POST(request: Request) {
      * `pending` only when something is actually going to read it. With no API
      * key there is no model to wait for, so the garment lands ready to be
      * typed in by hand rather than claiming a label is on its way.
+     *
+     * THE BUDGET IS A REASON NOT TO READ IT, NEVER A REASON TO REFUSE THE
+     * PHOTO. This route's one promise is that the garment exists the instant
+     * the shutter closes — that is why the label was made asynchronous at all
+     * — so a spent budget must not turn a photographed piece into an error
+     * message. It takes the same path as no API key: the garment lands, it
+     * lands needing a name, and she can type one. Refusing outright would
+     * lose the picture she just took to protect a credit balance, which is
+     * the wrong thing to protect.
      */
-    const willLabel = isAIConfigured();
+    const accountId = await currentAccountId();
+    const willLabel = isAIConfigured() && withinBudget(accountId, "label");
 
     const item = await createItem(
       {
@@ -70,7 +81,6 @@ export async function POST(request: Request) {
     );
 
     if (willLabel) {
-      const accountId = await currentAccountId();
       /*
        * Deliberately NOT awaited. The response goes back as soon as the
        * garment exists, so she can photograph the next piece; the job runs on

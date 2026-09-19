@@ -502,6 +502,42 @@ not a log level.
 node testing/logging.mjs /tmp/dev.log   # needs the dev server's stdout redirected to that file
 ```
 
+**The routes that spend money have a ceiling, and it is per account.**
+`tooManyAttempts` guarded the four credential routes correctly and nothing
+else, so any account that existed could spend his Anthropic credits as fast as
+it could issue requests. That is the open-signup problem one door further in —
+the invite code stops a stranger getting a closet, and nothing stopped a
+closet spending. It matters now because the app is going to people he has not
+met.
+
+- **Two budgets, never one.** Cataloguing a wardrobe is the heaviest
+  legitimate use of this app. A single bucket would mean an afternoon of
+  photographing silently switching the stylist off, with nothing on screen to
+  explain it.
+- **The numbers are set so a real session never meets them.** A limit that
+  fires on him turns a working app into a broken one, for a threat that has
+  not happened. His heaviest day was seventeen garments in an afternoon;
+  `label` is 240 an hour and `stylist` is 60.
+- **It counts REQUESTS, not upstream calls.** "Try another" can retry inside
+  one request when the model repeats a combination. A person issues requests,
+  so that is the thing to bound, and the retry ceiling is small and fixed.
+- **`/api/capture` degrades, it does not refuse.** That route's one promise is
+  that the garment exists the instant the shutter closes. A spent budget is a
+  reason not to READ the photo, never a reason to lose it — it takes the same
+  path as no API key, and the garment lands needing a name. Hence
+  `withinBudget` beside `spendModelCall`: same counter, and the caller decides
+  what "no" means.
+- **A refusal says what it is.** 429 and a sentence — a stylist that silently
+  stops working is a bug report, and "labelling paused" without "your garments
+  are saved" reads as the photos being gone.
+
+`rate-limit.ts`'s own caveat comes with it: in-process, real on one container,
+silently doubled on two.
+
+```bash
+node testing/ai-budget.mjs   # the budgets do not touch each other, and a photo still becomes a garment
+```
+
 **Answer short. Put what he has to do at the end.**
 
 He asked for this directly: "You need to speak shorter to me, buddy... there's

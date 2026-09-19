@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { handleError, ok, fail } from "@/lib/api";
+import { currentAccountId } from "@/lib/accounts";
+import { spendModelCall } from "@/lib/ai/budget";
 import { suggestOutfits } from "@/lib/ai/stylist";
 import { STYLIST_DEPTHS, DEFAULT_DEPTH } from "@/lib/ai/depths";
 import { createOutfit } from "@/lib/outfits/repo";
@@ -67,6 +69,10 @@ export async function POST(request: Request) {
     const body = BodySchema.parse(await request.json());
 
     if (body.action === "suggest") {
+      // Only `suggest` spends anything. Saving a look the model already wrote
+      // is a database insert, and charging it would bill her for keeping the
+      // answer she asked for.
+      spendModelCall(await currentAccountId(), "stylist");
       return ok(
         await suggestOutfits(body.request, {
           depth: body.depth,
@@ -79,7 +85,9 @@ export async function POST(request: Request) {
     // Re-check the ids here too: the client is round-tripping them, and
     // outfit_items has a foreign key that would turn a stale id into a 500.
     const resolved = await Promise.all(
-      body.pieces.map(async (piece) => ((await getItem(piece.itemId)) ? piece : null)),
+      body.pieces.map(async (piece) =>
+        (await getItem(piece.itemId)) ? piece : null,
+      ),
     );
     const pieces = resolved.filter((piece) => piece !== null);
     if (!pieces.length) {
