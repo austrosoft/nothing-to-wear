@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { signupOpen } from "@/lib/invite";
+import { STYLE_FOR, STYLE_FOR_LABELS } from "@/lib/profile-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function SignupPage({
     <>
       <PageHeader
         title="Make a closet"
-        subtitle="Invite code, name, email, password"
+        subtitle="A code, a login, and who to dress"
         back={{ href: "/login" }}
       />
       <Screen>
@@ -115,6 +116,33 @@ export default async function SignupPage({
             required
           />
           <p className="text-[12px] text-muted">At least 8 characters. Nothing else required.</p>
+
+          {/*
+            ASKED HERE, not in settings later, because it changes every
+            suggestion from the very first request — and a first answer written
+            for the wrong person is the one that decides whether she comes back.
+
+            Two radios rather than a <select>: a picker hides one option behind
+            a tap and a spin, and this is a closed vocabulary of two where both
+            must be on screen. Required, with no default checked, so it is
+            answered rather than accepted — a pre-selected value nobody looked
+            at is indistinguishable from a wrong one.
+          */}
+          <p className="label mt-1">Dress me in</p>
+          <div className="flex gap-2">
+            {STYLE_FOR.map((value) => (
+              <label
+                key={value}
+                className="tap flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-xl border border-edge bg-sunk text-[14px] font-medium text-muted has-[:checked]:border-accent has-[:checked]:bg-accent has-[:checked]:text-accent-ink"
+              >
+                <input type="radio" name="styleFor" value={value} className="sr-only" required />
+                {STYLE_FOR_LABELS[value]}
+              </label>
+            ))}
+          </div>
+          <p className="text-[12px] text-muted">
+            Menswear and womenswear are different styling vocabularies. You can change this later.
+          </p>
 
           {error && <p className="text-[13px] text-danger">{error}</p>}
 

@@ -271,6 +271,12 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   rightmost entry is the one that proxy wrote. Carry `rate-limit.ts`'s own
   caveat with it: in-process, real on one container, silently doubles on two.
 
+  **The gate is read off the raw form, before any other field is validated.**
+  It briefly was not, and the bug is instructive: the day `styleFor` became
+  required, every request without it got "Pick menswear or womenswear" and
+  never reached the invite check at all. A gate a malformed request walks past
+  is not a gate.
+
   **`CLOTHER_INVITE_CODE`, never the source**, and **unset means CLOSED**. The
   signup screen renders a "signups are closed" card rather than a form that
   cannot succeed. `auth.ts` explains at length why the old
@@ -287,6 +293,58 @@ node testing/invite.mjs      # half of it runs with no server: "unset means clos
 
   Every browser test signs up, so the dev server they drive needs
   `CLOTHER_INVITE_CODE=test-invite` — each file's header says so.
+
+- **The stylist is told WHO it is dressing, and three fields say so.** The app
+  had been assuming its user was a woman — the prompt said "dress them" with
+  no idea who they were. They are per ACCOUNT, which is only possible now that
+  accounts exist, because his answers and hers differ.
+
+  - `accounts.style_for` is `men` | `women`, **required at signup, no default,
+    no third value**. Menswear and womenswear are different design
+    vocabularies — proportion, silhouette, what reads formal, what a layer is
+    doing — and a stylist that hedges gives worse advice to everyone. Asked at
+    registration rather than in settings, because it changes every suggestion
+    from the first request and asking later means the first answers were
+    wrong. Nothing is preselected: a value nobody looked at is
+    indistinguishable from a wrong one. Null only on accounts older than
+    migration 012, and a null omits the line rather than guessing.
+  - `accounts.about_me` is a STEER. "I like preppy things, kind of like a
+    system prompt."
+  - The `dislikes` table is CONSTRAINTS, one per row, "added one by one".
+
+  **The difference between the last two is the feature, and it has to survive
+  into the prompt.** "About me is more of a suggestion, where things I don't
+  like, the model should take into deep consideration." Two blocks, different
+  language — `Steer towards:` against `Never do these. These are not
+  preferences:` — because blended into one paragraph the hard rules quietly
+  become preferences. The prompt body then says what each heading MEANS, or
+  they are just two paragraphs the model weighs however it likes.
+
+  **A combination rule belongs in the prompt; an item-level ban belongs in a
+  FILTER.** "Green and blue together" has nowhere else to live. "Never suggest
+  the orange jumper" does: `selectCandidates`, dropping the garment before the
+  model sees it. A prompt rule is obeyed most of the time, a filter always, for
+  zero tokens. If the list ever gains a way to name a garment, that path is a
+  filter, not another prompt line.
+
+  `"surprise me"` does **not** clear this. Ignoring how past outfits turned out
+  is not permission to dress a man in womenswear or to break a written rule.
+
+  The dead `profile` table from 001 was NOT resurrected. Its own comment says
+  "free text the stylist always sees" and that has never been true — nothing
+  references it, no screen writes it, it holds zero rows, and it is single-row
+  (`id` is always `'me'`), which is the shape the account port spent a day
+  removing. It is left in place rather than dropped; that is a separate
+  decision.
+
+  **Not tested here, and somebody has to:** that the two values of `style_for`
+  actually produce different outfits. That is an eval against a real model over
+  a real closet, the way the outerwear rule was measured. A field that
+  influences nothing is worse than no field, because everyone assumes it works.
+
+```bash
+node testing/profile.mjs     # two blocks, two kinds of instruction, and one closet's rules stay its own
+```
 
 ```bash
 node testing/isolation.mjs   # two accounts, and every "B cannot" paired with an "A can"

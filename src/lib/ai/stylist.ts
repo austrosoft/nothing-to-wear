@@ -5,6 +5,7 @@ import { DEFAULT_DEPTH, DEPTH_FACTS, type StylistDepth } from "./depths";
 import { listItems, type Item } from "@/lib/items/repo";
 import { recentWearNotes, type WearNote } from "@/lib/outfits/repo";
 import { wearNotesEnabled } from "@/lib/accounts";
+import { styleProfile, type StyleProfile } from "@/lib/profile";
 import type { BoardItem } from "@/lib/render/types";
 import {
   CATEGORIES,
@@ -513,6 +514,50 @@ function serialiseItem(item: Item, descriptionChars: number): string {
 }
 
 /**
+ * The person, in three parts that must not run together.
+ *
+ * TWO BLOCKS WITH DIFFERENT LANGUAGE, and that separation is the feature. The
+ * steer and the constraints are different kinds of instruction — "about me is
+ * more of a suggestion, where things I don't like, the model should take into
+ * deep consideration" — and a single paragraph holding both quietly demotes
+ * the hard rules to preferences. The prompt body says what each heading means;
+ * this just keeps them apart.
+ *
+ * Each part is omitted when empty, so an account that has answered nothing
+ * sends the prompt it sent before this existed.
+ *
+ * NOTE FOR WHOEVER ADDS ITEM-LEVEL BANS. "Green and blue together" is a
+ * COMBINATION rule and has nowhere to live but the prompt. "Never suggest the
+ * orange jumper" is not: that belongs in `selectCandidates`, filtering the
+ * garment out before the model ever sees it. A prompt rule is obeyed most of
+ * the time; a filter always, for zero tokens. If the list ever gains a way to
+ * name a specific garment, that path is a filter, not another line here.
+ */
+function serialiseProfile(profile: StyleProfile): string {
+  const parts: string[] = [];
+
+  if (profile.styleFor) {
+    parts.push(
+      profile.styleFor === "men"
+        ? "You are dressing a man, in menswear."
+        : "You are dressing a woman, in womenswear.",
+    );
+  }
+
+  if (profile.aboutMe) parts.push(`Steer towards: ${profile.aboutMe}`);
+
+  if (profile.dislikes.length) {
+    parts.push(
+      `Never do these. These are not preferences:\n${profile.dislikes
+        .map((d) => `- ${d.text}`)
+        .join("\n")}`,
+    );
+  }
+
+  return parts.length ? `${parts.join("\n\n")}\n\n` : "";
+}
+
+/**
  * The wear notes, or nothing at all.
  *
  * Returns "" when there are none, so a closet that has never been logged — and
@@ -592,6 +637,8 @@ ${
 - shortfall is for when the closet genuinely lacks what the request needs — nothing casual enough, nothing warm enough, no shoes that work with anything. Say what is missing, plainly, in one sentence. Leave it null when the closet serves the request and you simply had few options: A SMALL CLOSET IS NOT A SHORTFALL. Never decline because the answer is not ideal, only because it is not appropriate. You may fill shortfall AND still propose the closest thing they own — that is the common case, and it is more useful than either half alone. Propose no outfit at all only when nothing in the catalogue can be worn for this.
 - The rationale is written to the wearer, in plain confident language. Say why this answers what they asked for. Do not list the garments back at them — they can see the pieces.
 - You may also be given recent feedback — how outfits they actually wore turned out. Each line is a date, the look's name, whether they liked it, and sometimes a sentence: "sleeves too warm", "boots were wrong with this skirt". These are standing preferences about pieces and pairings, not part of today's request. Respect one where it touches a choice you were making anyway; never build an outfit around satisfying one, never mention this feedback back to them, and never let it outweigh what they have asked for today. A piece they once disliked is still in the closet and is still allowed — one bad day is not a verdict on a garment.
+- You will be told whether you are dressing someone in MENSWEAR or in WOMENSWEAR. Style within that convention — proportion, silhouette, what reads formal, what a layer is doing are not the same in the two, and hedging between them gives worse advice than picking one. It is not a guess to soften: dress them in the one you are told.
+- You may be given two more things about them, and THEY ARE NOT THE SAME KIND OF INSTRUCTION. "Steer towards" is taste: a direction to lean, worth honouring where the closet allows and worth setting aside when the request pulls the other way. "Never do these" are constraints: they are not preferences, they do not trade off against the request, and an outfit that breaks one is wrong no matter how good it otherwise is. If the closet leaves you no way to answer the request without breaking one, say so in shortfall and propose nothing that breaks it.
 - Only the clothes in the catalogue exist. Never suggest buying anything.`;
 }
 
@@ -742,6 +789,12 @@ export async function suggestOutfits(
    */
   const notes =
     options.fresh || !(await wearNotesEnabled()) ? [] : await recentWearNotes(WEAR_NOTE_WINDOW);
+  /*
+   * NOT affected by `fresh`. "Surprise me" is about ignoring what past outfits
+   * turned out like; it is not permission to dress a man in womenswear or to
+   * break a constraint she has written down. Those hold on every answer.
+   */
+  const profile = await styleProfile();
   const hints = deriveHints(trimmed);
   const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
   const descriptionChars = descriptionAllowance(catalogue.length);
@@ -790,7 +843,7 @@ export async function suggestOutfits(
             // Volatile content, after the cache breakpoint: the closet changes
             // as pieces are added, and the request changes every time.
             type: "text" as const,
-            text: `Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
+            text: `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
               .map((item) => serialiseItem(item, descriptionChars))
               .join("\n")}${serialiseWearNotes(notes)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
           },

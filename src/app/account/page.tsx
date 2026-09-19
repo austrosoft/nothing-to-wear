@@ -1,7 +1,9 @@
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { requireAccount } from "@/lib/accounts";
 import { countWears } from "@/lib/outfits/repo";
+import { styleProfile } from "@/lib/profile";
 import ForgetHistory from "./ForgetHistory";
+import StyleProfileCard from "./StyleProfile";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +12,14 @@ export const metadata = { title: "Account · Clother" };
 /**
  * Who you are, and the one thing you can change about it.
  *
- * Deliberately not a settings screen with a dozen rows nobody visits. It exists
- * because the account port left no way to change a password, and the owner's
- * was set from an environment variable — a credential you cannot rotate is one
- * you are stuck with.
+ * It began as the one screen with the one thing you could change, because the
+ * account port left no way to rotate a password that had been set from an
+ * environment variable. It is now the settings screen he asked for, and the
+ * order is deliberate: who the stylist is dressing first, because that changes
+ * every suggestion; then what it remembers; then the credential.
+ *
+ * Still not a page of rows nobody visits. Everything here either changes what
+ * the stylist does or is the only way to do something at all.
  */
 export default async function AccountPage({
   searchParams,
@@ -27,7 +33,7 @@ export default async function AccountPage({
 }) {
   const user = await requireAccount();
   const { error, changed, saved, forgot } = await searchParams;
-  const wearCount = await countWears();
+  const [wearCount, profile] = await Promise.all([countWears(), styleProfile()]);
 
   return (
     <>
@@ -40,7 +46,18 @@ export default async function AccountPage({
         )}
 
         {/*
-          THE ONE SETTING, and it is here because it must not be silent.
+          WHO, first. It changes every suggestion, where everything below it
+          changes one thing — and it is the field most likely to be wrong on
+          an account made before it existed.
+        */}
+        <StyleProfileCard
+          initialStyleFor={profile.styleFor}
+          initialAboutMe={profile.aboutMe ?? ""}
+          initialDislikes={profile.dislikes}
+        />
+
+        {/*
+          THE STYLIST'S MEMORY, and it is here because it must not be silent.
 
           Notes she writes after wearing an outfit — "sleeves too warm", "boots
           wrong with this skirt" — are read back into the stylist's prompt the

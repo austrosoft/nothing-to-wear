@@ -128,6 +128,7 @@ async function attempt(code, suffix, headers) {
         name: "ZZ invite",
         email: `zz-inv-${s}@example.com`,
         password: `password-${s}`,
+        styleFor: "women",
       });
       const r = await fetch("/api/signup", {
         method: "POST",
@@ -155,6 +156,7 @@ const wrongNav = await page.evaluate(
       name: "ZZ invite",
       email: `zz-inv-${s}@example.com`,
       password: `password-${s}`,
+      styleFor: "women",
     });
     const r = await fetch("/api/signup", {
       method: "POST",
@@ -170,6 +172,36 @@ check(
   /invite\+code\+is\+not\+right|invite%20code%20is%20not%20right/i.test(decodeURI(wrongNav)) ||
     /not right/i.test(decodeURIComponent(wrongNav)),
   wrongNav,
+);
+
+/*
+ * The gate must not be skippable by a body that fails some OTHER field. It was
+ * for a few minutes: `styleFor` became required, the schema rejected first,
+ * and every request without it got a validation error instead of ever reaching
+ * the invite check.
+ */
+const malformed = await page.evaluate(
+  async ([s]) => {
+    const body = new URLSearchParams({
+      invite: "definitely-not-it",
+      name: "ZZ invite",
+      email: `zz-inv-${s}@example.com`,
+      password: `password-${s}`,
+      // styleFor deliberately missing
+    });
+    const r = await fetch("/api/signup", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    return decodeURIComponent(r.url);
+  },
+  [`${stamp}-m`],
+);
+check(
+  "a malformed request still meets the gate first",
+  /invite code is not right/i.test(malformed),
+  malformed,
 );
 
 const right = await attempt(TEST_INVITE, `${stamp}-c`);
@@ -196,6 +228,7 @@ const afterExhaustion = await page.evaluate(
       name: "ZZ invite",
       email: `zz-inv-${s}@example.com`,
       password: `password-${s}`,
+      styleFor: "women",
     });
     const r = await fetch("/api/signup", {
       method: "POST",

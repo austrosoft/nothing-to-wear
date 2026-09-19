@@ -132,8 +132,37 @@ export const accounts = sqliteTable("accounts", {
    * nothing else.
    */
   wearNotes: integer("wear_notes").notNull().default(1),
+  /**
+   * "men" | "women" — which vocabulary the stylist works in.
+   *
+   * Required at signup, no default, no third value: menswear and womenswear
+   * are different design languages and a stylist that hedges gives worse
+   * advice to everyone. Null only on the accounts that predate migration 012,
+   * and a null simply omits the line rather than guessing.
+   */
+  styleFor: text("style_for"),
+  /** A HINT, not a rule: "I like preppy things, kind of like a system prompt." */
+  aboutMe: text("about_me"),
   createdAt: integer("created_at").notNull(),
 });
+
+/**
+ * Things she does not want, one per row.
+ *
+ * CONSTRAINTS, where `accounts.aboutMe` is a steer — and keeping those two
+ * apart all the way into the prompt is the whole point of this being a table.
+ * Blended into one paragraph the hard rules quietly become suggestions.
+ */
+export const dislikes = sqliteTable(
+  "dislikes",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    text: text("text").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("dislikes_account_idx").on(t.accountId, t.createdAt)],
+);
 
 export const items = sqliteTable(
   "items",

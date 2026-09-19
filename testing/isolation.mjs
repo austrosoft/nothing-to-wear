@@ -40,6 +40,12 @@ async function person(label) {
   await page.locator("#name").fill(`ZZ ${label}`);
   await page.locator("#email").fill(`zz-${stamp}@example.com`);
   await page.locator("#password").fill(`password-${stamp}`);
+  /*
+   * Required at signup now — it changes every suggestion, so it is asked
+   * before the first request rather than in settings afterwards. The input is
+   * sr-only inside its label, so the label is what a thumb hits.
+   */
+  await page.getByText("Womenswear", { exact: true }).click();
   await Promise.all([
     page.waitForURL((u) => !u.pathname.startsWith("/signup"), { timeout: 30000 }),
     page.getByRole("button", { name: /make my closet/i }).click(),

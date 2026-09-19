@@ -8,6 +8,7 @@ import * as t from "@/lib/db/schema";
 import { handleError } from "@/lib/api";
 import { outOfAttempts, tooManyAttempts } from "@/lib/rate-limit";
 import { guesserKey, inviteMatches, signupOpen } from "@/lib/invite";
+import { STYLE_FOR } from "@/lib/profile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,14 @@ const SignupInput = z.object({
    * Validated here only for shape; whether it is RIGHT is checked against the
    * environment, not against anything in this file.
    */
-  invite: z.string().trim().min(1, "You need an invite code").max(64),
+  /**
+   * REQUIRED, and asked here rather than later because it changes every
+   * suggestion from the first request — asking afterwards means the first
+   * answers were wrong. No default and no third value: menswear and
+   * womenswear are different design vocabularies, and a stylist that hedges
+   * gives worse advice to everyone.
+   */
+  styleFor: z.enum(STYLE_FOR, { message: "Pick menswear or womenswear" }),
 });
 
 function seeOther(location: string): NextResponse {
@@ -54,32 +62,32 @@ export async function POST(req: Request) {
     if (!signupOpen()) return back("Signups are closed right now.");
 
     const form = await req.formData();
-    const parsed = SignupInput.safeParse({
-      name: form.get("name"),
-      email: form.get("email"),
-      password: form.get("password"),
-      invite: form.get("invite"),
-    });
-    if (!parsed.success) return back(parsed.error.issues[0]?.message ?? "Check those details");
-
-    const { name, email, password, invite } = parsed.data;
 
     /*
-     * THE CODE IS CHECKED FIRST AND RATE-LIMITED BY IP, and that ordering is
-     * the whole security of it.
+     * THE CODE IS CHECKED BEFORE ANYTHING ELSE IS EVEN VALIDATED, and the
+     * ordering is the whole security of it.
      *
-     * The limiter below is keyed on the email, so an attacker varying the
-     * email gets a fresh bucket on every request — it does not constrain code
-     * guessing at all, and a four-digit code falls to a trivial script in
-     * minutes. Keyed on the address doing the guessing, ten tries per fifteen
-     * minutes puts exhausting the space out of reach, which is what turns four
-     * digits from decoration into a gate.
+     * Read straight off the form rather than out of the parsed object, so the
+     * gate cannot be skipped by a body that fails some unrelated field —
+     * which is exactly what happened the day `styleFor` became required: every
+     * request without it got "Pick menswear or womenswear" and never reached
+     * the invite check at all. A gate that a malformed request walks past is
+     * not a gate.
+     *
+     * RATE-LIMITED BY IP. The limiter below is keyed on the email, so an
+     * attacker varying the email gets a fresh bucket on every request — it
+     * does not constrain code guessing at all, and a four-digit code falls to
+     * a trivial script in minutes. Keyed on the address doing the guessing,
+     * ten tries per fifteen minutes puts exhausting the space out of reach,
+     * which is what turns four digits from decoration into a gate.
      *
      * Only a WRONG code spends an attempt, so nobody who has the code is ever
      * told to come back later.
      */
+    const invite = String(form.get("invite") ?? "").trim();
     const guesser = guesserKey(req);
     if (outOfAttempts(guesser)) return back("Too many attempts. Try later.");
+    if (!invite) return back("You need an invite code");
     if (!inviteMatches(invite)) {
       tooManyAttempts(guesser);
       // Plainly, not coyly. The code is shared, so there is nothing to protect
@@ -87,6 +95,16 @@ export async function POST(req: Request) {
       // she mistypes it.
       return back("That invite code is not right.");
     }
+
+    const parsed = SignupInput.safeParse({
+      name: form.get("name"),
+      email: form.get("email"),
+      password: form.get("password"),
+      styleFor: form.get("styleFor"),
+    });
+    if (!parsed.success) return back(parsed.error.issues[0]?.message ?? "Check those details");
+
+    const { name, email, password, styleFor } = parsed.data;
 
     if (tooManyAttempts(`signup:${email}`)) return back("Too many attempts. Try later.");
 
@@ -105,6 +123,7 @@ export async function POST(req: Request) {
       email,
       passwordHash: await hashPassword(password),
       trains: 1,
+      styleFor,
       createdAt: Math.floor(Date.now() / 1000),
     });
 
