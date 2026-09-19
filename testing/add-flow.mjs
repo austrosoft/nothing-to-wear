@@ -141,6 +141,50 @@ const chooser = page.waitForEvent("filechooser", { timeout: 5000 }).then(() => t
 await addNext.click();
 check("'Add next item' opens the photo picker", await chooser);
 
+/*
+ * THE SECOND PHOTO MUST BECOME THE ONE ON SCREEN.
+ *
+ * Reported while he was uploading his real wardrobe: "when I added the next
+ * thing, it still shows the blue as the main... for a moment I was like, oh,
+ * am I continually adding to the blue one?" The selection was set with
+ * `current ?? new`, so it stuck on garment one forever.
+ *
+ * It is not a cosmetic bug, which is why the assertion is here rather than in
+ * a screenshot review. The card on screen is the one carrying "Another angle
+ * of this piece": while it belongs to the PREVIOUS garment, tapping next-item
+ * by mistake and then adding the angle you meant puts that angle on the wrong
+ * piece and leaves you with two items where you wanted one. That is exactly
+ * what happened to him.
+ */
+await attach(await garment("/tmp/g-next.jpg", "#4a5fb0"), "a second garment in the same session");
+await page.waitForTimeout(600);
+
+const strip = await page.evaluate(() => {
+  const row = document.querySelector(".scroll-row");
+  const buttons = row ? [...row.querySelectorAll("button")] : [];
+  return {
+    count: buttons.length,
+    selected: buttons.findIndex((b) => b.getAttribute("aria-current") === "true"),
+  };
+});
+check("a second photo adds a second draft", strip.count === 2, `${strip.count} tiles`);
+check(
+  "and the screen moves to it, rather than staying on the first",
+  strip.selected === strip.count - 1,
+  `tile ${strip.selected + 1} of ${strip.count} is selected`,
+);
+
+/*
+ * Only one Review is ever rendered — for the selected draft — so with the
+ * selection fixed there is exactly one "Another angle of this piece" on the
+ * page and it belongs to the garment being looked at. A second would mean the
+ * previous piece was still offering operations against itself.
+ */
+check(
+  "no stale angle button from the previous piece",
+  (await page.getByText("Another angle of this piece", { exact: true }).count()) <= 1,
+);
+
 // And "Done" must land in the closet with the garment in it.
 await page.goto(`${BASE}/add`, { waitUntil: "domcontentloaded" });
 await attach(await garment("/tmp/g2.jpg", "#7a5c3a"), "second garment");
@@ -157,8 +201,11 @@ check("'Done' lands on the closet", page.url().endsWith("/closet"), page.url());
 await page.waitForTimeout(800);
 const closetAfter = await page.locator("a[href^='/closet/']").count();
 check(
-  "both captured garments are in the closet",
-  closetAfter - closetBefore === 2,
+  // THREE now: two in the first session (the one that proves the selection
+  // moves) and one in the second. Each photo on this path becomes a garment,
+  // which is the property the whole capture loop rests on.
+  "every captured garment is in the closet",
+  closetAfter - closetBefore === 3,
   `${closetBefore} before, ${closetAfter} after`,
 );
 

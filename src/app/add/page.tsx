@@ -170,7 +170,31 @@ export default function AddPage() {
     for (const { file } of staged) log("file received", describeFile(file));
 
     setDrafts((current) => [...current, ...staged.map((s) => s.draft)]);
-    setSelected((current) => current ?? staged[0].draft.key);
+    /*
+     * ALWAYS THE NEW PHOTO. This was `current ?? staged[0].draft.key`, which
+     * keeps whatever is already selected — right for the first photo of a
+     * session and wrong for every one after it.
+     *
+     * It was reported while he was uploading his real wardrobe: "when I added
+     * the next thing, it still shows the blue as the main... for a moment I
+     * was like, oh, am I continually adding to the blue one?" The hero image
+     * and the angle strip both render the SELECTED draft, so both stayed
+     * pinned to garment one while garment two was being photographed.
+     *
+     * And it was not only a display bug. The previous garment's card is the
+     * one carrying "Another angle of this piece", so the screen went on
+     * offering an operation against the wrong garment: tap "Add next item" by
+     * mistake, photograph the side of the piece you are still holding, and the
+     * screen still shows the previous piece — so the angle you then add lands
+     * on it, and you have two items where you wanted one. Moving the selection
+     * is what makes the mis-tap visible in the moment rather than in the
+     * closet afterwards.
+     *
+     * The way BACK is the draft tiles above: tapping a saved one returns to
+     * that piece, which still offers "Another angle of this piece". "If I want
+     * to go back, I can go back and add extra."
+     */
+    setSelected(staged[0].draft.key);
     if (fileInput.current) fileInput.current.value = "";
 
     // Two passes. Uploading is local and quick, so every photo gets a real
@@ -810,6 +834,22 @@ function Review({
 
             Another angle leads, because it is the one that belongs to the piece
             on screen; the other two leave it behind.
+
+            NONE OF THEM IS GREEN, and that is the fix for a real pull: "the
+            add the next item is green. The eye wants to click it... as you're
+            uploading, that's the one you want to click because it's green and
+            your thing goes click green." That is how he ended up advancing
+            when he meant to add an angle.
+
+            Making "Another angle" green instead was the other option and was
+            argued against rather than taken: "Add next item" is the COMMON
+            action — the app's own copy says most pieces need one photo — so
+            that swap fights the green on every garment of a forty-garment
+            session to save an occasional over-shoot. Green is for when there
+            is one obvious next move, and here there genuinely is not;
+            pretending otherwise is what created the pull. The tap is still
+            acknowledged, by the :active state, which is where that job
+            belongs.
           */}
           <div className="mt-3.5 space-y-2">
             <label
@@ -830,7 +870,10 @@ function Review({
               />
             </label>
             <div className="flex gap-2">
-              <label htmlFor="capture-camera" className="btn-primary flex-1 cursor-pointer">
+              <label
+                htmlFor="capture-camera"
+                className="btn-ghost flex-1 cursor-pointer text-center"
+              >
                 Add next item
               </label>
               <Link href="/closet" className="btn-ghost flex-1">
