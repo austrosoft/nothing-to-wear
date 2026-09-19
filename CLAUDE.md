@@ -81,6 +81,35 @@ outfits and the effort are parameters.
   fires on requests a full closet serves fine. The bar belongs in the prompt and
   the check belongs in an eval over closet sizes — at 48 garments nothing should
   fire.
+- **"Try another" never repeats a combination, and the GUARANTEE IS IN CODE.**
+  "It keeps suggesting the same thing... sometimes I just want quick, like try
+  again, try again, before I go to the more advanced one. And of course, if we
+  run out of things, that's fine. Like the same combination should not appear
+  twice."
+
+  The prompt names what has been shown and the server checks the answer: a
+  returned repeat is dropped and the call retried, up to `EXCLUDE_RETRIES`.
+  "Do not repeat these" as a prompt rule alone is the shape of instruction the
+  shortfall bench measured the model ignoring — and here a repeat IS the
+  complaint, so he spots the failure instantly. The prompt saves the retry most
+  of the time; the filter is what makes it true.
+
+  **A combination is the SET, not a garment.** The same trousers with a
+  different top is a different outfit and is where variety comes from in a
+  fifteen-piece closet; excluding used garments would empty it in three taps.
+
+  **Scoped to the brief, not the session.** A combination that was right for
+  "something warm" is a fine answer to "smart casual", and session-scoping
+  would start refusing correct answers by the afternoon. The client keeps the
+  signatures in a ref — losing them on reload is fine.
+
+  **It is not "Surprise me" and must not be folded into it.** That ignores the
+  wear feedback, a statement about history; this refuses a repeat, a statement
+  about this conversation. One parameter with two meanings is how a lever stops
+  being predictable.
+
+  Out of combinations, the offer goes away and the reason takes its place. A
+  button that silently does nothing is this feature's failure mode.
 - `DEEPER` is a menu with one row. He has already named the next two, "multiple
   options" and "think harder"; those are entries, not rewrites.
 - **The `name` field needs its own instruction, and low effort is why.** Quick

@@ -121,12 +121,13 @@ check("asking for depth explicitly is too", deep.status === 503, `status ${deep.
 
 const asked = [];
 const askedFresh = [];
-const outfit = (name) => ({
+const askedExclude = [];
+const outfit = (name, ids = ["a", "b"]) => ({
   name,
   rationale: "It answers the brief without trying too hard.",
   pieces: [
-    { itemId: "a", imageId: null, slot: "top", name: "Linen shirt", styleNote: "sleeves rolled" },
-    { itemId: "b", imageId: null, slot: "bottom", name: "Wide trouser", styleNote: null },
+    { itemId: ids[0], imageId: null, slot: "top", name: "Linen shirt", styleNote: "sleeves rolled" },
+    { itemId: ids[1], imageId: null, slot: "bottom", name: "Wide trouser", styleNote: null },
   ],
 });
 
@@ -135,6 +136,7 @@ await page.route("**/api/style", async (route) => {
   if (body.action !== "suggest") return route.continue();
   asked.push(body.depth);
   askedFresh.push(body.fresh === true);
+  askedExclude.push(body.exclude ?? []);
   // Slow enough to see the waiting screen, fast enough not to pad the run.
   await new Promise((r) => setTimeout(r, 700));
   await route.fulfill({
@@ -145,10 +147,19 @@ await page.route("**/api/style", async (route) => {
       data: {
         request: body.request,
         depth: body.depth,
-        outfits:
-          body.depth === "deep"
+        /*
+         * The stub stands in for the server's guarantee: an excluded
+         * combination is never returned. First ask gives a+b; a "try another"
+         * gives c+d; a third says there is nothing left.
+         */
+        outfits: (body.exclude ?? []).length
+          ? (body.exclude ?? []).includes("c+d")
+            ? []
+            : [outfit("Another Reading", ["c", "d"])]
+          : body.depth === "deep"
             ? [outfit("Quietly Sharp Dinner"), outfit("Long Way Round"), outfit("Third Reading")]
             : [outfit("Quietly Sharp Dinner")],
+        exhausted: (body.exclude ?? []).includes("c+d"),
         shortfall: null,
         warnings: [],
         consideredCount: 6,
@@ -199,7 +210,63 @@ check(
 );
 check("and three looks come back", (await page.locator("article").count()) === 3, `${await page.locator("article").count()} cards`);
 
+/* ---- try another, and never the same combination twice ------------------ */
+
+/*
+ * "It keeps suggesting the same thing... sometimes I just want quick, like try
+ * again, try again, before I go to the more advanced one. And of course, if we
+ * run out of things, that's fine. Like the same combination should not appear
+ * twice."
+ *
+ * What is checked here is the CLIENT's half: that it remembers what it has
+ * been shown and sends it up. The server's half — dropping a returned repeat
+ * and asking again — cannot be driven through a stub, and is the reason the
+ * feature does not rest on a prompt rule.
+ */
+const another = page.getByRole("button", { name: /Try another/ });
+check("a result offers another combination", await another.isVisible().catch(() => false));
+
+await another.click();
+await page.getByRole("heading", { name: "Another Reading" }).waitFor({ timeout: 20000 });
+check(
+  "and it tells the server what has already been shown",
+  askedExclude.at(-1)?.includes("a+b"),
+  JSON.stringify(askedExclude.at(-1)),
+);
+check(
+  "as a SET of garments, sorted",
+  askedExclude.at(-1)?.every((sig) => sig === [...sig.split("+")].sort().join("+")),
+  "the same trousers with a different top is a different outfit",
+);
+check("it is not the same lever as surprise-me", askedFresh.at(-1) === false);
+check("and the same brief", asked.at(-1) === "deep", asked.at(-1) ?? "nothing");
+
+// Out of combinations: say so and stop offering, rather than a button that
+// silently does nothing.
+await another.click();
+await page.waitForTimeout(1200);
+check(
+  "running out is said plainly",
+  /every combination this closet can make/i.test(await page.locator("body").innerText()),
+);
+check(
+  "and the offer goes away",
+  (await page.getByRole("button", { name: /Try another/ }).count()) === 0,
+);
+
 /* ---- ignoring past feedback, for one answer only ----------------------- */
+
+/*
+ * A fresh ask, because the section above deliberately ran the closet out of
+ * combinations and "Surprise me" is only offered on an answer that has
+ * outfits in it.
+ */
+await page.getByRole("button", { name: /change/i }).first().click().catch(() => {});
+await submit("smart casual dinner");
+await page.getByRole("heading", { name: "Quietly Sharp Dinner" }).waitFor({ timeout: 20000 });
+await page.getByRole("button", { name: /More options/ }).click();
+await page.getByRole("heading", { name: "Third Reading" }).waitFor({ timeout: 20000 });
+
 
 const surprise = page.getByRole("button", { name: /Surprise me/ });
 check("an answer that used her history offers to ignore it", await surprise.isVisible().catch(() => false));

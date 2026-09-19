@@ -61,6 +61,16 @@ const DEPTH_CONFIG: Record<StylistDepth, { model: string; effort: "low" | "high"
   deep: { model: MODEL, effort: "high", maxTokens: 16000 },
 };
 
+/**
+ * Extra calls a "try another" may cost before giving up.
+ *
+ * Two, because quick is a four-second Sonnet call and this is meant to be the
+ * cheap move — "try again, try again, before I go to the more advanced one".
+ * A closet that cannot produce something new in three asks has genuinely run
+ * out, and saying so beats spending more.
+ */
+const EXCLUDE_RETRIES = 2;
+
 /** How many garments we are willing to put in front of the model at once. */
 export const CATALOGUE_LIMIT = 120;
 
@@ -294,6 +304,15 @@ export interface StylistResult {
    * an answer that already ignored everything.
    */
   usedFeedback: number;
+  /**
+   * Every combination this closet can make for this request has been shown.
+   *
+   * Only ever true on a "try another": it means the model was asked again and
+   * came back with nothing new. The screen stops offering the button and says
+   * so — "if we run out of things, that's fine", and a button that silently
+   * does nothing is the failure mode here.
+   */
+  exhausted: boolean;
 }
 
 /* ------------------------------------------------------------------ *
@@ -514,6 +533,36 @@ function serialiseItem(item: Item, descriptionChars: number): string {
 }
 
 /**
+ * What makes two outfits "the same" — THE SET OF GARMENTS, not a garment.
+ *
+ * "The same combination should not appear twice." The same jeans with a
+ * different top is a different outfit and is where variety comes from in a
+ * fifteen-piece closet; excluding garments already used would empty his closet
+ * in three taps.
+ *
+ * Sorted, so the order the model happened to list them in cannot make one look
+ * new.
+ */
+export function outfitSignature(pieces: { itemId: string }[]): string {
+  return [...pieces.map((p) => p.itemId)].sort().join("+");
+}
+
+/**
+ * The combinations already shown, or nothing at all.
+ *
+ * THE PROMPT IS THE OPTIMISATION; THE FILTER IS THE GUARANTEE. "Do not repeat
+ * these" is exactly the shape of instruction the shortfall bench measured the
+ * model ignoring, and here a repeat IS the complaint — he spots it instantly.
+ * So this block saves the retry most of the time, and `suggestOutfits` checks
+ * the answer regardless.
+ */
+function serialiseExclusions(excluded: Set<string>): string {
+  if (!excluded.size) return "";
+  const lines = [...excluded].map((sig) => `- ${sig.split("+").join(", ")}`).join("\n");
+  return `\n\nAlready shown for this request — propose a DIFFERENT set of garments, not these:\n\n${lines}`;
+}
+
+/**
  * The person, in three parts that must not run together.
  *
  * TWO BLOCKS WITH DIFFERENT LANGUAGE, and that separation is the feature. The
@@ -646,6 +695,7 @@ ${
 - You may also be given recent feedback — how outfits they actually wore turned out. Each line is a date, the look's name, whether they liked it, and sometimes a sentence: "sleeves too warm", "boots were wrong with this skirt". These are standing preferences about pieces and pairings, not part of today's request. Respect one where it touches a choice you were making anyway; never build an outfit around satisfying one, never mention this feedback back to them, and never let it outweigh what they have asked for today. A piece they once disliked is still in the closet and is still allowed — one bad day is not a verdict on a garment.
 - You will be told whether you are dressing someone in MENSWEAR or in WOMENSWEAR. Style within that convention — proportion, silhouette, what reads formal, what a layer is doing are not the same in the two, and hedging between them gives worse advice than picking one. It is not a guess to soften: dress them in the one you are told.
 - You may be given two more things about them, and THEY ARE NOT THE SAME KIND OF INSTRUCTION. "Steer towards" is taste: a direction to lean, worth honouring where the closet allows and worth setting aside when the request pulls the other way. "Never do these" are constraints: they are not preferences, they do not trade off against the request, and an outfit that breaks one is wrong no matter how good it otherwise is. If the closet leaves you no way to answer the request without breaking one, say so in shortfall and propose nothing that breaks it.
+- You may be told which combinations have already been shown for this request. Propose a different SET of garments — the same trousers with a different top is a different outfit and is a fine answer; the same set again is not. If the closet genuinely cannot make another wearable combination, say so in shortfall rather than repeating one.
 - Only the clothes in the catalogue exist. Never suggest buying anything.`;
 }
 
@@ -767,6 +817,15 @@ export interface SuggestOptions {
    * feature becomes one nobody uses.
    */
   fresh?: boolean;
+  /**
+   * Combinations already shown for this brief, as `outfitSignature` strings.
+   *
+   * NOT the same lever as `fresh`. That one ignores how past outfits turned
+   * out — a statement about history. This refuses a repeat within one session,
+   * which is a statement about this conversation, and folding them together
+   * would give one parameter two meanings.
+   */
+  exclude?: string[];
 }
 
 /**
@@ -822,12 +881,82 @@ export async function suggestOutfits(
       // closet. The warnings above are ours and already say what is wrong.
       shortfall: null,
       usedFeedback: 0,
+      exhausted: false,
     };
   }
 
   const client = getClient();
 
-  const response = await client.messages.parse({
+  /*
+   * ASK, CHECK, ASK AGAIN — up to a small cap.
+   *
+   * The prompt names the combinations already shown, which handles it most of
+   * the time; this loop is what makes "never twice" true rather than likely.
+   * Retries only ever happen on a "try another" (the loop exits on the first
+   * pass when nothing is excluded), so the ordinary path still costs one call.
+   *
+   * Each round adds what the model just returned to the exclusion list, so the
+   * next ask is told about the answer it has already had rejected rather than
+   * being left to guess why.
+   */
+  const excluded = new Set(options.exclude ?? []);
+  const askedFor = excluded.size;
+  let outfits: StylistOutfit[] = [];
+  let warnings: string[] = [];
+  let shortfall: string | null = null;
+
+  for (let attempt = 0; attempt <= (askedFor ? EXCLUDE_RETRIES : 0); attempt++) {
+    const response = await ask(excluded);
+
+    if (!response.parsed_output) {
+      throw new Error("The stylist returned nothing usable — try rephrasing the request");
+    }
+
+    const round = validateOutfits(
+      response.parsed_output,
+      catalogue,
+      DEPTH_FACTS[depth].outfits,
+    );
+    shortfall = response.parsed_output.shortfall?.trim() || null;
+    warnings = round.warnings;
+
+    const unseen = round.outfits.filter((o) => !excluded.has(outfitSignature(o.pieces)));
+    if (unseen.length) {
+      outfits = unseen;
+      break;
+    }
+    for (const o of round.outfits) excluded.add(outfitSignature(o.pieces));
+  }
+
+  /*
+   * Only when he asked for another and there was none. A first ask that comes
+   * back empty is a closet problem, and the warnings below already say so.
+   */
+  const exhausted = askedFor > 0 && outfits.length === 0;
+
+  /*
+   * Only when the model had nothing to say for itself. A shortfall IS the
+   * explanation, and following it with "couldn't put a complete outfit
+   * together" says the same thing again in the app's voice, worse.
+   */
+  if (!outfits.length && !warnings.length && !shortfall && !exhausted) {
+    warnings.push("The stylist couldn't put a complete outfit together from this closet.");
+  }
+
+  return {
+    request: trimmed,
+    outfits,
+    warnings,
+    consideredCount: catalogue.length,
+    closetSize: owned.length,
+    depth,
+    shortfall,
+    usedFeedback: notes.length,
+    exhausted,
+  };
+
+  function ask(skip: Set<string>) {
+    return client.messages.parse({
     model: config.model,
     // Thinking is left at the model's default rather than pinned, so overriding
     // CLOTHER_MODEL doesn't hand an older model a config it rejects.
@@ -852,42 +981,11 @@ export async function suggestOutfits(
             type: "text" as const,
             text: `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
               .map((item) => serialiseItem(item, descriptionChars))
-              .join("\n")}${serialiseWearNotes(notes)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
+              .join("\n")}${serialiseWearNotes(notes)}${serialiseExclusions(skip)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
           },
         ],
       },
     ],
-  });
-
-  if (!response.parsed_output) {
-    throw new Error("The stylist returned nothing usable — try rephrasing the request");
+    });
   }
-
-  const { outfits, warnings } = validateOutfits(
-    response.parsed_output,
-    catalogue,
-    DEPTH_FACTS[depth].outfits,
-  );
-
-  const shortfall = response.parsed_output.shortfall?.trim() || null;
-
-  /*
-   * Only when the model had nothing to say for itself. A shortfall IS the
-   * explanation, and following it with "couldn't put a complete outfit
-   * together" says the same thing again in the app's voice, worse.
-   */
-  if (!outfits.length && !warnings.length && !shortfall) {
-    warnings.push("The stylist couldn't put a complete outfit together from this closet.");
-  }
-
-  return {
-    request: trimmed,
-    outfits,
-    warnings,
-    consideredCount: catalogue.length,
-    closetSize: owned.length,
-    depth,
-    shortfall,
-    usedFeedback: notes.length,
-  };
 }

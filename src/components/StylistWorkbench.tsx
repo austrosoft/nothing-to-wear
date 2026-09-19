@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
-import { DEEPER, DEPTH_FACTS, DEFAULT_DEPTH, type StylistDepth } from "@/lib/ai/depths";
+import {
+  DEEPER,
+  DEPTH_FACTS,
+  DEFAULT_DEPTH,
+  type StylistDepth,
+} from "@/lib/ai/depths";
 
 /** Taps instead of typing — the app is used one-handed in front of a wardrobe. */
 /**
@@ -58,15 +63,53 @@ export default function StylistWorkbench({
   const composerOpen = editing || (!result && !loading);
 
   /**
+   * The combinations already shown for the brief they were shown for.
+   *
+   * A ref rather than state: nothing renders from it, and it must not make the
+   * screen re-render when it changes.
+   */
+  const shown = useRef<{ request: string; signatures: string[] }>({
+    request: "",
+    signatures: [],
+  });
+
+  /**
    * Submitting asks the quick question. Everything deeper is an action ON a
    * result, never a choice made before one exists — at three seconds there is
    * no reason to make her pick blind, and the quick answer is often the end
    * of it. "Quick as default. But then it should be very clear that you say
    * more options."
    */
-  async function ask(vibe: string, depth: StylistDepth = DEFAULT_DEPTH, fresh = false) {
+  async function ask(
+    vibe: string,
+    depth: StylistDepth = DEFAULT_DEPTH,
+    fresh = false,
+    /** Ask for something other than what has already been shown. */
+    another = false,
+  ) {
     const trimmed = vibe.trim();
     if (!trimmed || loading) return;
+
+    /*
+     * WHAT HAS ALREADY BEEN SHOWN, FOR THIS BRIEF.
+     *
+     * "It keeps suggesting the same thing... sometimes I just want quick, like
+     * try again, try again." Kept in memory rather than a table: losing it on
+     * reload is fine, and it is about this conversation rather than about the
+     * closet.
+     *
+     * Reset when the brief changes, because a combination that was right for
+     * "something warm" is a perfectly good answer to "smart casual" — scoping
+     * it to the session instead would exhaust a fifteen-piece closet in an
+     * afternoon and start refusing correct answers.
+     */
+    const seen =
+      another && trimmed === shown.current.request
+        ? shown.current.signatures
+        : [];
+    if (!another || trimmed !== shown.current.request) {
+      shown.current = { request: trimmed, signatures: [] };
+    }
 
     setRequest(trimmed);
     setEditing(false);
@@ -83,7 +126,22 @@ export default function StylistWorkbench({
         request: trimmed,
         depth,
         fresh,
+        exclude: seen,
       });
+      // Deduped: a deep answer can legitimately hold two looks built from the
+      // same pieces in different slots, and sending one signature three times
+      // only pads the prompt it is meant to steer.
+      shown.current = {
+        request: trimmed,
+        signatures: [
+          ...new Set([
+            ...seen,
+            ...data.outfits.map((o) =>
+              [...o.pieces.map((p) => p.itemId)].sort().join("+"),
+            ),
+          ]),
+        ],
+      };
       setResult(data);
       setNotConfigured(false);
     } catch (err) {
@@ -108,9 +166,15 @@ export default function StylistWorkbench({
           styleNote: piece.styleNote,
         })),
       });
-      setSaves((current) => ({ ...current, [key]: { state: "saved", outfitId: saved.id } }));
+      setSaves((current) => ({
+        ...current,
+        [key]: { state: "saved", outfitId: saved.id },
+      }));
     } catch (err) {
-      setSaves((current) => ({ ...current, [key]: { state: "error", error: message(err) } }));
+      setSaves((current) => ({
+        ...current,
+        [key]: { state: "error", error: message(err) },
+      }));
     }
   }
 
@@ -184,7 +248,11 @@ export default function StylistWorkbench({
             ))}
           </div>
 
-          <button className="btn-block" type="submit" disabled={Boolean(loading) || !request.trim()}>
+          <button
+            className="btn-block"
+            type="submit"
+            disabled={Boolean(loading) || !request.trim()}
+          >
             Dress me
           </button>
         </form>
@@ -211,7 +279,9 @@ export default function StylistWorkbench({
             <path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z" />
           </svg>
           <span className="min-w-0 flex-1 truncate text-[14px]">{request}</span>
-          <span className="shrink-0 text-[13px] font-medium text-accent">Change</span>
+          <span className="shrink-0 text-[13px] font-medium text-accent">
+            Change
+          </span>
         </button>
       )}
 
@@ -219,8 +289,9 @@ export default function StylistWorkbench({
 
       {!notConfigured && !loading && !result && !error && (
         <p className="mt-3 text-[13px] leading-relaxed text-muted">
-          Every look comes out of the {closetSize} {closetSize === 1 ? "piece" : "pieces"} you own
-          — nothing you&apos;d have to go and buy. Say the occasion, the weather, or just how you
+          Every look comes out of the {closetSize}{" "}
+          {closetSize === 1 ? "piece" : "pieces"} you own — nothing you&apos;d
+          have to go and buy. Say the occasion, the weather, or just how you
           want to feel.
         </p>
       )}
@@ -282,12 +353,15 @@ export default function StylistWorkbench({
                   Nothing quite right for that
                 </p>
               </div>
-              <p className="mt-1.5 text-[13px] leading-relaxed">{result.shortfall}</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed">
+                {result.shortfall}
+              </p>
               {result.outfits.length > 0 && (
                 /* His words. "Here is the closest thing you own" said neither
                    who was speaking nor that it was a suggestion. */
                 <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-                  We don&apos;t think you have this — but here&apos;s something you could try.
+                  We don&apos;t think you have this — but here&apos;s something
+                  you could try.
                 </p>
               )}
             </div>
@@ -295,7 +369,8 @@ export default function StylistWorkbench({
 
           {result.outfits.length > 0 && (
             <p className="text-[12px] leading-tight text-muted">
-              {result.outfits.length} {result.outfits.length === 1 ? "look" : "looks"} from{" "}
+              {result.outfits.length}{" "}
+              {result.outfits.length === 1 ? "look" : "looks"} from{" "}
               {result.consideredCount} of your {result.closetSize} pieces
             </p>
           )}
@@ -317,12 +392,76 @@ export default function StylistWorkbench({
               in terms of the app failing to produce something. */}
           {result.outfits.length === 0 && !result.shortfall && (
             <div className="card flex flex-col items-center gap-2 px-6 py-10 text-center">
-              <p className="text-[15px] font-medium">No complete look came out of that.</p>
+              <p className="text-[15px] font-medium">
+                No complete look came out of that.
+              </p>
               <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
-                Try describing the occasion differently, or add the missing half of your closet —
-                a look needs a top and a bottom, or a dress.
+                Try describing the occasion differently, or add the missing half
+                of your closet — a look needs a top and a bottom, or a dress.
               </p>
             </div>
+          )}
+
+          {/*
+            "TRY ANOTHER" — the cheap move, and the one he asked for first.
+            "Sometimes I just want quick, like try again, try again, before I
+            go to the more advanced one."
+
+            It is NOT "Surprise me" and must not be folded into it. That one
+            ignores how past outfits turned out, which is a statement about
+            history; this refuses a repeat, which is a statement about this
+            conversation. One parameter with two meanings is how a lever stops
+            being predictable.
+
+            The guarantee is on the server — the combinations shown are sent
+            up, the prompt names them, and a returned repeat is dropped and the
+            call retried. "Do not repeat these" as a prompt rule alone is the
+            shape of instruction the shortfall bench measured the model
+            ignoring, and here a repeat IS the complaint.
+          */}
+          {result.outfits.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                void ask(result.request, result.depth, false, true)
+              }
+              className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold">
+                  Try another
+                </span>
+                <span className="block text-[13px] leading-snug text-muted">
+                  A different combination, same question
+                </span>
+              </span>
+              <svg
+                viewBox="0 0 24 24"
+                className="size-5 shrink-0 text-accent"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </button>
+          )}
+
+          {/*
+            Out of combinations, said plainly. "If we run out of things, that's
+            fine" — and a button that silently does nothing is the failure mode
+            this feature has, so the offer goes away and the reason takes its
+            place.
+          */}
+          {result.exhausted && (
+            <p className="card px-3.5 py-3 text-[13px] leading-relaxed">
+              That is every combination this closet can make for that. Change
+              the brief, or add a few more pieces.
+            </p>
           )}
 
           {/*
@@ -352,7 +491,8 @@ export default function StylistWorkbench({
                     {DEPTH_FACTS[option].label}
                   </span>
                   <span className="block text-[13px] leading-snug text-muted">
-                    {DEPTH_FACTS[option].hint} · about {DEPTH_FACTS[option].seconds} seconds
+                    {DEPTH_FACTS[option].hint} · about{" "}
+                    {DEPTH_FACTS[option].seconds} seconds
                   </span>
                 </span>
                 <svg
@@ -395,7 +535,9 @@ export default function StylistWorkbench({
               className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold">Surprise me</span>
+                <span className="block text-[15px] font-semibold">
+                  Surprise me
+                </span>
                 <span className="block text-[13px] leading-snug text-muted">
                   Ignore what I&apos;ve said before, just this once
                 </span>
@@ -445,7 +587,10 @@ function ProposalCard({
     <article className="card overflow-hidden">
       {/* Full bleed to the card edges: at 430px the board is the widest it can
           be, which is the only size at which a whole look is judgeable. */}
-      <OutfitBoard items={outfit.pieces} className="rounded-none border-b border-edge" />
+      <OutfitBoard
+        items={outfit.pieces}
+        className="rounded-none border-b border-edge"
+      />
 
       {/* 16px padding, not 14: `.scroll-row` bleeds by exactly 1rem, so the
           piece chips only line up with the prose at this gutter. */}
@@ -454,9 +599,13 @@ function ProposalCard({
             nothing about WHAT was missing; `shortfall` says that in a sentence,
             above the whole result, and two ways of saying "not quite right" is
             one too many. */}
-        <h2 className="text-[17px] font-semibold tracking-tight">{outfit.name}</h2>
+        <h2 className="text-[17px] font-semibold tracking-tight">
+          {outfit.name}
+        </h2>
 
-        <p className="text-[13px] leading-relaxed text-muted">{outfit.rationale}</p>
+        <p className="text-[13px] leading-relaxed text-muted">
+          {outfit.rationale}
+        </p>
 
         {/* The collage shows the garments; this says what they are called and
             how to wear them, which a cutout can't.
@@ -473,11 +622,19 @@ function ProposalCard({
             mid-phrase, which is worse than either. */}
         <ul className="space-y-1.5">
           {outfit.pieces.map((piece) => (
-            <li key={`${piece.itemId}-${piece.slot}`} className="flex gap-2 text-[13px] leading-snug">
-              <span className="mt-[7px] size-1 shrink-0 rounded-full bg-muted" aria-hidden />
+            <li
+              key={`${piece.itemId}-${piece.slot}`}
+              className="flex gap-2 text-[13px] leading-snug"
+            >
+              <span
+                className="mt-[7px] size-1 shrink-0 rounded-full bg-muted"
+                aria-hidden
+              />
               <span className="min-w-0">
                 <span className="font-medium">{piece.name}</span>
-                {piece.styleNote && <span className="text-muted"> — {piece.styleNote}</span>}
+                {piece.styleNote && (
+                  <span className="text-muted"> — {piece.styleNote}</span>
+                )}
               </span>
             </li>
           ))}
@@ -488,12 +645,18 @@ function ProposalCard({
             Saved — view the look
           </Link>
         ) : (
-          <button className="btn-block" onClick={onSave} disabled={save.state === "saving"}>
+          <button
+            className="btn-block"
+            onClick={onSave}
+            disabled={save.state === "saving"}
+          >
             {save.state === "saving" ? "Saving…" : "Save to my outfits"}
           </button>
         )}
 
-        {save.state === "error" && <p className="text-[13px] text-danger">{save.error}</p>}
+        {save.state === "error" && (
+          <p className="text-[13px] text-danger">{save.error}</p>
+        )}
       </div>
     </article>
   );
@@ -521,12 +684,21 @@ const STAGES = [
   { at: 30, text: "Still going. A good answer is worth the wait." },
 ];
 
-function Thinking({ request, depth }: { request: string; depth: StylistDepth }) {
+function Thinking({
+  request,
+  depth,
+}: {
+  request: string;
+  depth: StylistDepth;
+}) {
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
     const started = Date.now();
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    const id = setInterval(
+      () => setElapsed(Math.floor((Date.now() - started) / 1000)),
+      1000,
+    );
     return () => clearInterval(id);
   }, []);
 
@@ -538,8 +710,8 @@ function Thinking({ request, depth }: { request: string; depth: StylistDepth }) 
    */
   const quick = DEPTH_FACTS[depth].outfits === 1;
   const stage = quick
-    ? QUICK_STAGES.filter((s) => elapsed >= s.at).at(-1) ?? QUICK_STAGES[0]
-    : STAGES.filter((s) => elapsed >= s.at).at(-1) ?? STAGES[0];
+    ? (QUICK_STAGES.filter((s) => elapsed >= s.at).at(-1) ?? QUICK_STAGES[0])
+    : (STAGES.filter((s) => elapsed >= s.at).at(-1) ?? STAGES[0]);
 
   return (
     <div className="card mt-3 overflow-hidden">
@@ -547,11 +719,20 @@ function Thinking({ request, depth }: { request: string; depth: StylistDepth }) 
           only honest part of this screen below the fold. */}
       <div className="space-y-1.5 p-3.5">
         <div className="flex items-center gap-2">
-          <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
-          <p className="text-[15px] font-medium" role="status" aria-live="polite">
+          <span
+            className="size-2 animate-pulse rounded-full bg-accent"
+            aria-hidden
+          />
+          <p
+            className="text-[15px] font-medium"
+            role="status"
+            aria-live="polite"
+          >
             {stage.text}
           </p>
-          <span className="ml-auto text-[12px] tabular-nums text-muted">{elapsed}s</span>
+          <span className="ml-auto text-[12px] tabular-nums text-muted">
+            {elapsed}s
+          </span>
         </div>
         <p className="text-[13px] leading-relaxed text-muted">
           {quick
@@ -619,8 +800,8 @@ function NeedsKey() {
       <p className="text-[15px] font-medium">The stylist needs an API key.</p>
       <p className="text-[13px] leading-relaxed text-muted">
         Add <code className="rounded bg-sunk px-1">ANTHROPIC_API_KEY</code> to{" "}
-        <code className="rounded bg-sunk px-1">.env.local</code> and restart the server. The rest
-        of Clother works without one.
+        <code className="rounded bg-sunk px-1">.env.local</code> and restart the
+        server. The rest of Clother works without one.
       </p>
       <p className="pt-0.5 text-[13px] leading-relaxed text-muted">
         In the meantime you can put a look together by hand.
@@ -654,7 +835,10 @@ async function post<T>(body: unknown): Promise<T> {
   });
   const payload = await response.json().catch(() => null);
   if (!payload?.ok) {
-    throw new ApiError(payload?.error ?? `Request failed (${response.status})`, response.status);
+    throw new ApiError(
+      payload?.error ?? `Request failed (${response.status})`,
+      response.status,
+    );
   }
   return payload.data as T;
 }

@@ -27,6 +27,12 @@ const SuggestSchema = z.object({
    * to put back is a toggle that stays wrong.
    */
   fresh: z.boolean().default(false),
+  /**
+   * Combinations already shown for this brief, so the next answer is a
+   * different one. Capped: the client keeps these in memory for the session
+   * and a closet cannot produce hundreds of distinct wearable sets anyway.
+   */
+  exclude: z.array(z.string().max(400)).max(40).default([]),
 });
 
 const SaveSchema = z.object({
@@ -61,7 +67,13 @@ export async function POST(request: Request) {
     const body = BodySchema.parse(await request.json());
 
     if (body.action === "suggest") {
-      return ok(await suggestOutfits(body.request, { depth: body.depth, fresh: body.fresh }));
+      return ok(
+        await suggestOutfits(body.request, {
+          depth: body.depth,
+          fresh: body.fresh,
+          exclude: body.exclude,
+        }),
+      );
     }
 
     // Re-check the ids here too: the client is round-tripping them, and
