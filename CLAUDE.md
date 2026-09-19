@@ -513,11 +513,14 @@ screen prints both numbers.
   unanticipated notes stop arriving and those are the valuable ones. The row
   sits UNDER the field it fills: above, with the verdict buttons overhead, it
   reads as more answers to "how was it?".
-- **A 0-10 rating is recommended against, and that is a recommendation.** More
+- **There is no 0-10 rating. He decided that: "Skip 0-10."** It was proposed
+  alongside the thumb and the notes, recommended against, and dropped — more
   effort than a thumb, less information than a sentence, and people cluster at
-  7-8 so the number means little to her later and nothing to the model. If he
-  asks for it anyway it costs nothing to store; just do not put it in front of
-  the two that earn their place.
+  7-8 so the number would mean little to her later and nothing to the model.
+  Settled, not pending: do not re-propose it, and do not reach for a numeric
+  score the next time richer feedback seems wanted. The answer to that is a
+  better question in the text field, the way the outfit `name` was fixed by
+  describing the field rather than by changing the model.
 - **"Start from scratch" is TWO features, and one control must never be both.**
   Not wanting the stylist to use the feedback this morning is a setting: it is
   reversible and it KEEPS every row, which is the asset the whole feature
