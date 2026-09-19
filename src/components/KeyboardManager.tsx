@@ -20,28 +20,13 @@ export default function KeyboardManager() {
   // polling, and they bubble, so this catches every field in the app including
   // ones rendered later inside a sheet.
   const [typing, setTyping] = useState(false);
-  /*
-   * Whether the focused field is one that already owns the whole screen.
-   *
-   * Tracked separately because the Done pill has nothing to offer there — see
-   * the comment where it renders — while `html.typing` still has to be correct
-   * for everything else that reads it.
-   */
-  const [ownsScreen, setOwnsScreen] = useState(false);
-
   useEffect(() => {
     const editable = (el: EventTarget | null) =>
       el instanceof HTMLElement &&
       (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) &&
       (el as HTMLInputElement).type !== "file";
 
-    const inFullScreenEditor = (el: EventTarget | null) =>
-      el instanceof HTMLElement && el.closest("[data-text-editor]") !== null;
-
-    const settle = (el: EventTarget | null) => {
-      setTyping(editable(el));
-      setOwnsScreen(editable(el) && inFullScreenEditor(el));
-    };
+    const settle = (el: EventTarget | null) => setTyping(editable(el));
 
     const onIn = (e: FocusEvent) => settle(e.target);
     // A short delay: moving between two fields fires focusout then focusin, and
@@ -76,55 +61,30 @@ export default function KeyboardManager() {
     return () => document.documentElement.classList.remove("typing");
   }, [typing]);
 
-  if (!typing) return null;
-
   /*
-   * NOT ON A SCREEN THAT IS ONLY A TEXT FIELD. "That done button doesn't seem
-   * to do anything. It just kind of floats around."
+   * NO DONE PILL. IT IS GONE, AND THE POSITIONING IS WHY.
    *
-   * He is right on both counts. All this button does is blur, which lowers the
-   * keyboard to reveal what is underneath — and in the full-screen editor there
-   * IS nothing underneath, so it visibly accomplishes nothing. That screen's
-   * exit is "Back", which is labelled, always in the same place, and accepts the
-   * text into the form. A second control that looks like a commit and is not one
-   * is worse than no control.
+   * It was a `fixed` element at `bottom: var(--kb)`, and on Chrome for iOS
+   * `position: fixed` resolves against the LAYOUT viewport, which does not
+   * shrink when the keyboard opens — only the visual viewport does. So a
+   * perfectly CORRECT --kb of 340px on a 640px layout viewport put it 300px
+   * from the top: floating beside the header, which is exactly where he
+   * screenshotted it. Twice. The clamp in useKeyboardInset cannot catch that,
+   * because 340 of 640 is an entirely plausible keyboard; the number was right
+   * and the technique was wrong.
    *
-   * The floating was the other half and it is fixed in useKeyboardInset: this
-   * pill is positioned by --kb, and --kb was reading ~80% of the viewport on
-   * his browser, which put it at the top of the screen.
+   * It could be re-anchored to `visualViewport` with a transform on every
+   * scroll and resize. It is not worth it. The pill existed as the third way
+   * out of a keyboard, and the app it was built for has changed underneath it:
+   * every prose and text field now opens on a full screen with a labelled
+   * "Back", the stylist's composer has "Dress me" under it, and a search field
+   * shows its results as you type. The two gestures below still work
+   * everywhere. What is left for a floating green button to do is nothing, and
+   * he said so: "I don't know why we have a done button there. It doesn't seem
+   * to really do anything and it just floats."
+   *
+   * useDismissKeyboard and useKeyboardInset stay. Tap-outside and drag-to-
+   * dismiss are the exits, and --kb is still read by StickyAction.
    */
-  if (ownsScreen) return null;
-
-  /*
-   * The third exit: a Done that is simply there.
-   *
-   * Tap-outside and drag-to-dismiss both work, but both have to be discovered,
-   * and the complaint was about having to guess. This does not need
-   * discovering. It sits directly on top of the keyboard via --kb, which is why
-   * that custom property exists.
-   *
-   * onMouseDown rather than onClick: the blur fires first otherwise, the bar
-   * unmounts, and the click never lands on anything.
-   */
-  return (
-    <div
-      className="fixed inset-x-0 z-50 flex justify-end px-3 pb-2"
-      style={{ bottom: "var(--kb, 0px)" }}
-    >
-      <button
-        type="button"
-        onMouseDown={(e) => {
-          e.preventDefault();
-          (document.activeElement as HTMLElement | null)?.blur();
-        }}
-        onTouchStart={(e) => {
-          e.preventDefault();
-          (document.activeElement as HTMLElement | null)?.blur();
-        }}
-        className="tap rounded-full bg-accent px-4 text-[14px] font-medium text-accent-ink shadow-lg active:opacity-70"
-      >
-        Done
-      </button>
-    </div>
-  );
+  return null;
 }

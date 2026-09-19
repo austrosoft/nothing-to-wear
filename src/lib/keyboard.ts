@@ -10,14 +10,17 @@ import { useEffect } from "react";
  * the screen to get out of the text." He had found one accidental escape hatch,
  * tapping the top of the sheet, and correctly read that as a design failure.
  *
- * So there are three ways out and all of them work, because the one he reaches
- * for is whichever he happens to reach for:
+ * So there are two gestures and both work, because the one he reaches for is
+ * whichever he happens to reach for:
  *
  *   1. Tap anything that is not a form control.
  *   2. Drag to scroll — the gesture itself ends typing, which is the native
  *      iOS behaviour (`keyboardDismissMode = .onDrag`) and what makes "if I'm
  *      scrolling, I'm scrolling" literally true.
- *   3. A visible Done, which callers render (see KeyboardDoneBar).
+ *
+ * There was a third, a visible Done pill, and it is gone — see KeyboardManager
+ * for why. The short version: every field that a keyboard could cover now has
+ * a labelled exit of its own, so a floating button had nothing left to do.
  *
  * Blur is the whole mechanism: iOS shows the keyboard for the focused element
  * and hides it when nothing is focused. There is no API to dismiss it directly.

@@ -150,10 +150,11 @@ function TextField({
 
       {open && (
         /*
-         * `data-text-editor` is how KeyboardManager knows not to draw its Done
-         * pill over this screen: there is nothing underneath a full-screen
-         * field for dismissing the keyboard to reveal, so a Done here does
-         * visibly nothing. "Back" is the exit, and it accepts.
+         * `data-text-editor` marked this screen so KeyboardManager could keep
+         * its Done pill off it. The pill is gone everywhere now, and the
+         * attribute stays as the hook the browser tests target — an id from
+         * useId() changes every render, and "the second div" is not a selector
+         * anybody should write.
          */
         <div data-text-editor className="fixed inset-0 z-50 flex flex-col bg-canvas">
           <div className="flex h-[var(--header-h)] shrink-0 items-center gap-2 border-b border-edge px-4">

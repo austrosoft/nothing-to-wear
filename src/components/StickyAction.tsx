@@ -17,19 +17,18 @@ export default function StickyAction({ children }: { children: React.ReactNode }
        * Resting: clear the tab bar and the home indicator.
        *
        * Typing: the tab bar has hidden itself, so reserving its height wastes
-       * 90px; the keyboard is up, so this has to rise by --kb; and the Done bar
-       * is already sitting at exactly --kb, so it has to clear that too. Left
-       * at just --kb, Save lands on top of Done — the same bug wearing a
-       * different hat, which is precisely what this offset got wrong before:
-       * it moved for the tab bar and not for the keyboard, leaving Save 264px
-       * below the keyboard line and unreachable right after naming a garment.
+       * 90px, and the keyboard is up, so this has to rise by --kb. It used to
+       * add --done-h on top, to clear a floating Done pill that sat at exactly
+       * --kb; that pill is gone (see KeyboardManager), so the allowance for it
+       * is too.
        *
-       * --done-h is shared rather than duplicated here, so the two bars cannot
-       * drift apart.
+       * This is `sticky`, not `fixed`, which is why it survives on Chrome for
+       * iOS where the pill did not: sticky resolves against the scrolling box
+       * rather than against a layout viewport the keyboard does not shrink.
        */
       className="sticky z-20 -mx-4 bg-canvas px-4 pb-2 pt-2
                  bottom-[calc(var(--tabs-h)+env(safe-area-inset-bottom))]
-                 [html.typing_&]:bottom-[calc(var(--kb,0px)+var(--done-h)+0.5rem)]"
+                 [html.typing_&]:bottom-[calc(var(--kb,0px)+0.5rem)]"
     >
       <span
         aria-hidden

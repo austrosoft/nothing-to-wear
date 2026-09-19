@@ -175,37 +175,49 @@ await page.waitForTimeout(1500);
 const renamedRow = (await api(`/api/items`)).data.items.find((i) => i.id === target.id);
 check("Save commits the name too", renamedRow.name === renamed, String(renamedRow.name).slice(0, 40));
 
-/* ---- and the Done pill knows when it has nothing to offer ---------------- */
+/* ---- and there is no floating Done anywhere ------------------------------ */
 
 /*
- * "That done button doesn't seem to do anything. It just kind of floats
- * around." All it does is blur, which lowers the keyboard to reveal what is
- * underneath — and in a full-screen editor there IS nothing underneath, so it
- * visibly accomplishes nothing. Both halves are checked, because deleting it
- * everywhere would be the easy over-correction: it is the labelled way out of
- * a keyboard that is covering a form, and that form still exists.
+ * It was removed after he asked about it twice: "I don't know why we have a
+ * done button there. It doesn't seem to really do anything and it just floats."
+ *
+ * The floating was a `fixed` element at `bottom: var(--kb)`, and on Chrome for
+ * iOS `position: fixed` resolves against the layout viewport, which the
+ * keyboard does not shrink — so a CORRECT --kb still put it beside the header.
+ * The doing-nothing was that every field a keyboard can cover now has a
+ * labelled exit of its own.
+ *
+ * Checked on both kinds of screen, because the first fix removed it from only
+ * one and left the other floating.
  */
 const donePill = page.getByRole("button", { name: "Done", exact: true });
 
 await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
 await page.locator('input[type="search"]').first().click();
 await page.waitForTimeout(400);
-check(
-  "Done is still there where a keyboard covers something",
-  await donePill.isVisible().catch(() => false),
-  "closet search",
-);
+check("no Done pill over a plain field", (await donePill.count()) === 0, "closet search");
+
+await page.goto(`${BASE}/stylist`, { waitUntil: "domcontentloaded" });
+await page.locator("textarea").first().click();
+await page.waitForTimeout(400);
+check("nor over the stylist, which is where he saw it", (await donePill.count()) === 0);
 
 await page.goto(`${BASE}/closet/${target.id}`, { waitUntil: "domcontentloaded" });
 await page.waitForTimeout(800);
 await editor("name").click();
 await page.waitForTimeout(600);
-check(
-  "and gone where the field IS the screen",
-  (await donePill.count()) === 0,
-  "no Done over the editor",
-);
+check("nor over a full-screen editor", (await donePill.count()) === 0);
 check("Back is still the way out", await page.getByRole("button", { name: /^Back$/ }).isVisible());
+
+// The gestures that replaced it still work: tapping off the field ends typing.
+await page.getByRole("button", { name: /^Back$/ }).click();
+await page.waitForTimeout(400);
+await page.locator("body").click({ position: { x: 10, y: 400 } });
+await page.waitForTimeout(400);
+check(
+  "tapping away from a field still lowers the keyboard",
+  await page.evaluate(() => !document.documentElement.classList.contains("typing")),
+);
 
 check("no page errors", errs.length === 0, errs[0] ?? "none");
 await page.screenshot({ path: `${os.tmpdir()}/longtext.png` });

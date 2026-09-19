@@ -523,6 +523,20 @@ node testing/longtext-flow.mjs   # both field kinds: back accepts, back does not
 - **Inputs are 16px, always.** `globals.css` sets this on `input`, `textarea`
   and `select`. Override it and iOS Safari zooms the page on focus and never
   zooms back. This is the single most important rule in the stylesheet.
+- **Nothing floats above the keyboard, because `position: fixed` cannot on iOS
+  Chrome.** There was a Done pill at `bottom: var(--kb)`. `fixed` resolves
+  against the LAYOUT viewport, which the keyboard does not shrink — only the
+  visual viewport does — so a perfectly correct `--kb` of 340px on a 640px
+  layout viewport put it 300px from the top, beside the header. Reported twice.
+  The bound below cannot catch that: 340 of 640 is an entirely plausible
+  keyboard, the number was right and the technique was wrong.
+
+  It is gone rather than re-anchored to `visualViewport`, because the app it
+  was built for changed underneath it: every prose and text field opens on a
+  full screen with a labelled Back, the stylist composer has "Dress me" under
+  it, and search shows results as you type. Tap-outside and drag-to-dismiss
+  remain. `StickyAction` survives the same browser because it is `sticky`, not
+  `fixed` — it resolves against the scrolling box.
 - **Never trust `--kb` without a bound, and it is not hypothetical.** A keyboard
   cannot be most of the screen; when `visualViewport` says it is, the browser is
   wrong. In Chrome for iOS the numbers disagreed by about 80% of the viewport,
