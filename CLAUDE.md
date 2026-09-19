@@ -241,6 +241,22 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   matching across accounts meant two people who own the same white tee shared a
   row, so one person's garment pointed at another person's photo.
 
+- **Your name and email are editable, and changing them KEEPS your sessions.**
+  Nothing could change either — the owner's account was made by a bootstrap
+  rather than by the signup form, so one wrong email was a thing only a
+  database could fix, exactly the gap the password had. The email is the login
+  identifier, so moving it asks for the password; but it is a person updating
+  their details, not the "somebody else has my password" signal, and signing
+  her phone out over housekeeping would be a punishment. That contrast with
+  the password change is asserted, in both directions.
+- **A duplicate-email catch must use `isUniqueConstraintError`, never a regex
+  on `err.message`.** Drizzle wraps the driver error: the message reads
+  "Failed query: insert into accounts...", with the word UNIQUE nowhere in it.
+  Signup had that regex and the sentence was simply unreachable — a
+  simultaneous signup got a generic failure instead of "that email already has
+  a closet". The helper walks the `cause` chain, which is the only place the
+  code lives. Found by a test of the account-details route, which had the same
+  shape.
 - **Changing a password kills every session, including the one doing it** —
   which then gets a fresh one. Someone changes a password because they think
   another person has it, so leaving that person signed in is the one outcome it

@@ -9,6 +9,7 @@ import { handleError } from "@/lib/api";
 import { outOfAttempts, tooManyAttempts } from "@/lib/rate-limit";
 import { guesserKey, inviteMatches, signupOpen } from "@/lib/invite";
 import { STYLE_FOR } from "@/lib/profile";
+import { isUniqueConstraintError } from "@/lib/errors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,8 +138,15 @@ export async function POST(req: Request) {
      * The unique index on email is the real guard, not the SELECT above: two
      * simultaneous signups both see no row and both insert. One of them lands
      * here, and it deserves a sentence about the address rather than a 500.
+     *
+     * THIS USED TO BE A REGEX ON `err.message` AND IT NEVER MATCHED. Drizzle
+     * wraps the driver error, so the message reads "Failed query: insert into
+     * accounts..." with the word UNIQUE nowhere in it — the sentence below was
+     * unreachable and a simultaneous signup got a generic failure instead.
+     * Found by a test of the account-details route, which has the same shape.
+     * `isUniqueConstraintError` walks the cause chain, where the code lives.
      */
-    if (err instanceof Error && /UNIQUE|constraint/i.test(err.message)) {
+    if (isUniqueConstraintError(err)) {
       return back("That email already has a closet.");
     }
     return handleError(err);

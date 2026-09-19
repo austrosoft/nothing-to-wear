@@ -29,15 +29,23 @@ export default async function AccountPage({
     changed?: string;
     saved?: string;
     forgot?: string;
+    updated?: string;
   }>;
 }) {
   const user = await requireAccount();
-  const { error, changed, saved, forgot } = await searchParams;
-  const [wearCount, profile] = await Promise.all([countWears(), styleProfile()]);
+  const { error, changed, saved, forgot, updated } = await searchParams;
+  const [wearCount, profile] = await Promise.all([
+    countWears(),
+    styleProfile(),
+  ]);
 
   return (
     <>
-      <PageHeader title="Account" subtitle={user.email ?? user.name} back={{ href: "/closet" }} />
+      <PageHeader
+        title="Account"
+        subtitle={user.email ?? user.name}
+        back={{ href: "/closet" }}
+      />
       <Screen>
         {changed && (
           <p className="card mt-3 px-3.5 py-3 text-[13px] leading-relaxed">
@@ -45,8 +53,87 @@ export default async function AccountPage({
           </p>
         )}
 
+        {updated && (
+          <p className="card mt-3 px-3.5 py-3 text-[13px] leading-relaxed">
+            Saved. You sign in with that address from now on.
+          </p>
+        )}
+
         {/*
-          WHO, first. It changes every suggestion, where everything below it
+          YOUR NAME AND THE ADDRESS YOU SIGN IN WITH.
+
+          There was no way to change either, which is how one wrong email
+          became something only a database could fix — the same gap the
+          password had, and for the same reason: the owner's account was made
+          by a bootstrap rather than by the signup form, so nothing ever built
+          the screen for editing it.
+
+          Plain inputs rather than the full-screen editor, matching the
+          password form directly below: this is a credential block, it is the
+          one place on the phone where a password manager is expected to fill
+          two fields at once, and pushing email onto its own screen would break
+          that for no gain.
+        */}
+        <form
+          action="/api/account"
+          method="post"
+          className="mt-4 flex flex-col gap-3"
+        >
+          <label className="label" htmlFor="name">
+            Name
+          </label>
+          <input
+            id="name"
+            name="name"
+            className="field"
+            defaultValue={user.name}
+            autoComplete="name"
+            autoCapitalize="words"
+            enterKeyHint="next"
+            required
+          />
+
+          <label className="label" htmlFor="email">
+            Email
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            className="field"
+            defaultValue={user.email ?? ""}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="next"
+            required
+          />
+
+          <label className="label" htmlFor="confirm">
+            Your password
+          </label>
+          <input
+            id="confirm"
+            name="password"
+            type="password"
+            className="field"
+            autoComplete="current-password"
+            enterKeyHint="go"
+            required
+          />
+          <p className="text-[12px] leading-relaxed text-muted">
+            The email is how you sign in, so changing it asks for your password.
+            Your other devices stay signed in.
+          </p>
+
+          <button className="btn-block mt-1" type="submit">
+            Save details
+          </button>
+        </form>
+
+        {/*
+          WHO, first among the stylist settings. It changes every suggestion,
+          where everything below it
           changes one thing — and it is the field most likely to be wrong on
           an account made before it existed.
         */}
@@ -78,9 +165,15 @@ export default async function AccountPage({
               : "The stylist dresses you from the closet alone and ignores how past outfits went."}
           </p>
           <form action="/api/settings" method="post" className="mt-2.5">
-            <input type="hidden" name="wearNotes" value={user.wearNotes ? "off" : "on"} />
+            <input
+              type="hidden"
+              name="wearNotes"
+              value={user.wearNotes ? "off" : "on"}
+            />
             <button className="btn-ghost w-full" type="submit">
-              {user.wearNotes ? "Ignore my past outfits" : "Use my past outfits"}
+              {user.wearNotes
+                ? "Ignore my past outfits"
+                : "Use my past outfits"}
             </button>
           </form>
           {saved && <p className="mt-2 text-[12px] text-muted">Saved.</p>}
@@ -100,7 +193,9 @@ export default async function AccountPage({
             </p>
             {forgot !== undefined && (
               <p className="mt-2 text-[12px] text-muted">
-                {forgot === "0" ? "There was nothing to forget." : `Forgot ${forgot}.`}
+                {forgot === "0"
+                  ? "There was nothing to forget."
+                  : `Forgot ${forgot}.`}
               </p>
             )}
             <div className="mt-2.5">
@@ -109,7 +204,11 @@ export default async function AccountPage({
           </div>
         </section>
 
-        <form action="/api/password" method="post" className="mt-6 flex flex-col gap-3">
+        <form
+          action="/api/password"
+          method="post"
+          className="mt-6 flex flex-col gap-3"
+        >
           <label className="label" htmlFor="current">
             Current password
           </label>

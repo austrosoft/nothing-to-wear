@@ -236,6 +236,92 @@ check(
   aElsewherePage.url(),
 );
 
+/* ---- changing your name and email, which nothing could do ---------------- */
+
+/*
+ * This route exists for the same reason the password one does: the owner's
+ * account was created by a bootstrap rather than by the signup form, so
+ * nothing ever built the screen for editing it — and one wrong email became
+ * something only a database could fix.
+ *
+ * The contrast with the password change above is the point of putting it
+ * here. That one signs every other device out, because it is what you do when
+ * you think somebody else has your password. This one must NOT: it is a
+ * person updating their details, and dropping her phone's session over it
+ * would be a punishment for housekeeping.
+ */
+const aNewEmail = `zz-moved-${Date.now()}@example.com`;
+const aPassword = `${a.password}-changed`;
+
+await a.page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
+await a.page.locator("#name").fill("ZZ Renamed");
+await a.page.locator("#email").fill(aNewEmail);
+await a.page.locator("#confirm").fill("not-my-password");
+await Promise.all([
+  a.page.waitForURL(/error=/, { timeout: 30000 }),
+  a.page.getByRole("button", { name: /save details/i }).click(),
+]);
+check(
+  "a wrong password will not move the account",
+  /not your password/i.test(decodeURIComponent(a.page.url())),
+  a.page.url(),
+);
+
+await a.page.locator("#name").fill("ZZ Renamed");
+await a.page.locator("#email").fill(aNewEmail);
+await a.page.locator("#confirm").fill(aPassword);
+await Promise.all([
+  a.page.waitForURL(/updated=1/, { timeout: 30000 }),
+  a.page.getByRole("button", { name: /save details/i }).click(),
+]);
+check("the right one saves it", a.page.url().includes("updated=1"), a.page.url());
+
+const sessionsKept = await aElsewherePage.evaluate(async () => (await fetch("/api/items")).status);
+check("and the other device is NOT signed out", sessionsKept === 200, `status ${sessionsKept}`);
+
+// B must not be able to take the address A just left, or the one A now holds.
+await b.page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
+await b.page.locator("#name").fill("ZZ B");
+await b.page.locator("#email").fill(aNewEmail);
+await b.page.locator("#confirm").fill(b.password);
+await Promise.all([
+  b.page.waitForURL(/error=/, { timeout: 30000 }),
+  b.page.getByRole("button", { name: /save details/i }).click(),
+]);
+check(
+  "one closet cannot take another's email",
+  /already uses that email/i.test(decodeURIComponent(b.page.url())),
+  b.page.url(),
+);
+
+// The old address is gone, and the new one is how she signs in now. Paired,
+// because "the new one works" alone would pass against an app that had simply
+// added an address rather than moved one.
+// Through the real control. A GET to /api/signout is a 405 — it is POST-only
+// on purpose, so a prefetch or a link in a message cannot sign somebody out —
+// and the failed navigation then interrupted the one after it.
+await aElsewherePage.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
+await aElsewherePage.getByRole("button", { name: /sign out/i }).click();
+await aElsewherePage.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
+await aElsewherePage.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+await aElsewherePage.locator("#email").fill(a.email);
+await aElsewherePage.locator("#password").fill(aPassword);
+await aElsewherePage.getByRole("button", { name: /sign in/i }).click();
+await aElsewherePage.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
+check(
+  "the old address no longer signs in",
+  aElsewherePage.url().includes("error"),
+  aElsewherePage.url(),
+);
+
+await aElsewherePage.locator("#email").fill(aNewEmail);
+await aElsewherePage.locator("#password").fill(aPassword);
+await Promise.all([
+  aElsewherePage.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 }),
+  aElsewherePage.getByRole("button", { name: /sign in/i }).click(),
+]);
+check("the new one does", !aElsewherePage.url().includes("/login"), aElsewherePage.url());
+
 /* ---- signing out really ends the session --------------------------------- */
 
 await b.page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
