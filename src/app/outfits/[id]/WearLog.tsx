@@ -1,0 +1,211 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import LongText from "@/components/LongText";
+
+export interface WearRow {
+  id: string;
+  wornOn: string;
+  note: string | null;
+}
+
+/**
+ * "I wore this" — and, if there is something to say, what she would change.
+ *
+ * THE QUESTION IS THE FEATURE. A box labelled "Notes" gets nothing; "What would
+ * you change next time?" gets "sleeves too warm" and "boots wrong with this
+ * skirt", which are instructions the stylist can act on. Dominik asked for
+ * exactly that loop: "you can go back to that style and say, next time I don't
+ * like this, this, and this."
+ *
+ * The note is typed BEFORE the button rather than after it, so one wearing is
+ * one insert. Filling a note in afterwards would mean updating a wear row, and
+ * nothing updates a wear row — that is the same rule `item_analyses` lives by,
+ * and for the same reason: the log is evidence, and evidence you can edit is
+ * evidence about nothing.
+ *
+ * So the common case is still one tap. Leave the field alone and the button
+ * logs a plain wearing; most wearings have nothing to say and a schema that
+ * insists otherwise just trains people to type "fine".
+ */
+export default function WearLog({
+  outfitId,
+  initial,
+  wearNotesOn,
+}: {
+  outfitId: string;
+  initial: WearRow[];
+  wearNotesOn: boolean;
+}) {
+  const router = useRouter();
+  const [note, setNote] = useState("");
+  const [wears, setWears] = useState(initial);
+  const [state, setState] = useState<"idle" | "saving" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  async function logIt() {
+    setState("saving");
+    setError(null);
+    const wornOn = localDay();
+    const trimmed = note.trim();
+
+    try {
+      const response = await fetch(`/api/outfits/${outfitId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ worn: true, wearNote: trimmed || null, wornOn }),
+      });
+      const payload = await response.json();
+      if (!payload.ok)
+        throw new Error(
+          payload.error ?? `Could not record that (${response.status})`,
+        );
+
+      setWears((current) => [
+        { id: `${wornOn}-${current.length}`, wornOn, note: trimmed || null },
+        ...current,
+      ]);
+      setNote("");
+      setState("idle");
+      // The header's "Worn 3 times · last on …" is server-rendered from the
+      // counters, so it is stale until the page re-reads them.
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record that.");
+      setState("error");
+    }
+  }
+
+  return (
+    <section className="mt-5">
+      {/*
+        The question IS the heading. A "Wear log" label above it would be a
+        second uppercase line saying what the next four things are, and the
+        thing she has to read is the question — a box labelled "Notes" gets
+        nothing back.
+
+        The placeholder is ONE example prefixed with "e.g." rather than the two
+        it started as. Two examples in the field's own voice, sitting directly
+        above a list of real notes, read as a note already written — the first
+        screenshot of this screen has the empty field looking like the newest
+        entry in the log.
+      */}
+      <div className="space-y-2">
+        <LongText
+          id="wear-note"
+          label="What would you change?"
+          hint="optional"
+          value={note}
+          placeholder="e.g. sleeves too warm"
+          onChange={setNote}
+        />
+
+        <button
+          className="btn-block"
+          onClick={logIt}
+          disabled={state === "saving"}
+        >
+          {state === "saving"
+            ? "Saving…"
+            : note.trim()
+              ? "Wore it — save this"
+              : "Wore it today"}
+        </button>
+      </div>
+
+      {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
+
+      {/*
+        Says where the notes go, and only while there are notes to go there.
+        A feedback loop you cannot see the switch for is the version of this
+        that makes the stylist feel haunted — so the line names the setting and
+        links to it. When it is off it says so, which is the more important
+        direction: she should not be typing into something that is muted.
+      */}
+      {wears.some((w) => w.note) && (
+        <p className="mt-2.5 text-[12px] leading-relaxed text-muted">
+          {wearNotesOn
+            ? "The stylist reads your recent notes when it dresses you. "
+            : "The stylist is not reading these right now. "}
+          <a
+            href="/account"
+            className="text-accent underline underline-offset-2"
+          >
+            {wearNotesOn ? "Turn it off" : "Turn it on"}
+          </a>
+        </p>
+      )}
+
+      {wears.length > 0 && (
+        <>
+          {/*
+            NOT a count. "Worn 3 times" is already in the meta row at the top
+            of this screen, and a second copy is the mistake the closet's
+            "Reading"/"To check" chips were: the same number in two places,
+            which start disagreeing the moment anything can move one of them.
+            Here they WILL disagree — `wear_count` carries history from before
+            this table existed and the log deliberately starts today — so the
+            heading names the list instead of counting it.
+          */}
+          <p className="label mt-4">Wear log</p>
+          <ul className="space-y-2">
+            {wears.map((wear) => (
+              <li key={wear.id} className="card p-3">
+                <p className="text-[12px] text-muted">
+                  {formatDay(wear.wornOn)}
+                </p>
+                {/*
+                Wraps rather than truncating. A wear note is a sentence she
+                wrote to be read back; cut short it is advice you cannot follow,
+                which is the styling-tip complaint in a quieter form.
+              */}
+                {wear.note ? (
+                  <p className="mt-1 text-[13px] leading-relaxed">
+                    {wear.note}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[13px] text-muted">
+                    Worn, nothing to change.
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Today, in HER timezone.
+ *
+ * `toISOString().slice(0, 10)` is the obvious one-liner and it is wrong every
+ * evening west of UTC: 8pm in New York is already tomorrow in UTC, so the
+ * outfit she is wearing right now would be filed under a day she has not
+ * reached. The server cannot know her day at all, which is why the client
+ * sends it.
+ */
+function localDay(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * "2026-09-19" → "19 Sep 2026".
+ *
+ * Built from the parts rather than `new Date("2026-09-19")`, which the spec
+ * says is UTC midnight — and which therefore renders as the 18th for anyone
+ * behind UTC, turning the date she chose into the day before.
+ */
+function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  if (!y || !m || !d) return day;
+  return new Date(y, m - 1, d).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}

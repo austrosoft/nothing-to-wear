@@ -37,6 +37,35 @@ export const images = sqliteTable(
   (t) => [index("images_sha256_idx").on(t.sha256), index("images_account_idx").on(t.accountId)],
 );
 
+/**
+ * One row per wearing.
+ *
+ * `outfits.wear_count` counts; this remembers. A counter cannot say the third
+ * time was too warm, and that sentence is the feature — "next time I don't like
+ * this, this and this. It's almost like extra instructions."
+ *
+ * Append-only in the same spirit as `item_analyses`: nothing updates a wearing.
+ */
+export const wears = sqliteTable(
+  "wears",
+  {
+    id: text("id").primaryKey(),
+    outfitId: text("outfit_id")
+      .notNull()
+      .references(() => outfits.id, { onDelete: "cascade" }),
+    /** "2026-09-19". A day, not an instant — see migration 010. */
+    wornOn: text("worn_on").notNull(),
+    /** What she would change next time. Usually null, and that is fine. */
+    note: text("note"),
+    createdAt: integer("created_at").notNull(),
+    accountId: text("account_id").notNull(),
+  },
+  (t) => [
+    index("wears_outfit_idx").on(t.outfitId, t.wornOn),
+    index("wears_account_idx").on(t.accountId, t.wornOn),
+  ],
+);
+
 /** One row per signed-in browser. The token is hashed, never stored raw. */
 export const sessions = sqliteTable(
   "sessions",
@@ -86,6 +115,14 @@ export const accounts = sqliteTable("accounts", {
    * consent a stranger gave about theirs.
    */
   trains: integer("trains").notNull().default(1),
+  /**
+   * Whether the stylist reads recent wear notes back into its prompt.
+   *
+   * Default on: a note written to be listened to is worth nothing if the
+   * default is silence. Off is the fresh start — dress me from the closet and
+   * nothing else.
+   */
+  wearNotes: integer("wear_notes").notNull().default(1),
   createdAt: integer("created_at").notNull(),
 });
 

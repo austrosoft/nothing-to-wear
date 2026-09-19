@@ -67,6 +67,24 @@ export const UpdateOutfitSchema = z.object({
   rating: z.number().int().min(1).max(5).nullish(),
   pieces: PiecesSchema.optional(),
   worn: z.boolean().optional(),
+  /**
+   * What she would change next time, attached to THIS wearing.
+   *
+   * Only meaningful with `worn: true` — it is a field on the wear row, not on
+   * the outfit, which is the whole reason `wears` exists rather than another
+   * column on `outfits`. `notes` above is the outfit's one overwritable note
+   * and is a different thing: the second note would destroy the first, and the
+   * first is the one that had a date on it.
+   *
+   * The day is the caller's too, because the server cannot know hers — she may
+   * log Saturday's outfit on Sunday morning, and a server-side "today" would
+   * file it under the wrong day for anyone west of UTC every evening.
+   */
+  wearNote: z.string().max(2000).nullish(),
+  wornOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "wornOn is a date, YYYY-MM-DD")
+    .optional(),
 });
 
 export const ListOutfitsQuerySchema = z.object({

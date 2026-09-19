@@ -1,4 +1,7 @@
 import { cookies } from "next/headers";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db";
+import * as t from "@/lib/db/schema";
 import { UnauthorizedError } from "@/lib/errors";
 import { SESSION_COOKIE, sessionUser, type SessionUser } from "@/lib/auth";
 
@@ -89,4 +92,28 @@ export async function requireAccount(): Promise<SessionUser> {
   // Unreachable: redirect() throws. TypeScript cannot see that through a
   // dynamic import, and a `never` return type on the import is worse noise.
   throw new UnauthorizedError();
+}
+
+/**
+ * Whether the stylist may read this closet's recent wear notes back.
+ *
+ * Read from the row rather than from the session, so turning it off takes
+ * effect on the next request instead of on the next login — a switch that
+ * needs a sign-out to work is one people will believe is broken.
+ *
+ * Outside a request (a script, a benchmark) `currentAccountId()` resolves from
+ * CLOTHER_ACCOUNT and this answers for that account, so a bench run of the
+ * stylist gets the same prompt the app would build.
+ */
+export async function wearNotesEnabled(): Promise<boolean> {
+  const accountId = await currentAccountId();
+  const db = await getDb();
+  const [row] = await db
+    .select({ wearNotes: t.accounts.wearNotes })
+    .from(t.accounts)
+    .where(eq(t.accounts.id, accountId))
+    .limit(1);
+  // A missing row cannot happen through a session, and defaulting it to ON
+  // would be the one direction that leaks: no row, no consent.
+  return row?.wearNotes === 1;
 }

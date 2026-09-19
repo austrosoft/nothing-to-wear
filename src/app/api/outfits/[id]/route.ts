@@ -19,7 +19,7 @@ export async function GET(_request: Request, ctx: Ctx) {
 export async function PATCH(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
-    const { worn, ...fields } = UpdateOutfitSchema.parse(await request.json());
+    const { worn, wearNote, wornOn, ...fields } = UpdateOutfitSchema.parse(await request.json());
 
     // `worn` is not a column — it is the markWorn gesture, which also bumps
     // every piece's wear count. Apply edits first so a combined request saves
@@ -32,7 +32,13 @@ export async function PATCH(request: Request, ctx: Ctx) {
       return fail("Outfit not found", 404);
     }
 
-    if (worn) await markWorn(id);
+    // A note without `worn` has nowhere to go: it belongs to a wearing, and no
+    // wearing is being logged. Saying so beats writing it into the void.
+    if (!worn && (wearNote || wornOn)) {
+      return fail("A wear note needs worn: true — it is attached to a wearing.", 400);
+    }
+
+    if (worn) await markWorn(id, { note: wearNote, wornOn });
 
     const outfit = await getOutfit(id);
     return outfit ? ok(outfit) : fail("Outfit not found", 404);

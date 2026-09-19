@@ -97,6 +97,8 @@ export interface SessionUser {
   name: string;
   email: string | null;
   trains: boolean;
+  /** Whether the stylist may read this closet's recent wear notes. */
+  wearNotes: boolean;
 }
 
 /** Mints a session and returns the cookie value. Caller sets the cookie. */
@@ -138,6 +140,7 @@ export async function sessionUser(token: string | undefined): Promise<SessionUse
       name: t.accounts.name,
       email: t.accounts.email,
       trains: t.accounts.trains,
+      wearNotes: t.accounts.wearNotes,
       expiresAt: t.sessions.expiresAt,
     })
     .from(t.sessions)
@@ -156,6 +159,7 @@ export async function sessionUser(token: string | undefined): Promise<SessionUse
     name: row.name,
     email: row.email,
     trains: row.trains === 1,
+    wearNotes: row.wearNotes === 1,
   };
 }
 

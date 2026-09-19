@@ -415,6 +415,57 @@ Two rules around the bulk button, both easy to get wrong:
 node testing/dismiss-flow.mjs   # looking is enough, dismiss all, and the ladder
 ```
 
+**The wear log is a log, and the stylist reads it back.** `outfits.wear_count`
+says 3. It cannot say that the third time the sleeves were too warm, or that
+the boots were wrong with that skirt — and those sentences are what Dominik
+asked for: *"you can go back to that style and say, next time I don't like
+this, this, and this. It's almost like extra instructions... next time when the
+AI is generating, maybe it can cross-reference similar ones."*
+
+So `wears` holds one row per wearing, with room for what she thought. The
+counter stays authoritative for HOW MANY, the log for WHAT HAPPENED AND WHEN,
+and for outfits older than the table they disagree — which is why nothing on
+screen prints both numbers.
+
+- **Nothing updates a wear row**, the same rule `item_analyses` lives by and
+  for the same reason. The note is typed BEFORE the button, so one wearing is
+  one insert; filling one in afterwards would make the log editable, and a log
+  you can edit is evidence about nothing. `outfits.notes` is the other shape
+  this could have taken and it is the bug: one overwritable field, so the
+  second note destroys the first, and the first is the one with a date on it.
+- **NOT backfilled.** An outfit with `wear_count` 3 and one `last_worn_at`
+  could become one row or three. One row is a lie about how often, three is a
+  lie about when, and neither would be distinguishable later from something she
+  actually logged.
+- **The question is the feature.** A box labelled "Notes" gets nothing; "What
+  would you change?" gets "sleeves too warm". Its placeholder is ONE example
+  prefixed with "e.g.": two examples in the field's own voice, sitting above a
+  list of real notes, read as a note already written.
+- **`worn_on` is a DATE and the CLIENT sends it.** The server cannot know her
+  day — 8pm in New York is already tomorrow in UTC, so a server-side "today"
+  files this evening's outfit under a day she has not reached.
+  `new Date("2026-09-19")` is UTC midnight and renders as the 18th behind UTC,
+  so the date is built from its parts in both directions.
+- **Retrieval is RECENCY, not similarity.** Garment overlap is the right answer
+  for "notes about outfits like this one" and the wrong one here: at proposal
+  time the stylist has up to 120 candidate garments and no proposal yet, so
+  "overlaps the candidates" matches almost everything. The window is also the
+  safety valve — fed back forever, "too warm" quietly retires a jumper and
+  nobody can find out why. `WEAR_NOTE_WINDOW` is that number, and it is the
+  first thing to look at when the stylist does something inexplicable.
+- **The switch must not be silent.** Default ON — a note written to be listened
+  to is worth nothing if the default is silence — and visible on `/account`,
+  with the outfit screen saying which way it is set. Off sends the prompt
+  byte-for-byte as it was before this feature existed: `serialiseWearNotes([])`
+  returns `""`, because an empty "Recent wear notes:" heading invites the model
+  to explain the silence.
+- A `wearNote` without `worn: true` is a **400**, not a quiet no-op. The note
+  belongs to a wearing; if none is being logged it has nowhere to go.
+
+```bash
+node testing/wear-log.mjs   # two notes survive each other, and the switch works both ways
+```
+
 **`item_analyses` is append-only, and that is the whole feature.** It stores
 what the model said about a garment, written on the analyse path *before* the
 edit screen exists, and never updated afterwards. `items` holds only a garment's

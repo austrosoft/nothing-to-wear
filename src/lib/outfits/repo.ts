@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
@@ -194,10 +194,45 @@ export async function deleteOutfit(id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Bumps wear tracking for an outfit and every piece in it. */
-export async function markWorn(id: string): Promise<void> {
+/**
+ * Records a wearing: a row in the log, and the counters bumped.
+ *
+ * Both, not one. `wear_count` is what every existing screen reads and what the
+ * closet sorts by; `wears` is the thing that can hold "boots too heavy with
+ * this". Deriving the count from the table would be tidier and would also
+ * rewrite history — outfits worn before the log existed have a count and no
+ * rows, and that gap is honest rather than a bug to paper over.
+ *
+ * `note` is what she would change next time, and it is asked for with that
+ * question rather than as "notes": a blank box gets nothing, and "what would
+ * you change?" gets instructions.
+ */
+export async function markWorn(
+  id: string,
+  options: { note?: string | null; wornOn?: string } = {},
+): Promise<void> {
   const db = await getDb();
   const now = Math.floor(Date.now() / 1000);
+  const accountId = await currentAccountId();
+
+  // Scoped: an id alone must not let one closet log a wearing onto another's
+  // outfit, which would then feed that stranger's note into her stylist.
+  const [outfit] = await db
+    .select({ id: t.outfits.id })
+    .from(t.outfits)
+    .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, accountId)))
+    .limit(1);
+  if (!outfit) return;
+
+  await db.insert(t.wears).values({
+    id: nanoid(12),
+    outfitId: id,
+    // Her local day is not knowable on the server, so the caller may pass one.
+    wornOn: options.wornOn ?? new Date().toISOString().slice(0, 10),
+    note: options.note?.trim() || null,
+    createdAt: now,
+    accountId,
+  });
 
   const links = await db.select().from(t.outfitItems).where(eq(t.outfitItems.outfitId, id));
   await db
@@ -227,4 +262,56 @@ export function toBoardItems(outfit: Outfit): BoardItem[] {
     name: piece.item.name,
     styleNote: piece.styleNote,
   }));
+}
+
+export interface WearNote {
+  wornOn: string;
+  outfitName: string;
+  note: string;
+}
+
+/**
+ * What she has said about recent outfits, newest first.
+ *
+ * RECENCY, NOT SIMILARITY, and that is a deviation from the spec worth stating.
+ * The suggestion was to retrieve by garment overlap — exact, indexed, free —
+ * and it is the right answer for "notes about outfits like THIS one". It is
+ * the wrong answer here: at proposal time the stylist has a catalogue of up to
+ * 120 garments and no proposal yet, so "overlaps the candidates" matches
+ * almost everything and filters nothing.
+ *
+ * A recency window is also the mitigation for the trap in that same spec: fed
+ * back forever, "too warm" would quietly retire a jumper and nobody would know
+ * why. A window decays on its own, and its size is one number somebody can see.
+ */
+export async function recentWearNotes(limit = 10): Promise<WearNote[]> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const rows = await db
+    .select({
+      wornOn: t.wears.wornOn,
+      note: t.wears.note,
+      outfitName: t.outfits.name,
+    })
+    .from(t.wears)
+    .innerJoin(t.outfits, eq(t.outfits.id, t.wears.outfitId))
+    .where(and(eq(t.wears.accountId, accountId), isNotNull(t.wears.note)))
+    .orderBy(desc(t.wears.wornOn), desc(t.wears.createdAt))
+    .limit(limit);
+
+  return rows
+    .filter((r): r is WearNote => Boolean(r.note))
+    .map((r) => ({ wornOn: r.wornOn, outfitName: r.outfitName, note: r.note }));
+}
+
+/** Every wearing of one outfit, newest first — the log on its own screen. */
+export async function wearsFor(outfitId: string) {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  return db
+    .select()
+    .from(t.wears)
+    .where(and(eq(t.wears.outfitId, outfitId), eq(t.wears.accountId, accountId)))
+    .orderBy(desc(t.wears.wornOn), desc(t.wears.createdAt));
 }

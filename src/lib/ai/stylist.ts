@@ -3,6 +3,8 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { getClient, MODEL } from "./client";
 import { DEFAULT_DEPTH, DEPTH_FACTS, type StylistDepth } from "./depths";
 import { listItems, type Item } from "@/lib/items/repo";
+import { recentWearNotes, type WearNote } from "@/lib/outfits/repo";
+import { wearNotesEnabled } from "@/lib/accounts";
 import type { BoardItem } from "@/lib/render/types";
 import {
   CATEGORIES,
@@ -92,6 +94,20 @@ function descriptionAllowance(catalogueSize: number) {
 
 /** Head to toe with jewellery and a bag is about eight. Twelve is a runaway. */
 const MAX_PIECES = 12;
+
+/**
+ * How many recent wear notes the stylist is shown.
+ *
+ * A WINDOW, AND THE NUMBER IS THE SAFETY VALVE. "The jumper was too warm" fed
+ * back forever quietly retires the jumper, and nobody would ever find out why —
+ * the closet would just stop offering it. Ten notes is roughly the last month
+ * of an actively logged wardrobe, so a note ages out on its own, and when the
+ * stylist does something inexplicable this is the one number to look at.
+ *
+ * It is also a cost ceiling: the notes sit after the cache breakpoint with the
+ * catalogue, so they are paid for in full on every call.
+ */
+const WEAR_NOTE_WINDOW = 10;
 
 /* ------------------------------------------------------------------ *
  * Structured result
@@ -486,6 +502,23 @@ function serialiseItem(item: Item, descriptionChars: number): string {
   ].join(" | ");
 }
 
+/**
+ * The wear notes, or nothing at all.
+ *
+ * Returns "" when there are none, so a closet that has never been logged — and
+ * an account with the setting off — sends exactly the prompt it sent before
+ * this feature existed. An empty "Recent wear notes:" heading is worse than
+ * absence: it invites the model to explain the silence.
+ *
+ * Dated, because "too warm" in March and "too warm" in August are different
+ * sentences, and named by outfit so a note has something to be about.
+ */
+function serialiseWearNotes(notes: WearNote[]): string {
+  if (!notes.length) return "";
+  const lines = notes.map((n) => `${n.wornOn} | ${n.outfitName} | ${n.note}`).join("\n");
+  return `\n\nWhat they said after wearing things recently (newest first):\n\n${lines}`;
+}
+
 /* ------------------------------------------------------------------ *
  * Prompt
  * ------------------------------------------------------------------ */
@@ -535,6 +568,7 @@ ${
 - styleNote is for how to wear it, not what it is: "sleeves rolled", "half-tucked", "worn open over everything". Null when there is nothing to add.
 - shortfall is for when the closet genuinely lacks what the request needs — nothing casual enough, nothing warm enough, no shoes that work with anything. Say what is missing, plainly, in one sentence. Leave it null when the closet serves the request and you simply had few options: A SMALL CLOSET IS NOT A SHORTFALL. Never decline because the answer is not ideal, only because it is not appropriate. You may fill shortfall AND still propose the closest thing they own — that is the common case, and it is more useful than either half alone. Propose no outfit at all only when nothing in the catalogue can be worn for this.
 - The rationale is written to the wearer, in plain confident language. Say why this answers what they asked for. Do not list the garments back at them — they can see the pieces.
+- You may also be given recent wear notes — things they said after actually wearing something: "sleeves too warm", "boots were wrong with this skirt". These are standing preferences about pieces and pairings, not part of today's request. Respect one where it touches a choice you were making anyway; never build an outfit around satisfying a note, never mention the notes back to them, and never let a note about a past occasion outweigh what they have asked for today. A piece someone once complained about is still in the closet and is still allowed.
 - Only the clothes in the catalogue exist. Never suggest buying anything.`;
 }
 
@@ -666,6 +700,13 @@ export async function suggestOutfits(
   const config = DEPTH_CONFIG[depth];
 
   const owned = await listItems({ status: "owned", limit: CLOSET_SCAN_LIMIT, labelledOnly: true });
+  /*
+   * The switch is read here, at the one place the notes reach the model, and
+   * it is read on every call rather than cached — see `wearNotesEnabled`.
+   * Off means the array is empty and the block below is simply not written,
+   * so the prompt a fresh-start user gets is byte-for-byte the old one.
+   */
+  const notes = (await wearNotesEnabled()) ? await recentWearNotes(WEAR_NOTE_WINDOW) : [];
   const hints = deriveHints(trimmed);
   const catalogue = selectCandidates(owned, hints, options.limit ?? CATALOGUE_LIMIT);
   const descriptionChars = descriptionAllowance(catalogue.length);
@@ -715,7 +756,7 @@ export async function suggestOutfits(
             type: "text" as const,
             text: `Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
               .map((item) => serialiseItem(item, descriptionChars))
-              .join("\n")}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
+              .join("\n")}${serialiseWearNotes(notes)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
           },
         ],
       },

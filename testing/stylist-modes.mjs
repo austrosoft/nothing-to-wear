@@ -71,6 +71,20 @@ async function submit(text) {
   await button.click({ timeout: 10000 });
 }
 
+/*
+ * Seed a closet, because an empty one renders EmptyCloset and there is no
+ * field to type in. Accounts are per-run now, so this test used to pass on the
+ * contents of whoever's data directory it happened to find and fails outright
+ * on a fresh one — the same trap already fixed in build-flow and longtext-flow.
+ */
+for (const [name, category] of [["Navy sweatshirt", "top"], ["Grey denim", "bottom"]]) {
+  await api("/api/items", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name, category }),
+  });
+}
+
 await page.goto(`${BASE}/stylist`, { waitUntil: "domcontentloaded" });
 
 /* ---- the route's own contract, unstubbed ------------------------------- */

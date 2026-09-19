@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import OutfitBoard from "@/components/OutfitBoard";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { formatOutfitDate, OutfitSourceTag, wearSummary } from "@/components/OutfitMeta";
-import { getOutfit, toBoardItems, type Outfit } from "@/lib/outfits/repo";
+import { getOutfit, toBoardItems, wearsFor, type Outfit } from "@/lib/outfits/repo";
+import { wearNotesEnabled } from "@/lib/accounts";
+import WearLog from "./WearLog";
 import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, OUTFIT_SLOTS } from "@/lib/taxonomy";
 
@@ -19,6 +21,7 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
     (a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot),
   );
   const worn = wearSummary(outfit.wearCount, outfit.lastWornAt);
+  const [wears, wearNotesOn] = await Promise.all([wearsFor(id), wearNotesEnabled()]);
 
   return (
     <>
@@ -73,6 +76,11 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
             </ul>
           )}
         </div>
+
+        {/* Last, deliberately. This screen is for looking at the outfit; the
+            log is what you came back to do AFTER wearing it, and putting it
+            above the pieces would push the board's own list below the fold. */}
+        <WearLog outfitId={outfit.id} initial={wears} wearNotesOn={wearNotesOn} />
       </Screen>
     </>
   );
