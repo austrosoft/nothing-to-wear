@@ -431,6 +431,40 @@ CLOTHER_DATA_DIR=/dev/null/nope npm start  # then the same curl    # 503 + reaso
 It answers on a public URL, so it reports whether things are configured, never
 what they are — no key material, no wardrobe contents.
 
+**Client diagnostics are logged in production, and carry no names.** He asked
+for it: "anything you can log in production is good... so you could see what
+happened, you could trace it back." `/api/log` used to parse the body and then
+log only when `NODE_ENV !== "production"`, so every entry a phone sent from the
+live app was accepted and dropped — the one instrument built for this class of
+bug was off in the only place the bug happens. When a pair of jeans was split
+into four items, the proxy stream gave paths and timings but could not say
+WHICH control fired.
+
+- **The account id, never the email.** It is the field that ties entries
+  together; the address adds nothing to that.
+- **`describeFile` sends type and size, not the NAME.** The name is the only
+  field there that carries anything of hers, and across every capture bug
+  chased so far it has not once answered a question. A 0-byte file or an
+  unexpected `image/heic` has.
+- **Bounded per account**, because the client fires several entries per photo
+  and `keepalive` means a backgrounded tab keeps posting. One line when the
+  budget runs out, then silence — a limiter that truncates without saying so is
+  the same invisible failure as an error rendered off-screen.
+- `data` is truncated rather than trusted. Every sender is ours today; a route
+  that assumes that forever is one refactor from logging a garment's
+  description.
+
+**These land in Railway's log store — outside the data directory and outside
+`scripts/backup.ts`** — and they are per-deployment and short-lived, on a
+project that deploys several times an hour. So this is for debugging something
+that JUST happened, not a record. If a durable error trail is ever wanted, that
+is a table in SQLite where the volume and the backup drill already cover it,
+not a log level.
+
+```bash
+node testing/logging.mjs /tmp/dev.log   # needs the dev server's stdout redirected to that file
+```
+
 **Answer short. Put what he has to do at the end.**
 
 He asked for this directly: "You need to speak shorter to me, buddy... there's

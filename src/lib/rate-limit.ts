@@ -17,12 +17,23 @@ const ATTEMPTS = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 15 * 60 * 1000;
 const LIMIT = 10;
 
-export function tooManyAttempts(key: string): boolean {
+/**
+ * `limit` and `windowMs` are overridable because not every bucket is a login.
+ * Ten tries per fifteen minutes is right for guessing a password or an invite
+ * code, and absurd for client diagnostics, which fire several entries per
+ * photo. One map, two shapes of budget.
+ */
+export function tooManyAttempts(
+  key: string,
+  options: { limit?: number; windowMs?: number } = {},
+): boolean {
+  const limit = options.limit ?? LIMIT;
+  const window = options.windowMs ?? WINDOW_MS;
   const now = Date.now();
   const entry = ATTEMPTS.get(key);
 
   if (!entry || entry.resetAt <= now) {
-    ATTEMPTS.set(key, { count: 1, resetAt: now + WINDOW_MS });
+    ATTEMPTS.set(key, { count: 1, resetAt: now + window });
     // Keep the map from growing without bound on a long-lived process.
     if (ATTEMPTS.size > 5000) {
       for (const [k, v] of ATTEMPTS) if (v.resetAt <= now) ATTEMPTS.delete(k);
@@ -31,7 +42,7 @@ export function tooManyAttempts(key: string): boolean {
   }
 
   entry.count += 1;
-  return entry.count > LIMIT;
+  return entry.count > limit;
 }
 
 /**

@@ -91,6 +91,15 @@ export function formatLog(list: readonly LogEntry[]) {
 }
 
 /** Everything about a picked file that could explain a failure. */
+/**
+ * What a picked file is, WITHOUT its name.
+ *
+ * These entries reach the production log now, which lives in Railway's store —
+ * outside the data directory and outside the backup. The name is the only
+ * field here that carries anything of hers ("nan's cardigan.heic"), and across
+ * every capture bug chased so far it has not once answered a question. Type
+ * and size have: a 0-byte file or an unexpected `image/heic` is the answer.
+ */
 export function describeFile(file: File) {
-  return { name: file.name, type: file.type || "(none)", size: file.size };
+  return { type: file.type || "(none)", size: file.size };
 }
