@@ -1,9 +1,9 @@
-# Clother
+# Nothing to Wear
 
 Your closet, catalogued — and an AI that dresses you from it.
 
-Photograph what you own. Clother cuts each garment off its background, labels it,
-and files it. Then ask for an outfit in your own words, or build one by hand from
+Photograph what you own. Each garment is cut off its background, labelled and
+filed. Then ask for an outfit in your own words, or build one by hand from
 what's actually in your wardrobe.
 
 ```
@@ -38,7 +38,7 @@ return a clear error instead of failing silently.
 
 ## Using it
 
-**Add pieces.** One garment per photo, laid flat on a plain surface. Clother cuts
+**Add pieces.** One garment per photo, laid flat on a plain surface. The app cuts
 it out, reads it, and fills in the form — category, colours, fabric, formality,
 which seasons it actually works in, and a short note on how it styles. Correct
 anything it got wrong and save. Pieces it's unsure about are flagged.
@@ -96,7 +96,7 @@ wardrobe is actually photographed on: rugs, beds, wooden floors. The previous
 flood-fill approach only worked against a plain wall, and on a patterned rug it
 would confidently remove the wrong half of the picture.
 
-> **That package is AGPL-3.0, and Clother is therefore personal-use-only right
+> **That package is AGPL-3.0, and Nothing to Wear is therefore personal-use-only right
 > now.** Running it on your own machine, or a server only you use, owes nobody
 > anything. Letting other people reach it — even a few friends — would oblige
 > you to offer them this entire application's source under the AGPL.

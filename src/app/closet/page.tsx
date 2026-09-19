@@ -190,7 +190,7 @@ function Empty({ searching, filtered }: { searching: boolean; filtered?: boolean
       <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
         {searching
           ? "Try a colour, a fabric, or part of the name."
-          : "Photograph a few pieces and Clother will label them for you."}
+          : "Photograph a few pieces and they will be labelled for you."}
       </p>
       {!searching && (
         <Link href="/add" className="btn-primary mt-1">

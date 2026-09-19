@@ -6,7 +6,7 @@
  * and the protection is real. The moment it runs on two instances, each sees
  * half the attempts and the limit silently doubles — and a rate limit that
  * quietly stops limiting is worse than none, because nobody looks at it again.
- * If Clother ever scales out, this needs a shared store and this comment is the
+ * If this ever scales out, it needs a shared store and this comment is the
  * marker for it.
  *
  * It also resets on deploy, which is fine: deploys are not something an

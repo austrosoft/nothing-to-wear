@@ -47,5 +47,5 @@ export default async function ClosetSwitch() {
 
 /** The current closet's name, for a page that wants to state where you are. */
 export async function currentClosetName(): Promise<string> {
-  return (await currentAccount())?.name ?? "Clother";
+  return (await currentAccount())?.name ?? "Nothing to Wear";
 }

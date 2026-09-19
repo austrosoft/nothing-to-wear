@@ -6,7 +6,7 @@ import { STYLE_FOR, STYLE_FOR_LABELS } from "@/lib/profile-fields";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Make a closet · Clother",
+  title: "Make a closet · Nothing to Wear",
 };
 
 export default async function SignupPage({
@@ -29,8 +29,8 @@ export default async function SignupPage({
           <div className="card mt-4 flex flex-col items-center gap-3 px-6 py-12 text-center">
             <p className="text-[15px] font-medium">Signups are closed right now.</p>
             <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
-              Clother is invite-only. If you were sent a code and this screen still says this, ask
-              whoever invited you.
+              Nothing to Wear is invite-only. If you were sent a code and this screen still says
+              this, ask whoever invited you.
             </p>
             <Link href="/login" className="btn-primary mt-1">
               Sign in instead
@@ -157,9 +157,10 @@ export default async function SignupPage({
             column that defaults to 1.
           */}
           <p className="mt-1 text-[13px] leading-relaxed text-muted">
-            Clother is free. In exchange, when you correct a label the AI got
-            wrong, we keep that correction and use it to make the labelling
-            better. Your photos are not shared, and your closet is only yours.
+            Nothing to Wear is free. In exchange, when you correct a label
+            the AI got wrong, we keep that correction and use it to make the
+            labelling better. Your photos are not shared, and your closet is
+            only yours.
           </p>
 
           <button className="btn-block mt-1" type="submit">

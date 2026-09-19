@@ -95,7 +95,7 @@ export function classifyAnthropicError(err: unknown): AIErrorMapping | null {
     if (isBillingError(err)) {
       return {
         status: 402,
-        message: "Clother is out of API credits — top up at console.anthropic.com.",
+        message: "Nothing to Wear is out of API credits — top up at console.anthropic.com.",
         detail: upstreamDetail(err),
       };
     }
@@ -109,7 +109,7 @@ export function classifyAnthropicError(err: unknown): AIErrorMapping | null {
   if (err instanceof AuthenticationError || err instanceof PermissionDeniedError) {
     return {
       status: 503,
-      message: "Clother's Anthropic API key was rejected — check the key in .env.local.",
+      message: "The Anthropic API key was rejected — check the key in .env.local.",
       detail: upstreamDetail(err),
     };
   }

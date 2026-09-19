@@ -34,7 +34,7 @@ export class AppError extends Error {
  * route-by-route checklist somebody will forget an entry in.
  */
 export class UnauthorizedError extends AppError {
-  constructor(message = "Sign in to Clother first.", detail?: string) {
+  constructor(message = "Sign in first.", detail?: string) {
     super(message, 401, detail);
   }
 }
@@ -49,7 +49,7 @@ export class NotFoundError extends AppError {
 /** The bytes we were handed are not a picture we can decode. */
 export class UnreadableImageError extends AppError {
   constructor(detail?: string) {
-    super("That file isn't an image Clother can read.", 400, detail);
+    super("That file isn't an image we can read.", 400, detail);
   }
 }
 
@@ -186,7 +186,7 @@ export function toApiError(err: unknown): MappedError {
     };
   }
 
-  return { status: 500, message: "Something went wrong on Clother's side.", detail: detailOf(err) };
+  return { status: 500, message: "Something went wrong on our side.", detail: detailOf(err) };
 }
 
 function detailOf(err: unknown): string | undefined {

@@ -11,6 +11,14 @@
  * Same shape as `lib/images/url.ts` and `lib/ai/depths.ts`: the constant lives
  * where both sides can reach it, and the machinery stays where it belongs.
  */
+/*
+ * NOT RENAMED WITH THE APP, and this is the one to leave alone. The cookie's
+ * name is what a live browser already holds: change it and every signed-in
+ * person is signed out at once, mid-upload, with nothing on screen to say why.
+ * Same for `clother.session.v1:` in auth.ts, which is the namespace tokens are
+ * hashed under — changing that invalidates every session ever issued. A name
+ * is what a person reads; neither of these is read by anyone.
+ */
 export const SESSION_COOKIE = "clother_session";
 
 /** How long a signed-in browser stays signed in. */

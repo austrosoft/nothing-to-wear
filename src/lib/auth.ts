@@ -182,7 +182,7 @@ export async function destroySession(token: string | undefined): Promise<void> {
 export function sessionCookieOptions(req: Request) {
   return {
     httpOnly: true,
-    // `lax` rather than `strict`: following a link into Clother should not land
+    // `lax` rather than `strict`: following a link into the app should not land
     // on the login screen for someone who is already signed in.
     sameSite: "lax" as const,
     secure: req.headers.get("x-forwarded-proto") === "https",

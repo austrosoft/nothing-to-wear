@@ -41,7 +41,7 @@ always the better option.
 
 ## History
 
-> **2026-09-16.** Clother went live on Railway at
+> **2026-09-16.** Nothing to Wear went live on Railway at
 > `<your-app>.up.railway.app`, auto-deploying the working branch, with
 > no authentication in front of it. The first trigger below was therefore
 > **tripped**: the URL was public, so anyone who had it could open the app,
@@ -68,7 +68,7 @@ not yet exist.
 ## Why this is fine today
 
 The AGPL's obligation is triggered by **conveying the software to others**,
-including letting them interact with it over a network. Running Clother on your
+including letting them interact with it over a network. Running Nothing to Wear on your
 own machine, or on a server only you use, conveys it to nobody. Nothing is
 owed.
 
@@ -76,7 +76,7 @@ owed.
 
 Any of these, and this has to be dealt with **first**:
 
-- Hosting Clother somewhere other people can open it, even a handful of friends
+- Hosting Nothing to Wear somewhere other people can open it, even a handful of friends
 - Putting it behind a login for anyone but you
 - Shipping it as a product, free or paid
 - Publishing the repository publicly while the dependency is still in it

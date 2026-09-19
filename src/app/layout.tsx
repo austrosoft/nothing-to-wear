@@ -5,11 +5,11 @@ import ProgressBar from "@/components/ProgressBar";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Clother",
+  title: "Nothing to Wear",
   description: "Your closet, catalogued — and an AI that dresses you from it.",
   appleWebApp: {
     capable: true,
-    title: "Clother",
+    title: "Nothing to Wear",
     // The status bar text sits over our own canvas colour in standalone mode.
     statusBarStyle: "default",
   },

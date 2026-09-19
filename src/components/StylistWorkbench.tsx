@@ -761,7 +761,7 @@ function NeedsKey() {
       <p className="text-[13px] leading-relaxed text-muted">
         Add <code className="rounded bg-sunk px-1">ANTHROPIC_API_KEY</code> to{" "}
         <code className="rounded bg-sunk px-1">.env.local</code> and restart the
-        server. The rest of Clother works without one.
+        server. The rest of the app works without one.
       </p>
       <p className="pt-0.5 text-[13px] leading-relaxed text-muted">
         In the meantime you can put a look together by hand.

@@ -20,7 +20,7 @@
  * LICENCE: @imgly/background-removal-node is AGPL-3.0. That is fine for
  * personal use, including running it on your own machine or a server only you
  * use. Serving this app to other people over a network would oblige you to
- * offer them the whole application's source under the AGPL. If Clother is ever
+ * offer them the whole application's source under the AGPL. If this app is ever
  * shared or hosted publicly, replace this strategy with an MIT/Apache stack
  * (onnxruntime-node plus U²-Net or ISNet weights) rather than shipping it.
  */
@@ -47,7 +47,7 @@ function load(): Promise<RemoveBackground | null> {
     // loudest red line in production logs, on every upload.
     console.log(
       "[cutout] @imgly/background-removal-node is AGPL-3.0 and this is a " +
-        "production build. Serving Clother to anyone but yourself obliges you " +
+        "production build. Serving this app to anyone but yourself obliges you " +
         "to offer them this whole app's source under the AGPL. See LICENSING.md " +
         "— swapping it is a one-file change.",
     );
@@ -62,7 +62,7 @@ function load(): Promise<RemoveBackground | null> {
    * which is what the catch is for.
    *
    * This matters beyond tidiness: removing this AGPL-3.0 package is the
-   * documented first step before hosting Clother for anyone else, and that
+   * documented first step before hosting this app for anyone else, and that
    * removal has to leave a working app rather than a broken build.
    */
   loader ??= import(/* turbopackOptional: true */ "@imgly/background-removal-node")

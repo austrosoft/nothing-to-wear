@@ -5,7 +5,7 @@ import { getOutfit, listOutfits } from "@/lib/outfits/repo";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Mix & match — Clother",
+  title: "Mix & match — Nothing to Wear",
 };
 
 interface Props {

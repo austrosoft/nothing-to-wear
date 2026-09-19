@@ -4,7 +4,7 @@ import { PageHeader, Screen } from "@/components/PageHeader";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Sign in · Clother",
+  title: "Sign in · Nothing to Wear",
 };
 
 const MESSAGES: Record<string, string> = {
@@ -32,7 +32,7 @@ export default async function LoginPage({
 
   return (
     <>
-      <PageHeader title="Clother" subtitle="Dressed from what you own" />
+      <PageHeader title="Nothing to Wear" subtitle="Dressed from what you own" />
       <Screen>
         <form action="/api/login" method="post" className="mt-6 flex flex-col gap-3">
           {next ? <input type="hidden" name="next" value={next} /> : null}

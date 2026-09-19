@@ -7,7 +7,7 @@ import StyleProfileCard from "./StyleProfile";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Account · Clother" };
+export const metadata = { title: "Account · Nothing to Wear" };
 
 /**
  * Which form the banner is about.

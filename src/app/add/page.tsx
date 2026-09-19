@@ -192,7 +192,7 @@ export default function AddPage() {
       setUploadError(
         "No photo came back from the camera. iOS sometimes drops it when the " +
           "page is reloaded in the background — try Choose from library, or add " +
-          "Clother to your home screen and open it from there.",
+          "this app to your home screen and open it from there.",
       );
       return;
     }
@@ -753,7 +753,7 @@ function Capture({
       <span className="text-[17px] font-semibold">Photograph a garment</span>
       <span className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
         One piece per shot, laid flat on a plain surface. Shoot a whole batch —
-        Clother cuts each one out and labels it while you keep going.
+        each one is cut out and labelled while you keep going.
       </span>
       <label
         htmlFor="capture-camera"
@@ -972,7 +972,7 @@ function Review({
       {draft.phase === "saved" && draft.angles.length === 0 && (
         <p className="mt-1.5 text-[12px] leading-snug text-muted">
           Most pieces need one photo. Take another and it joins this piece — the
-          back, a brand tag or a care label, and Clother re-reads them together.
+          back, a brand tag or a care label, and they are re-read together.
         </p>
       )}
       {photoCount(draft) >= MAX_PHOTOS && (

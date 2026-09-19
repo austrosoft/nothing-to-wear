@@ -60,7 +60,7 @@ reset capability."*
 `LICENSING.md` lists the triggers that require swapping the cutout dependency
 **first**, and this feature trips two of them by name:
 
-> - Hosting Clother somewhere other people can open it, even a handful of friends
+> - Hosting Nothing to Wear somewhere other people can open it, even a handful of friends
 > - Putting it behind a login for anyone but you
 
 `@imgly/background-removal-node` is AGPL-3.0. Conveying the app to other users

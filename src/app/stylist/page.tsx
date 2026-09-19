@@ -7,7 +7,7 @@ import { listItems } from "@/lib/items/repo";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Stylist · Clother",
+  title: "Stylist · Nothing to Wear",
   description: "Describe a vibe and get outfits from the clothes you already own.",
 };
 

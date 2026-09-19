@@ -23,7 +23,7 @@ export default function DiagnosticsCard() {
   function buildReport() {
     const w = typeof window === "undefined" ? undefined : window;
     const lines = [
-      "--- Clother diagnostics ---",
+      "--- Nothing to Wear diagnostics ---",
       `version:    ${VERSION}`,
       `url:        ${w?.location.href ?? "?"}`,
       `browser:    ${navigator.userAgent}`,

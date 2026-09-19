@@ -50,7 +50,7 @@ export async function middleware(req: NextRequest) {
 
   // An API call gets a status it can act on; a page gets the login screen.
   if (pathname.startsWith("/api/")) {
-    return NextResponse.json({ ok: false, error: "Sign in to Clother first." }, { status: 401 });
+    return NextResponse.json({ ok: false, error: "Sign in first." }, { status: 401 });
   }
 
   const url = req.nextUrl.clone();

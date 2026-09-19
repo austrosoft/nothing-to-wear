@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useDismissKeyboard, useKeyboardInset } from "@/lib/keyboard";
 
 /**
- * Mounted once, app-wide, so every text field in Clother behaves the same way.
+ * Mounted once, app-wide, so every text field in the app behaves the same way.
  *
  * Per-screen keyboard handling is how you end up with one field you can escape
  * and another you cannot — and the user's complaint was precisely that he had

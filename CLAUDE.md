@@ -1,4 +1,4 @@
-# Clother
+# Nothing to Wear
 
 Personal wardrobe app. Three pillars:
 
@@ -238,7 +238,7 @@ such a trace, read the named file: if its imports are clean, stop every server,
 more than the rebuild does.
 
 **Accounts: one account is one closet, and everything fails closed.**
-Other people use Clother now, which changed what "account" means — it was a
+Other people use this now, which changed what "account" means — it was a
 preference naming one of two hardcoded closets, with one shared password on the
 front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
 
@@ -562,7 +562,7 @@ The tool suppresses itself when they are actively watching the terminal and
 reports "not sent"; that is the expected result, not a failure, so do not retry
 or work around it.
 
-**The AGPL cutout dependency is gone, and a guard keeps it gone.** Clother is
+**The AGPL cutout dependency is gone, and a guard keeps it gone.** The app is
 hosted for other people now, which is the trigger `LICENSING.md` always named,
 and the answer was "remove the cutout" — cutouts had been disabled for weeks, so
 it was an uninstall. `scripts/cutout-isolation.mts` fails the build if either
@@ -1009,6 +1009,53 @@ stop and ask rather than the moment to be clever.
 `src/lib/render/`. `collage` is the v1 implementation (composes the item photos
 into a board). A photoreal try-on renderer plugs in behind the same interface
 later — do not couple UI directly to collage internals.
+
+**The app is called "Nothing to Wear", and the name is a LABEL, never a
+sentence subject.** His call: *"One thing I'd like to do is change the app's
+name from Clother to 'Nothing to Wear'. And that's a fun, fun little name."* It
+is the sentence the app exists to answer.
+
+The name is a negative phrase, which a mechanical find-and-replace turns into
+copy that says the opposite of what it means: "Photograph a few pieces and
+Nothing to Wear will label them for you" parses, for the length of a breath, as
+nothing labelling anything. So the name goes where a name goes — page titles,
+the manifest, the sign-in header, the account fallback — and body copy says
+"the app", "we", or nothing at all. Sentence-initial is fine ("Nothing to Wear
+is invite-only"); mid-sentence is not.
+
+**`short_name` is "Nothing".** That is the label under the home-screen icon and
+iOS truncates around twelve characters, so the full name renders as "Nothing to
+W…" — cut mid-word on the one screen everybody sees. "Nothing", sitting between
+Mail and Photos, is funnier than the full name anyway.
+
+**The stylist's "Nothing quite right for that" stays as it is.** It now puns on
+the app's own name, which is a light joke in the one place the app tells her
+her closet falls short, and the block around it was already built to be warm
+rather than accusing. Splitting it into two registers for the pun would be two
+strings to keep in sync for a joke. Decided, not overlooked.
+
+**WHAT WAS DELIBERATELY NOT RENAMED**, each for a reason that costs something
+real if ignored:
+
+- `clother.session.v1:` in `auth.ts` — the namespace session tokens are hashed
+  under. Change it and every session ever issued is invalid: he and the primary user
+  are signed out on every device, mid-upload, with nothing on screen to explain
+  it. No version of a rename is worth that.
+- `SESSION_COOKIE = "clother_session"` — same shape, same forced sign-out.
+- The 33 `CLOTHER_*` environment variables, which would have to change in
+  Railway in the same instant.
+- `clother.db` and the data directory — renaming means migrating the volume,
+  and nobody sees a filename.
+- **The Railway domain above all.** His phone has the app installed to the home
+  screen from `<your-app>.up.railway.app`, and a new domain orphans
+  that install. A prettier URL is its own job, done deliberately, with him
+  ready to re-add it.
+- The GitHub repo name, which rewrites every remote in every session.
+- `X-Clother-Variant`, an internal debug header nobody reads.
+
+```bash
+node testing/naming.mjs   # the old name is on no screen, and the session machinery still answers to it
+```
 
 ## This is a phone app
 
