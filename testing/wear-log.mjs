@@ -43,7 +43,10 @@ const check = (n, ok, d = "") => {
 };
 
 const browser = await chromium.launch({ executablePath: EXE });
-const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 3 });
+const ctx = await browser.newContext({
+  viewport: { width: 430, height: 932 },
+  deviceScaleFactor: 3,
+});
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
@@ -76,7 +79,6 @@ const patch = (path, body) =>
 /* ---------------------------------------------------------------- *
  * A closet with one outfit in it
  * ---------------------------------------------------------------- */
-
 
 /**
  * Waits for the screen to say something, rather than sleeping and hoping.
@@ -112,10 +114,15 @@ async function eventually(pattern, timeout = 15000) {
 async function commitWearing() {
   for (let i = 0; i < 10; i++) {
     const heard = page.waitForResponse(
-      (r) => r.url().includes(`/api/outfits/${outfitId}`) && r.request().method() === "PATCH",
+      (r) =>
+        r.url().includes(`/api/outfits/${outfitId}`) &&
+        r.request().method() === "PATCH",
       { timeout: 3000 },
     );
-    await page.getByRole("button", { name: /wore it/i }).first().click();
+    await page
+      .getByRole("button", { name: /wore it/i })
+      .first()
+      .click();
     try {
       await heard;
       return true;
@@ -127,7 +134,10 @@ async function commitWearing() {
 }
 
 const ids = [];
-for (const [name, category] of [["Navy sweatshirt", "top"], ["Grey denim", "bottom"]]) {
+for (const [name, category] of [
+  ["Navy sweatshirt", "top"],
+  ["Grey denim", "bottom"],
+]) {
   const r = await post("/api/items", { name, category });
   ids.push(r.body?.data?.id);
 }
@@ -147,8 +157,14 @@ check("seeded an outfit", Boolean(outfitId), `status ${made.status}`);
  * The note has to belong to a wearing
  * ---------------------------------------------------------------- */
 
-const orphan = await patch(`/api/outfits/${outfitId}`, { wearNote: "nowhere to go" });
-check("a note without a wearing is refused", orphan.status === 400, `status ${orphan.status}`);
+const orphan = await patch(`/api/outfits/${outfitId}`, {
+  wearNote: "nowhere to go",
+});
+check(
+  "a note without a wearing is refused",
+  orphan.status === 400,
+  `status ${orphan.status}`,
+);
 
 /* ---------------------------------------------------------------- *
  * Two wearings, two notes — the whole feature
@@ -165,22 +181,42 @@ const first = await patch(`/api/outfits/${outfitId}`, {
   wornOn: "2026-09-10",
   wearNote: "the sleeves ran warm all afternoon",
 });
-check("logging a wearing succeeds", first.body?.ok === true, `status ${first.status}`);
-check("the counter still counts", first.body?.data?.wearCount === 1, `wearCount ${first.body?.data?.wearCount}`);
+check(
+  "logging a wearing succeeds",
+  first.body?.ok === true,
+  `status ${first.status}`,
+);
+check(
+  "the counter still counts",
+  first.body?.data?.wearCount === 1,
+  `wearCount ${first.body?.data?.wearCount}`,
+);
 
 const second = await patch(`/api/outfits/${outfitId}`, {
   worn: true,
   wornOn: "2026-09-17",
   wearNote: "boots wrong with this skirt",
 });
-check("a second wearing counts too", second.body?.data?.wearCount === 2, `wearCount ${second.body?.data?.wearCount}`);
+check(
+  "a second wearing counts too",
+  second.body?.data?.wearCount === 2,
+  `wearCount ${second.body?.data?.wearCount}`,
+);
 
-await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
-await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 20000 });
+await page.goto(`${BASE}/outfits/${outfitId}`, {
+  waitUntil: "domcontentloaded",
+});
+await page
+  .getByRole("button", { name: /wore it/i })
+  .first()
+  .waitFor({ timeout: 20000 });
 const body = await page.locator("body").innerText();
 
 // THE assertion. On `outfits.notes` this is the one that fails.
-check("the first note survived the second", body.includes("the sleeves ran warm all afternoon"));
+check(
+  "the first note survived the second",
+  body.includes("the sleeves ran warm all afternoon"),
+);
 check("the second note is there", body.includes("boots wrong with this skirt"));
 // "10 Sept 2026" in current ICU, "10 Sep 2026" in older — the app's own
 // formatOutfitDate has the same en-GB short month, so match either.
@@ -189,8 +225,11 @@ check("the second note is there", body.includes("boots wrong with this skirt"));
 // matches the header and reports a bug that is not there.
 const day = (d) => new RegExp(`(?<!\\d)${d} Sept? 2026`).test(body);
 check("each wearing carries its own day", day(10) && day(17));
-check("the day sent is the day shown", !day(9) && !day(16),
-  "a UTC-parsed date would show the day before");
+check(
+  "the day sent is the day shown",
+  !day(9) && !day(16),
+  "a UTC-parsed date would show the day before",
+);
 
 /* ---------------------------------------------------------------- *
  * The thumb — the feedback that actually arrives
@@ -201,21 +240,44 @@ const thumbed = await patch(`/api/outfits/${outfitId}`, {
   wornOn: "2026-09-18",
   wearVerdict: "down",
 });
-check("a thumb with no sentence is a valid wearing", thumbed.body?.ok === true, `status ${thumbed.status}`);
+check(
+  "a thumb with no sentence is a valid wearing",
+  thumbed.body?.ok === true,
+  `status ${thumbed.status}`,
+);
 
-const badThumb = await patch(`/api/outfits/${outfitId}`, { worn: true, wearVerdict: "meh" });
-check("an invented verdict is rejected", badThumb.body?.ok === false, `status ${badThumb.status}`);
+const badThumb = await patch(`/api/outfits/${outfitId}`, {
+  worn: true,
+  wearVerdict: "meh",
+});
+check(
+  "an invented verdict is rejected",
+  badThumb.body?.ok === false,
+  `status ${badThumb.status}`,
+);
 
-const orphanThumb = await patch(`/api/outfits/${outfitId}`, { wearVerdict: "up" });
-check("a thumb without a wearing is refused too", orphanThumb.status === 400, `status ${orphanThumb.status}`);
+const orphanThumb = await patch(`/api/outfits/${outfitId}`, {
+  wearVerdict: "up",
+});
+check(
+  "a thumb without a wearing is refused too",
+  orphanThumb.status === 400,
+  `status ${orphanThumb.status}`,
+);
 
 /* ---------------------------------------------------------------- *
  * Wearing it from the screen, the way a thumb does
  * ---------------------------------------------------------------- */
 
 check("the commit button reaches the server", await commitWearing());
-check("the button logs a plain wearing", await eventually(/Worn, nothing to change\./));
-check("a thumb shows on the wearing it belongs to", await eventually(/Didn.t work/));
+check(
+  "the button logs a plain wearing",
+  await eventually(/Worn, nothing to change\./),
+);
+check(
+  "a thumb shows on the wearing it belongs to",
+  await eventually(/Didn.t work/),
+);
 
 // The thumb selects rather than logging, so one wearing stays one insert.
 const before = (await page.locator("li.card").count()) || 0;
@@ -233,23 +295,47 @@ check("and then it is logged with the wearing", await eventually(/\bWorked\b/));
  * The switch, in both directions
  * ---------------------------------------------------------------- */
 
-check("the stylist reads them by default", await eventually(/stylist reads your recent feedback/));
+check(
+  "the stylist reads them by default",
+  await eventually(/stylist reads your recent feedback/),
+);
 
 await page.goto(`${BASE}/account`, { waitUntil: "domcontentloaded" });
 const accountOn = await page.locator("body").innerText();
-check("the account screen says the loop is on", /reads how recent outfits went/i.test(accountOn));
+check(
+  "the account screen says the loop is on",
+  /reads how recent outfits went/i.test(accountOn),
+);
 
 await page.getByRole("button", { name: /ignore my past outfits/i }).click();
 await page.waitForURL(/\/account/, { timeout: 20000 });
 const accountOff = await page.locator("body").innerText();
-check("turning it off says so", /dresses you from the closet alone/i.test(accountOff));
-check("and offers the way back", (await page.getByRole("button", { name: /use my past outfits/i }).count()) > 0);
+check(
+  "turning it off says so",
+  /dresses you from the closet alone/i.test(accountOff),
+);
+check(
+  "and offers the way back",
+  (await page.getByRole("button", { name: /use my past outfits/i }).count()) >
+    0,
+);
 
-await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
-await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 20000 });
+await page.goto(`${BASE}/outfits/${outfitId}`, {
+  waitUntil: "domcontentloaded",
+});
+await page
+  .getByRole("button", { name: /wore it/i })
+  .first()
+  .waitFor({ timeout: 20000 });
 const offBody = await page.locator("body").innerText();
-check("the outfit screen stops claiming it is listened to", offBody.includes("not reading these right now"));
-check("the notes themselves are untouched", offBody.includes("the sleeves ran warm all afternoon"));
+check(
+  "the outfit screen stops claiming it is listened to",
+  offBody.includes("not reading these right now"),
+);
+check(
+  "the notes themselves are untouched",
+  offBody.includes("the sleeves ran warm all afternoon"),
+);
 
 /* ---------------------------------------------------------------- *
  * Quick-pick chips, built from HER notes
@@ -257,7 +343,11 @@ check("the notes themselves are untouched", offBody.includes("the sleeves ran wa
 
 // Written three times, so it is the most-used phrasing and must lead.
 for (const day of ["2026-09-11", "2026-09-12", "2026-09-13"]) {
-  await patch(`/api/outfits/${outfitId}`, { worn: true, wornOn: day, wearNote: "colours clashed" });
+  await patch(`/api/outfits/${outfitId}`, {
+    worn: true,
+    wornOn: day,
+    wearNote: "colours clashed",
+  });
 }
 // A whole paragraph. A chip is a label; advice cut short is advice you cannot
 // follow, which is the styling-tip complaint in a quieter form.
@@ -268,7 +358,9 @@ await patch(`/api/outfits/${outfitId}`, {
     "the whole thing felt off with these boots and I think it is the shaft height against this hem",
 });
 
-await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
+await page.goto(`${BASE}/outfits/${outfitId}`, {
+  waitUntil: "domcontentloaded",
+});
 /*
  * "colours clashed", NOT "too warm" — the field's placeholder is
  * "e.g. sleeves too warm", so a chip with that text makes "tapping it again
@@ -276,7 +368,9 @@ await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" }
  * showing its placeholder. Third time this file has been bitten by the
  * placeholder; the rule is that no fixture string may appear in the chrome.
  */
-const chip = page.locator("[data-chip]", { hasText: /^colours clashed$/ }).first();
+const chip = page
+  .locator("[data-chip]", { hasText: /^colours clashed$/ })
+  .first();
 check(
   "her own phrasing becomes a chip",
   await chip
@@ -287,13 +381,14 @@ check(
 check(
   "a chip is a real tap target",
   (await chip.boundingBox().then((b) => b?.height ?? 0)) >= 44,
-  `${Math.round((await chip.boundingBox().then((b) => b?.height ?? 0)))}px`,
+  `${Math.round(await chip.boundingBox().then((b) => b?.height ?? 0))}px`,
 );
 check(
   // Scoped to the chip row: a wear row is also a button carrying a note's
   // text, so "the button that says X" matches two different things here.
   "a paragraph does not become one",
-  (await page.locator("[data-chip]", { hasText: /shaft height/ }).count()) === 0,
+  (await page.locator("[data-chip]", { hasText: /shaft height/ }).count()) ===
+    0,
   "long notes stay in the field",
 );
 check(
@@ -305,21 +400,48 @@ check(
 // The free text must never go away — a chip is a shortcut past typing, not a
 // replacement. The moment the row can satisfy the form alone, the
 // unanticipated notes stop arriving and those are the valuable ones.
-check("the field is still there beside them", (await page.locator("[data-field]").count()) > 0);
+check(
+  "the field is still there beside them",
+  (await page.locator("[data-field]").count()) > 0,
+);
 
-await chip.click();
-await page.waitForTimeout(200);
+/*
+ * Taps until the field agrees, rather than clicking once and sleeping 200ms.
+ *
+ * This section was flaky in exactly the way the rest of this file already
+ * documents: a click that lands before React has attached its handler does
+ * nothing at all, and on a cold dev server that window is most of a second.
+ * Three runs gave "all good", three failures, "all good" — and a DIFFERENT
+ * assertion failed each time, which is the signature. A test that fails at
+ * random is worse than no test: it teaches everybody to scroll past red.
+ */
+async function tapChip(present) {
+  for (let i = 0; i < 12; i++) {
+    const has = (await page.locator("[data-field]").innerText()).includes(
+      "colours clashed",
+    );
+    if (has === present) return true;
+    await chip.click();
+    await page.waitForTimeout(250);
+  }
+  return (
+    (await page.locator("[data-field]").innerText()).includes(
+      "colours clashed",
+    ) === present
+  );
+}
+
+check("tapping one fills the field", await tapChip(true));
 check(
-  "tapping one fills the field",
-  (await page.locator("[data-field]").innerText()).includes("colours clashed"),
+  "the commit button notices",
+  /save this/i.test(
+    (await page
+      .getByRole("button", { name: /wore it/i })
+      .first()
+      .innerText()) ?? "",
+  ),
 );
-check("the commit button notices", /save this/i.test((await page.getByRole("button", { name: /wore it/i }).first().innerText()) ?? ""));
-await chip.click();
-await page.waitForTimeout(200);
-check(
-  "tapping it again takes it back out",
-  !(await page.locator("[data-field]").innerText()).includes("colours clashed"),
-);
+check("tapping it again takes it back out", await tapChip(false));
 
 /* ---------------------------------------------------------------- *
  * A logged wearing is editable
@@ -348,7 +470,9 @@ await patch(`/api/outfits/${outfitId}`, {
   wearNote: "logged this one by mistake",
 });
 
-await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
+await page.goto(`${BASE}/outfits/${outfitId}`, {
+  waitUntil: "domcontentloaded",
+});
 
 /*
  * Taps until the layer is actually open, for the reason `commitWearing` says
@@ -363,7 +487,9 @@ async function openWearing(matcher) {
   for (let i = 0; i < 12; i++) {
     await row.click();
     try {
-      await page.locator('input[type="date"]').waitFor({ state: "visible", timeout: 2000 });
+      await page
+        .locator('input[type="date"]')
+        .waitFor({ state: "visible", timeout: 2000 });
       return true;
     } catch {
       /* not hydrated yet */
@@ -372,7 +498,10 @@ async function openWearing(matcher) {
   return false;
 }
 
-check("tapping a wearing opens it", await openWearing(/hem caught on the bike/));
+check(
+  "tapping a wearing opens it",
+  await openWearing(/hem caught on the bike/),
+);
 check(
   "with the day it was logged under",
   (await page.locator('input[type="date"]').inputValue()) === "2026-09-05",
@@ -386,8 +515,16 @@ const movedRow = await page
   .locator("[data-wear]", { hasText: /hem caught on the bike/ })
   .first()
   .innerText();
-check("the day can be corrected", /2 Sept? 2026/.test(movedRow), movedRow.split("\n")[0]);
-check("and the old day is gone from it", !/5 Sept? 2026/.test(movedRow), movedRow.split("\n")[0]);
+check(
+  "the day can be corrected",
+  /2 Sept? 2026/.test(movedRow),
+  movedRow.split("\n")[0],
+);
+check(
+  "and the old day is gone from it",
+  !/5 Sept? 2026/.test(movedRow),
+  movedRow.split("\n")[0],
+);
 
 // "Last worn" follows the day she says, not the moment she tapped — the same
 // mismatch as filing it under the wrong day, one field over.
@@ -412,7 +549,9 @@ check(
 );
 check(
   "and it leaves the log",
-  (await page.locator("[data-wear]", { hasText: /logged this one by mistake/ }).count()) === 0,
+  (await page
+    .locator("[data-wear]", { hasText: /logged this one by mistake/ })
+    .count()) === 0,
 );
 
 /* ---------------------------------------------------------------- *
@@ -426,7 +565,11 @@ const stillLogged = await page.evaluate(async () => {
   const r = await fetch("/account");
   return (await r.text()).match(/(\d+) wearings logged/)?.[1] ?? "0";
 });
-check("turning the memory off keeps every row", Number(stillLogged) >= 7, `${stillLogged} logged`);
+check(
+  "turning the memory off keeps every row",
+  Number(stillLogged) >= 7,
+  `${stillLogged} logged`,
+);
 
 // Deleting is its own control and actually deletes. Driven through the API
 // rather than the button because the button is behind window.confirm, which is
@@ -435,43 +578,72 @@ const forgot = await page.evaluate(async () => {
   const r = await fetch("/api/wears", { method: "POST", redirect: "manual" });
   return r.status;
 });
-check("forgetting is a POST, not a GET", forgot === 303 || forgot === 0, `status ${forgot}`);
+check(
+  "forgetting is a POST, not a GET",
+  forgot === 303 || forgot === 0,
+  `status ${forgot}`,
+);
 
-await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
-await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 20000 });
+await page.goto(`${BASE}/outfits/${outfitId}`, {
+  waitUntil: "domcontentloaded",
+});
+await page
+  .getByRole("button", { name: /wore it/i })
+  .first()
+  .waitFor({ timeout: 20000 });
 const forgotten = await page.locator("body").innerText();
-check("and delete means delete", !forgotten.includes("the sleeves ran warm all afternoon"));
+check(
+  "and delete means delete",
+  !forgotten.includes("the sleeves ran warm all afternoon"),
+);
 // The counters are NOT the log. Zeroing them would erase how often she has
 // worn something as a side-effect of clearing what she said about it.
-check("but the wear counters survive", /Worn \d+ times/.test(forgotten), "counter kept");
+check(
+  "but the wear counters survive",
+  /Worn \d+ times/.test(forgotten),
+  "counter kept",
+);
 
 /* ---------------------------------------------------------------- *
  * One closet cannot log onto another's outfit
  * ---------------------------------------------------------------- */
 
-await patch(`/api/outfits/${outfitId}`, { worn: true, wearNote: "the sleeves ran warm all afternoon" });
+await patch(`/api/outfits/${outfitId}`, {
+  worn: true,
+  wearNote: "the sleeves ran warm all afternoon",
+});
 
-const other = await ctx.browser().newContext({ viewport: { width: 430, height: 932 } });
+const other = await ctx
+  .browser()
+  .newContext({ viewport: { width: 430, height: 932 } });
 const stranger = await other.newPage();
 await signIn(stranger, BASE, "wear-log-b");
-const theft = await stranger.evaluate(
-  async (id) => {
-    const r = await fetch(`/api/outfits/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ worn: true, wearNote: "planted" }),
-    });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  },
-  outfitId,
+const theft = await stranger.evaluate(async (id) => {
+  const r = await fetch(`/api/outfits/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ worn: true, wearNote: "planted" }),
+  });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}, outfitId);
+check(
+  "a stranger cannot read the outfit at all",
+  theft.status === 404 || theft.body?.ok === false,
+  `status ${theft.status}`,
 );
-check("a stranger cannot read the outfit at all", theft.status === 404 || theft.body?.ok === false,
-  `status ${theft.status}`);
 
-await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
-await page.getByRole("button", { name: /wore it/i }).first().waitFor({ timeout: 20000 });
+await page.goto(`${BASE}/outfits/${outfitId}`, {
+  waitUntil: "domcontentloaded",
+});
+await page
+  .getByRole("button", { name: /wore it/i })
+  .first()
+  .waitFor({ timeout: 20000 });
 const afterTheft = await page.locator("body").innerText();
-check("nothing a stranger wrote lands in her log", !afterTheft.includes("planted"));
+check(
+  "nothing a stranger wrote lands in her log",
+  !afterTheft.includes("planted"),
+);
 
 check("no uncaught page errors", errors.length === 0, errors.join(" | "));
 
@@ -481,14 +653,18 @@ check("no uncaught page errors", errors.length === 0, errors.join(" | "));
 
 const src = readFileSync("src/lib/ai/stylist.ts", "utf8");
 const start = src.indexOf("function serialiseWearNotes(");
-if (start < 0) throw new Error("stylist.ts no longer defines serialiseWearNotes()");
+if (start < 0)
+  throw new Error("stylist.ts no longer defines serialiseWearNotes()");
 let depth = 0;
 let i = src.indexOf("{", start);
 for (; i < src.length; i++) {
   if (src[i] === "{") depth++;
   else if (src[i] === "}" && --depth === 0) break;
 }
-const lifted = src.slice(start, i + 1).replace(/: WearNote\[\]/g, "").replace(/: string\b/g, "");
+const lifted = src
+  .slice(start, i + 1)
+  .replace(/: WearNote\[\]/g, "")
+  .replace(/: string\b/g, "");
 const { serialiseWearNotes } = await import(
   `data:text/javascript,${encodeURIComponent(`${lifted}\nexport { serialiseWearNotes };`)}`
 );
@@ -499,20 +675,42 @@ const { serialiseWearNotes } = await import(
 check("no notes means no block at all", serialiseWearNotes([]) === "");
 
 const block = serialiseWearNotes([
-  { wornOn: "2026-09-17", outfitName: "Sofa Sunday", note: "the sleeves ran warm all afternoon", verdict: null },
+  {
+    wornOn: "2026-09-17",
+    outfitName: "Sofa Sunday",
+    note: "the sleeves ran warm all afternoon",
+    verdict: null,
+  },
 ]);
-check("a note reaches the model with its date", block.includes("2026-09-17") && block.includes("the sleeves ran warm all afternoon"));
+check(
+  "a note reaches the model with its date",
+  block.includes("2026-09-17") &&
+    block.includes("the sleeves ran warm all afternoon"),
+);
 check("and with the outfit it was about", block.includes("Sofa Sunday"));
 
 // A thumb with no sentence is most of the feedback there will ever be, so a
 // line built only from notes would throw away the bulk of it.
 const thumbOnly = serialiseWearNotes([
-  { wornOn: "2026-09-18", outfitName: "Sofa Sunday", note: null, verdict: "down" },
+  {
+    wornOn: "2026-09-18",
+    outfitName: "Sofa Sunday",
+    note: null,
+    verdict: "down",
+  },
 ]);
-check("a bare thumb still reaches the model", thumbOnly.includes("did not like it"));
-check("and does not leave a dangling separator", !/\|\s*\|/.test(thumbOnly) && !/\|\s*$/m.test(thumbOnly));
+check(
+  "a bare thumb still reaches the model",
+  thumbOnly.includes("did not like it"),
+);
+check(
+  "and does not leave a dangling separator",
+  !/\|\s*\|/.test(thumbOnly) && !/\|\s*$/m.test(thumbOnly),
+);
 
-console.log(fails.length ? `\n${fails.length} FAILED: ${fails.join(", ")}` : "\nall good");
+console.log(
+  fails.length ? `\n${fails.length} FAILED: ${fails.join(", ")}` : "\nall good",
+);
 await other.close();
 await browser.close();
 process.exit(fails.length ? 1 : 0);
