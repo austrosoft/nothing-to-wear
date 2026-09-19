@@ -1,19 +1,58 @@
 # Licensing decision: background removal
 
-**Status: personal use only. Do not host Clother for anyone but yourself.**
+**Status: RESOLVED BY REMOVAL, 2026-09-19. The AGPL dependency is gone, and a
+build-time guard stops it coming back.**
 
-Decided 2026-09-15. Revisit before the first deploy that other people can reach.
+Everything below the next section is the history and the replacement plan, kept
+because the question returns the moment anyone wants cutouts again.
 
-> **2026-09-16 — that deploy has happened.** Clother is live on Railway at
+## 2026-09-19 — resolved
+
+Dominik asked for accounts so other people could use the app, which trips two
+triggers in the list below by name: hosting it where other people can open it,
+and putting it behind a login for anyone but himself. Asked to choose, he said
+**"remove the cutout"**.
+
+So `npm uninstall @imgly/background-removal-node` — 810 lines out of the
+lockfile — and nothing else changed, because cutouts had already been disabled
+for weeks: `CLOTHER_CUTOUT` defaults to `none`, so the AGPL code path was not
+merely optional, it was not running. The three-attempt isolation work described
+further down is what made this a one-line change instead of a project.
+
+`model-cutout.ts` and `types/imgly-background-removal-node.d.ts` STAY. They are
+the contract a permissively licensed replacement has to meet, and deleting them
+would make re-adding cutouts harder without making anything safer.
+
+**That is also the trap, and it is guarded rather than remembered.** Those files
+name the package, so the obvious way to "fix" cutouts later is to reinstall it —
+in a commit that looks like a one-line dependency bump and quietly re-trips an
+obligation to hand every user the source of this entire application.
+`scripts/cutout-isolation.mts` therefore fails the build if either `@imgly`
+package reappears in `package.json`, and `npm run check` runs it. The assertion
+was verified in both directions: clean today, failing when the name is put back.
+
+```
+ok    no AGPL dependency, now that other people can log in — package.json is clean
+FAIL  no AGPL dependency, now that other people can log in — found @imgly/...
+```
+
+Cutouts come back on the stack named under "How to swap it" below, which was
+always the better option.
+
+## History
+
+> **2026-09-16.** Clother went live on Railway at
 > `<your-app>.up.railway.app`, auto-deploying the working branch, with
-> no authentication in front of it. The first trigger below is therefore
-> **tripped**: the URL is public, so anyone who has it can open the app, browse
-> the wardrobe, and spend the owner's Anthropic credits through `/api/analyze`.
-> Traffic was zero at the time of writing. The GitHub repository is private, so
-> the fourth trigger is not tripped.
+> no authentication in front of it. The first trigger below was therefore
+> **tripped**: the URL was public, so anyone who had it could open the app,
+> browse the wardrobe, and spend the owner's Anthropic credits through
+> `/api/analyze`. Traffic was zero at the time of writing. The GitHub repository
+> is private, so the fourth trigger was not tripped.
 >
-> This is a note, not a resolution. It stays here until the app is either put
-> behind auth, or the dependency is swapped, or both.
+> That note stood unresolved for three days, until the removal above.
+
+Decided 2026-09-15, revisited before the first deploy other people could reach —
+which is exactly what happened.
 
 ## What was decided
 
@@ -97,7 +136,8 @@ Then: `npm uninstall @imgly/background-removal-node && npm run recut`.
 ## Checking where it stands
 
 ```bash
-npm ls @imgly/background-removal-node   # is it still here?
+npm run guard:cutout                    # fails if the AGPL package is back
+npm ls @imgly/background-removal-node   # should be empty
 grep -rl "background-removal" src/      # should only ever be model-cutout.ts
 ```
 

@@ -23,6 +23,31 @@ import sharp from "sharp";
 import { cutout } from "../src/lib/vision/cutout";
 import { cutoutsEnabled, modelWanted } from "../src/lib/vision/queue";
 
+/*
+ * Guard the LICENCE as well as the memory, because the app now has accounts.
+ *
+ * Until 2026-09-19 the AGPL matting model was merely a thing to deal with
+ * later: running Clother for one household conveys it to nobody and nothing is
+ * owed. Other people can log in now, so conveying it is exactly what the app
+ * does, and an AGPL dependency would oblige us to offer every user the complete
+ * source of this entire application.
+ *
+ * The trap this closes is small and extremely plausible: `model-cutout.ts` and
+ * its `.d.ts` are still here on purpose — they are the contract a permissively
+ * licensed replacement has to meet — so the obvious way to "fix" cutouts is to
+ * reinstall the package that file names. That would re-trip the obligation
+ * silently, in a commit that looks like a one-line dependency bump.
+ *
+ * So it fails the build instead. See LICENSING.md for the replacement stack:
+ * onnxruntime-node (MIT) with U²-Net or ISNet weights (Apache-2.0).
+ */
+const COPYLEFT = ["@imgly/background-removal-node", "@imgly/background-removal"];
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8"),
+) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+const declared = { ...manifest.dependencies, ...manifest.devDependencies };
+const copyleftPresent = COPYLEFT.filter((name) => name in declared);
+
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="900">
   <rect width="700" height="900" fill="#efece6"/>
   <path d="M230 160 L300 130 Q350 190 400 130 L470 160 L590 240 L540 310 L490 275 L490 730 L210 730 L210 275 L160 310 L110 240 Z" fill="#2f4562"/>
@@ -33,6 +58,12 @@ const check = (name: string, ok: boolean, detail: string) => {
   console.log(`${ok ? "ok  " : "FAIL"}  ${name} — ${detail}`);
   if (!ok) failures.push(name);
 };
+
+check(
+  "no AGPL dependency, now that other people can log in",
+  copyleftPresent.length === 0,
+  copyleftPresent.length ? `found ${copyleftPresent.join(", ")} — see LICENSING.md` : "package.json is clean",
+);
 
 const buf = await sharp(Buffer.from(svg)).png().toBuffer();
 
