@@ -67,6 +67,36 @@ export function useDismissKeyboard(enabled = true) {
 }
 
 /**
+ * How much of the screen the keyboard is covering, or 0 when the browser's
+ * numbers cannot be believed.
+ *
+ * A keyboard cannot be most of the screen, and when the measurement says it is,
+ * the measurement is wrong. This is not defensive programming, it is a bug with
+ * a screenshot: in Chrome for iOS `innerHeight`, `vv.height` and `vv.offsetTop`
+ * do not agree the way they do in Safari, and the difference came out at about
+ * 80% of the viewport. Everything anchored with `--kb` then flew — the Done
+ * pill, which is `bottom: var(--kb)`, landed at the TOP of the screen beside a
+ * header, and "Save changes" floated mid-form. Both were reported as controls
+ * that "just kind of float around", and both are this one number.
+ *
+ * Past the bound the inset is dropped to ZERO rather than clamped to it. A
+ * wrong-but-plausible offset still puts a button somewhere nobody can reach;
+ * zero is the behaviour from before `--kb` existed, which is merely imperfect.
+ * 70% leaves room for a landscape keyboard, which is genuinely over half the
+ * screen. Anything under 24px is noise from scrolling, not a keyboard.
+ *
+ * Exported and pure so `testing/keyboard-inset.mjs` can check it without a
+ * browser, which matters because no browser available here HAS a keyboard.
+ */
+export const IMPLAUSIBLE_KEYBOARD_FRACTION = 0.7;
+
+export function keyboardInset(innerHeight: number, vvHeight: number, vvOffsetTop: number) {
+  const raw = Math.max(0, innerHeight - vvHeight - vvOffsetTop);
+  const trusted = raw <= innerHeight * IMPLAUSIBLE_KEYBOARD_FRACTION;
+  return { raw, inset: trusted && raw > 24 ? Math.round(raw) : 0, trusted };
+}
+
+/**
  * Publishes the on-screen keyboard's height as `--kb`, in pixels.
  *
  * iOS does not resize the layout viewport when the keyboard opens — it overlays
@@ -84,12 +114,23 @@ export function useKeyboardInset() {
     const vv = window.visualViewport;
     if (!vv) return;
 
+    let warned = false;
+
     const publish = () => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      // Sub-pixel noise while scrolling would thrash layout; round, and treat
-      // anything tiny as closed.
-      document.documentElement.style.setProperty("--kb", `${inset > 24 ? Math.round(inset) : 0}px`);
-      document.documentElement.classList.toggle("kb-open", inset > 24);
+      const { raw, inset, trusted } = keyboardInset(window.innerHeight, vv.height, vv.offsetTop);
+      if (!trusted && !warned) {
+        warned = true;
+        console.warn(
+          `[kb] ignoring an implausible keyboard inset: ${Math.round(raw)}px of ` +
+            `${Math.round(window.innerHeight)}px. visualViewport disagrees with ` +
+            `innerHeight on this browser.`,
+        );
+      }
+      document.documentElement.style.setProperty("--kb", `${inset}px`);
+      document.documentElement.classList.toggle("kb-open", inset > 0);
+      // Published even when it is rejected: the next person to debug this needs
+      // the number the browser actually reported, not the one we chose to trust.
+      document.documentElement.style.setProperty("--kb-raw", `${Math.round(raw)}px`);
     };
 
     publish();
@@ -99,6 +140,7 @@ export function useKeyboardInset() {
       vv.removeEventListener("resize", publish);
       vv.removeEventListener("scroll", publish);
       document.documentElement.style.removeProperty("--kb");
+      document.documentElement.style.removeProperty("--kb-raw");
       document.documentElement.classList.remove("kb-open");
     };
   }, []);

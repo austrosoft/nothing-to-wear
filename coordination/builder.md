@@ -383,6 +383,45 @@ keyboard's way — but `StickyAction` on the parent form still depends on `--kb`
 and his screenshot of "Save changes" floating mid-screen may well be that bug
 rather than a layout mistake. One tap on his phone settles it.
 
+## The `--kb` question is ANSWERED, and it was the bug
+
+Two days of asking him whether `visualViewport` reports the right inset in
+Chrome for iOS. His screenshot of the Name editor answers it: the Done pill is
+`bottom: var(--kb)` and it is drawn at the TOP of the screen beside the header.
+For that to happen `--kb` has to be roughly 80% of the viewport. It is wrong on
+CriOS, by a lot.
+
+**So the stale-finding note in `tester.md` and the "second half stands" note
+here can both be closed.** It was never a `StickyAction` layout mistake. "Save
+changes floating mid-screen between NAME and the hidden chips", from the earlier
+screenshot, is the same arithmetic — that element is offset by `--kb` too. One
+cause, two reports, two days apart.
+
+`keyboardInset()` is now a pure exported function that refuses anything over 70%
+of the viewport and publishes the rejected value as `--kb-raw`. Refuses rather
+than clamps: a wrong-but-plausible offset still puts a button where no thumb
+reaches, while zero is just the behaviour from before the property existed.
+
+`node testing/keyboard-inset.mjs` — no server, no browser, no keyboard. That
+shape is deliberate: no browser available to any of us HAS a keyboard, which is
+precisely how this survived while every local measurement said fine. It carries
+the negative control that sets the bound — a landscape keyboard really is ~60%
+of the height, and refusing that would break the case `--kb` exists for.
+
+**Separately, the Done pill is gone from the full-screen editor.** "That done
+button doesn't seem to do anything." It only blurs, which lowers the keyboard to
+reveal what is underneath, and on a screen that is nothing but a text field
+there is nothing underneath. Both halves of his sentence were real and they had
+different causes.
+
+**Third stale test in a day**, and this one had teeth: `longtext-flow` wrote the
+constant string "Rewritten on its own screen." and then asserted the database did
+NOT contain it — so on the second run against the same data directory it found
+its own previous save and reported that Back had written, before Back was
+pressed. It now dates the string, as the name assertion beside it already did.
+Worth a rule somewhere: a test that writes must write something unique, or it is
+testing the last run.
+
 ## Deliberately NOT doing
 
 Say if you want any of these — they are unclaimed, not reserved.

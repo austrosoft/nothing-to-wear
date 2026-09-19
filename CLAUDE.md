@@ -446,6 +446,13 @@ visible. It is now 173px. That is the standard.
   own confusion, and a text field that writes through while the category chip
   beside it does not is an inconsistency nobody can reason about later.
 
+  **No Done pill over it.** `KeyboardManager`'s Done only blurs, which lowers
+  the keyboard to reveal what is underneath — and here there is nothing
+  underneath, so it visibly does nothing. "That done button doesn't seem to do
+  anything." The layer carries `data-text-editor` and the pill checks for it.
+  Everywhere else the pill stays: it is the labelled way out of a keyboard
+  covering a form, and those forms still exist.
+
   The two excluded are search fields — the closet's and the item picker's —
   because you need to see results WHILE typing, and a full screen hides the only
   thing the field is for.
@@ -456,6 +463,28 @@ node testing/longtext-flow.mjs   # both field kinds: back accepts, back does not
 - **Inputs are 16px, always.** `globals.css` sets this on `input`, `textarea`
   and `select`. Override it and iOS Safari zooms the page on focus and never
   zooms back. This is the single most important rule in the stylesheet.
+- **Never trust `--kb` without a bound, and it is not hypothetical.** A keyboard
+  cannot be most of the screen; when `visualViewport` says it is, the browser is
+  wrong. In Chrome for iOS the numbers disagreed by about 80% of the viewport,
+  and every control positioned by `--kb` flew: the Done pill (`bottom:
+  var(--kb)`) landed at the TOP of the screen beside a header, and "Save
+  changes" floated mid-form. Two separate "it just kind of floats around"
+  reports, one line of arithmetic. `keyboardInset()` refuses anything over 70%
+  and publishes the rejected number as `--kb-raw` for whoever debugs it next —
+  refuses rather than clamps, because a wrong-but-plausible offset still puts a
+  button where no thumb can reach it, while zero is merely the behaviour from
+  before the property existed.
+
+  70% is a bound with a negative control: a landscape keyboard really is ~60% of
+  the height, and refusing THAT would break the case `--kb` exists for.
+
+```bash
+node testing/keyboard-inset.mjs   # no server, no browser, no keyboard needed
+```
+
+  That test exists because no browser available here has a keyboard, which is
+  exactly how a wrong `--kb` survived on his phone while every local measurement
+  said fine.
 - **`viewport-fit: cover` is set in `layout.tsx`.** Without it every
   `env(safe-area-inset-*)` resolves to 0 and fixed chrome sits under the home
   indicator. Fixed elements at the bottom must pad by

@@ -83,7 +83,14 @@ check(
 );
 check("it is focused, so the keyboard is already up", await area.evaluate((el) => el === document.activeElement));
 
-const written = "Rewritten on its own screen.";
+/*
+ * Unique per run. It was the constant "Rewritten on its own screen.", which
+ * this test then SAVES — so the second run against the same data directory
+ * found that string already in the database and reported that Back had written
+ * it, before Back had been pressed. The name assertion below already dated its
+ * string; this one did not, and passed for as long as nobody ran it twice.
+ */
+const written = `Rewritten on its own screen ${Date.now()}.`;
 await area.fill(written);
 await page.getByRole("button", { name: /^Back$/ }).click();
 await page.waitForTimeout(600);
@@ -149,6 +156,38 @@ await page.getByRole("button", { name: /save changes/i }).first().click();
 await page.waitForTimeout(1500);
 const renamedRow = (await api(`/api/items`)).data.items.find((i) => i.id === target.id);
 check("Save commits the name too", renamedRow.name === renamed, String(renamedRow.name).slice(0, 40));
+
+/* ---- and the Done pill knows when it has nothing to offer ---------------- */
+
+/*
+ * "That done button doesn't seem to do anything. It just kind of floats
+ * around." All it does is blur, which lowers the keyboard to reveal what is
+ * underneath — and in a full-screen editor there IS nothing underneath, so it
+ * visibly accomplishes nothing. Both halves are checked, because deleting it
+ * everywhere would be the easy over-correction: it is the labelled way out of
+ * a keyboard that is covering a form, and that form still exists.
+ */
+const donePill = page.getByRole("button", { name: "Done", exact: true });
+
+await page.goto(`${BASE}/closet`, { waitUntil: "domcontentloaded" });
+await page.locator('input[type="search"]').first().click();
+await page.waitForTimeout(400);
+check(
+  "Done is still there where a keyboard covers something",
+  await donePill.isVisible().catch(() => false),
+  "closet search",
+);
+
+await page.goto(`${BASE}/closet/${target.id}`, { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(800);
+await editor("name").click();
+await page.waitForTimeout(600);
+check(
+  "and gone where the field IS the screen",
+  (await donePill.count()) === 0,
+  "no Done over the editor",
+);
+check("Back is still the way out", await page.getByRole("button", { name: /^Back$/ }).isVisible());
 
 check("no page errors", errs.length === 0, errs[0] ?? "none");
 await page.screenshot({ path: `${os.tmpdir()}/longtext.png` });

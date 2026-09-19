@@ -149,7 +149,13 @@ function TextField({
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-canvas">
+        /*
+         * `data-text-editor` is how KeyboardManager knows not to draw its Done
+         * pill over this screen: there is nothing underneath a full-screen
+         * field for dismissing the keyboard to reveal, so a Done here does
+         * visibly nothing. "Back" is the exit, and it accepts.
+         */
+        <div data-text-editor className="fixed inset-0 z-50 flex flex-col bg-canvas">
           <div className="flex h-[var(--header-h)] shrink-0 items-center gap-2 border-b border-edge px-4">
             <button
               type="button"

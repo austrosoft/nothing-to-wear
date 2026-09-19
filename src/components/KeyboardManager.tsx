@@ -20,19 +20,36 @@ export default function KeyboardManager() {
   // polling, and they bubble, so this catches every field in the app including
   // ones rendered later inside a sheet.
   const [typing, setTyping] = useState(false);
+  /*
+   * Whether the focused field is one that already owns the whole screen.
+   *
+   * Tracked separately because the Done pill has nothing to offer there — see
+   * the comment where it renders — while `html.typing` still has to be correct
+   * for everything else that reads it.
+   */
+  const [ownsScreen, setOwnsScreen] = useState(false);
+
   useEffect(() => {
     const editable = (el: EventTarget | null) =>
       el instanceof HTMLElement &&
       (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) &&
       (el as HTMLInputElement).type !== "file";
 
-    const onIn = (e: FocusEvent) => setTyping(editable(e.target));
+    const inFullScreenEditor = (el: EventTarget | null) =>
+      el instanceof HTMLElement && el.closest("[data-text-editor]") !== null;
+
+    const settle = (el: EventTarget | null) => {
+      setTyping(editable(el));
+      setOwnsScreen(editable(el) && inFullScreenEditor(el));
+    };
+
+    const onIn = (e: FocusEvent) => settle(e.target);
     // A short delay: moving between two fields fires focusout then focusin, and
     // without it the bar flickers away and back on every tab.
     let timer: ReturnType<typeof setTimeout>;
     const onOut = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => setTyping(editable(document.activeElement)), 60);
+      timer = setTimeout(() => settle(document.activeElement), 60);
     };
 
     document.addEventListener("focusin", onIn);
@@ -60,6 +77,23 @@ export default function KeyboardManager() {
   }, [typing]);
 
   if (!typing) return null;
+
+  /*
+   * NOT ON A SCREEN THAT IS ONLY A TEXT FIELD. "That done button doesn't seem
+   * to do anything. It just kind of floats around."
+   *
+   * He is right on both counts. All this button does is blur, which lowers the
+   * keyboard to reveal what is underneath — and in the full-screen editor there
+   * IS nothing underneath, so it visibly accomplishes nothing. That screen's
+   * exit is "Back", which is labelled, always in the same place, and accepts the
+   * text into the form. A second control that looks like a commit and is not one
+   * is worse than no control.
+   *
+   * The floating was the other half and it is fixed in useKeyboardInset: this
+   * pill is positioned by --kb, and --kb was reading ~80% of the viewport on
+   * his browser, which put it at the top of the screen.
+   */
+  if (ownsScreen) return null;
 
   /*
    * The third exit: a Done that is simply there.
