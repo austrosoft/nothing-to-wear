@@ -126,6 +126,14 @@ outfits and the effort are parameters.
   A three-second wait and a twenty-second wait are not the same screen either —
   `Thinking` reads from the depth rather than promising 20-40 seconds for
   everything.
+- **The actions on a result are CHIPS ABOVE THE LOOK, not cards below it.**
+  "Move options up. They're very hidden." As full-width rows under the outfit
+  they were past the board, the name, the rationale, the piece list and Save —
+  off the bottom of a 932px screen. Moving those rows up as they were solved
+  that by hiding the ANSWER instead: 250px of actions put the outfit's name and
+  Save below the fold, which is worse. Chips cost about 50px for the same three
+  actions in the same order. Wrapped, not scrolled — a closed set, so every
+  option has to be on screen. The cost still rides on the deep one, inline.
 
 - **The prompt says what outerwear is FOR, and that is what stops the blazer.**
   A seven-garment closet returned blazer + graphic tee + jeans for both

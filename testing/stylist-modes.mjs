@@ -192,13 +192,34 @@ const more = page.getByRole("button", { name: /More options/ });
 await more.waitFor({ state: "visible", timeout: 10000 });
 check("the result offers a deeper one", await more.isVisible().catch(() => false));
 const moreText = (await more.textContent()) ?? "";
+// The cost stays on the button. It used to ride on a second line inside a
+// full-width card; those cards cost 250px above the outfit and he could not
+// find them — "move options up. They're very hidden." The number is what the
+// rule is about, and it is still there, inline.
 check(
   "and says what it costs before she agrees to wait",
-  /Three looks/.test(moreText) && /\d+ seconds/.test(moreText),
+  /\d+ seconds/.test(moreText),
   moreText.replace(/\s+/g, " ").trim(),
 );
 const moreBox = await more.boundingBox();
 check("it is not a subtle link", (moreBox?.height ?? 0) >= 44, `${Math.round(moreBox?.height ?? 0)}px tall`);
+
+/*
+ * ABOVE THE LOOK, not under it. The whole point of moving them: on a 932px
+ * screen the board, name, rationale, pieces and Save come first, so anything
+ * after the card is off the bottom.
+ */
+const firstCard = await page.locator("article").first().boundingBox();
+check(
+  "and the actions sit above the outfit, not below it",
+  (moreBox?.y ?? 9999) < (firstCard?.y ?? 0),
+  `actions at ${Math.round(moreBox?.y ?? -1)}, look at ${Math.round(firstCard?.y ?? -1)}`,
+);
+check(
+  "while the outfit itself is still the first thing you see",
+  (firstCard?.y ?? 9999) < page.viewportSize().height / 2,
+  `look at ${Math.round(firstCard?.y ?? -1)} of ${page.viewportSize().height}`,
+);
 
 await more.click();
 await page.getByRole("heading", { name: "Third Reading" }).waitFor({ timeout: 20000 });
@@ -271,9 +292,9 @@ await page.getByRole("heading", { name: "Third Reading" }).waitFor({ timeout: 20
 const surprise = page.getByRole("button", { name: /Surprise me/ });
 check("an answer that used her history offers to ignore it", await surprise.isVisible().catch(() => false));
 check(
-  "and says that is just this once",
-  /just this once/i.test((await surprise.textContent()) ?? ""),
-  (await surprise.textContent())?.replace(/\s+/g, " ").trim() ?? "",
+  "and it is a real tap target",
+  (await surprise.boundingBox().then((b) => b?.height ?? 0)) >= 44,
+  `${Math.round(await surprise.boundingBox().then((b) => b?.height ?? 0))}px`,
 );
 
 await surprise.click();

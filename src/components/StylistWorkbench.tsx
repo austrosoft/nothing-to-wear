@@ -375,6 +375,94 @@ export default function StylistWorkbench({
             </p>
           )}
 
+          {/*
+            THE ACTIONS ON A RESULT, AS ONE ROW ABOVE THE LOOK.
+
+            They used to be three full-width cards under the outfit, and he
+            could not find them: "move options up. They're very hidden." On a
+            930px screen the board, the name, the rationale, the piece list and
+            Save come first, so the actions sat off the bottom.
+
+            Moving the cards up as they were solved that by hiding the ANSWER
+            instead — three 66px rows put the outfit's name and Save below the
+            fold, which is worse. So they are chips: the same three actions,
+            the same order, about 50px instead of 250. Wrapped rather than
+            scrolled, because this is a closed set and every option has to be
+            on screen.
+
+            The cost stays on the button — "about 20 seconds" — because that is
+            the rule deep has had since he asked for it: whatever it costs is
+            on the button before it is tapped.
+          */}
+          {result.outfits.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {/*
+                "TRY ANOTHER" leads: it is the cheap move he reaches for first.
+                "Sometimes I just want quick, like try again, try again, before
+                I go to the more advanced one."
+
+                It is NOT "Surprise me" and must not be folded into it. That
+                one ignores how past outfits turned out, a statement about
+                history; this refuses a repeat, a statement about this
+                conversation. The guarantee is on the server — a returned
+                repeat is dropped and the call retried — because "do not repeat
+                these" as a prompt rule alone is the shape of instruction the
+                shortfall bench measured the model ignoring.
+              */}
+              <Chip
+                onClick={() =>
+                  void ask(result.request, result.depth, false, true)
+                }
+              >
+                Try another
+              </Chip>
+
+              {/*
+                The menu of harder questions. One row today; he has already
+                named the next two — "we can say like multiple options, think
+                harder" — and they are entries in DEEPER rather than a rewrite.
+                Offered only when there is something to improve on.
+              */}
+              {DEEPER.filter((option) => option !== result.depth).map(
+                (option) => (
+                  <Chip
+                    key={option}
+                    onClick={() => void ask(result.request, option)}
+                  >
+                    {DEPTH_FACTS[option].label} · about{" "}
+                    {DEPTH_FACTS[option].seconds} seconds
+                  </Chip>
+                ),
+              )}
+
+              {/*
+                Offered only when feedback was actually used: on an answer that
+                already ignored everything the button would promise to stop
+                doing something it was not doing.
+              */}
+              {result.usedFeedback > 0 && (
+                <Chip
+                  onClick={() => void ask(result.request, result.depth, true)}
+                >
+                  Surprise me
+                </Chip>
+              )}
+            </div>
+          )}
+
+          {/*
+            Out of combinations, said plainly. "If we run out of things, that's
+            fine" — and a button that silently does nothing is the failure mode
+            this feature has, so the offer goes away and the reason takes its
+            place.
+          */}
+          {result.exhausted && (
+            <p className="card px-3.5 py-3 text-[13px] leading-relaxed">
+              That is every combination this closet can make for that. Change
+              the brief, or add a few more pieces.
+            </p>
+          )}
+
           {result.outfits.map((outfit, i) => {
             const key = `${i}-${outfit.name}`;
             return (
@@ -400,161 +488,6 @@ export default function StylistWorkbench({
                 of your closet — a look needs a top and a bottom, or a dress.
               </p>
             </div>
-          )}
-
-          {/*
-            "TRY ANOTHER" — the cheap move, and the one he asked for first.
-            "Sometimes I just want quick, like try again, try again, before I
-            go to the more advanced one."
-
-            It is NOT "Surprise me" and must not be folded into it. That one
-            ignores how past outfits turned out, which is a statement about
-            history; this refuses a repeat, which is a statement about this
-            conversation. One parameter with two meanings is how a lever stops
-            being predictable.
-
-            The guarantee is on the server — the combinations shown are sent
-            up, the prompt names them, and a returned repeat is dropped and the
-            call retried. "Do not repeat these" as a prompt rule alone is the
-            shape of instruction the shortfall bench measured the model
-            ignoring, and here a repeat IS the complaint.
-          */}
-          {result.outfits.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                void ask(result.request, result.depth, false, true)
-              }
-              className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold">
-                  Try another
-                </span>
-                <span className="block text-[13px] leading-snug text-muted">
-                  A different combination, same question
-                </span>
-              </span>
-              <svg
-                viewBox="0 0 24 24"
-                className="size-5 shrink-0 text-accent"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-              >
-                <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-                <path d="M21 3v5h-5" />
-              </svg>
-            </button>
-          )}
-
-          {/*
-            Out of combinations, said plainly. "If we run out of things, that's
-            fine" — and a button that silently does nothing is the failure mode
-            this feature has, so the offer goes away and the reason takes its
-            place.
-          */}
-          {result.exhausted && (
-            <p className="card px-3.5 py-3 text-[13px] leading-relaxed">
-              That is every combination this closet can make for that. Change
-              the brief, or add a few more pieces.
-            </p>
-          )}
-
-          {/*
-            The menu of harder questions. One row today; he has already named
-            the next two — "we can say like multiple options, think harder" —
-            and they are entries in DEEPER rather than a rewrite of this.
-
-            A row per option rather than a pill, because "very clear" was his
-            word and he said it twice: the label alone does not say what it
-            costs, and a person who has just been answered in three seconds
-            deserves to know the next one takes twenty before they tap it.
-
-            Offered only when there is something to improve on. After a deep
-            answer there is nothing below it, and after no answer at all a
-            longer think is not the fix — the closet is.
-          */}
-          {result.outfits.length > 0 &&
-            DEEPER.filter((option) => option !== result.depth).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => void ask(result.request, option)}
-                className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-semibold">
-                    {DEPTH_FACTS[option].label}
-                  </span>
-                  <span className="block text-[13px] leading-snug text-muted">
-                    {DEPTH_FACTS[option].hint} · about{" "}
-                    {DEPTH_FACTS[option].seconds} seconds
-                  </span>
-                </span>
-                <svg
-                  viewBox="0 0 24 24"
-                  className="size-5 shrink-0 text-accent"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden
-                >
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            ))}
-
-          {/*
-            "Surprise me", and it is an action ON A RESULT for the same reason
-            the deeper questions are: asking her to decide up front whether to
-            ignore her own history is a choice made blind. The wish arrives
-            when she looks at a suggestion and it feels like last week's.
-
-            Offered only when feedback was actually used. On an answer that
-            already ignored everything — nothing logged, the setting off, or
-            this IS the surprise-me answer — the button would promise to stop
-            doing something it was not doing.
-
-            It is NOT an entry in DEEPER. That menu is about how hard to think;
-            this is about what the model is allowed to remember, and folding
-            the two together would make "think harder" quietly forget things.
-
-            It changes nothing stored. The account setting is the durable
-            version and lives on /account; this is one answer.
-          */}
-          {result.outfits.length > 0 && result.usedFeedback > 0 && (
-            <button
-              type="button"
-              onClick={() => void ask(result.request, result.depth, true)}
-              className="card tap flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-sunk"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold">
-                  Surprise me
-                </span>
-                <span className="block text-[13px] leading-snug text-muted">
-                  Ignore what I&apos;ve said before, just this once
-                </span>
-              </span>
-              <svg
-                viewBox="0 0 24 24"
-                className="size-5 shrink-0 text-accent"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden
-              >
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
           )}
 
           {result.warnings.length > 0 && (
@@ -671,6 +604,33 @@ function ProposalCard({
  * reads as a hang, so this says what is happening, how long it has been, and
  * roughly how long it takes — and shows the shape of the answer while it waits.
  */
+/**
+ * One action on a result. A label, a real 44px target, nothing else.
+ *
+ * Deliberately not the card rows these replaced: those carried a second line
+ * each and cost about 250px above the outfit, which is how "move options up"
+ * and "do not hide the answer" came into conflict. A chip is for a short
+ * label — anything that needs a sentence is a list, which is why the cost
+ * rides inline on the deep one rather than under it.
+ */
+function Chip({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="tap min-h-11 rounded-full border border-edge bg-sunk px-3.5 text-[13px] font-medium text-ink active:opacity-70"
+    >
+      {children}
+    </button>
+  );
+}
+
 /** Quick is ~3s measured, so it gets two captions and no false epic. */
 const QUICK_STAGES = [
   { at: 0, text: "Picking you something…" },
