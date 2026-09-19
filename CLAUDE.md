@@ -1245,6 +1245,37 @@ the database and its `-wal`/`-shm` sidecars. Restore deletes those sidecars
 before putting the file back, because a journal left beside a restored database
 describes different data.
 
+**The default backup location shares a failure with what it protects, and it
+warns rather than refusing.** Snapshots land in `DATA_DIR/backups` — inside the
+Railway volume holding the closet — so losing the volume loses the wardrobe and
+every backup of it together. The drill proves they restore; it cannot prove
+they exist anywhere the failure does not reach. `CLOTHER_BACKUP_DIR` names
+somewhere else, and Railway's own volume backups are the cheapest correct
+answer and are a dashboard setting. It only warns because the one command that
+makes a backup failing by default is a strange way to end up with more backups,
+and because `drill` has to stay easy to run on the machine holding the data.
+
+**Pruning is what stops the backups becoming the outage.** A snapshot is the
+database plus EVERY photo, so on a real wardrobe each one is comparable in size
+to the closet. Written to the volume the closet lives on and never deleted they
+fill it, and a full volume is SQLite failing to write mid-session on the
+database with his wardrobe in it — the thing backups exist to prevent, caused
+by the backups. `CLOTHER_BACKUP_RETAIN` (7) newest are kept.
+
+The pruner deletes data, so it is bounded twice over: it matches the snapshot
+filename EXACTLY rather than by extension or prefix — `outDir` can be any
+folder a person names, and a pruner that eats `*.tar.gz` in a directory
+somebody chose eventually eats their own archive — and it runs after the write,
+so a failed snapshot never costs a good one.
+
+**Nothing schedules a snapshot yet.** `snapshot` runs when a person types it,
+and nobody has. That is still open, and whatever ends up running it inherits
+the pruning above rather than reinventing it.
+
+```bash
+node testing/backup-prune.mjs   # what it keeps, and everything it must not touch
+```
+
 ```bash
 npm run dev       # localhost only
 npm run dev:lan   # 0.0.0.0 + prints LAN URL and a QR code for your phone
