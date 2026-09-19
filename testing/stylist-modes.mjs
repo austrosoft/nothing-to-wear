@@ -18,7 +18,7 @@
  * side of the wire.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-dis npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-dis CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   node testing/stylist-modes.mjs
  */
 import { chromium } from "playwright";

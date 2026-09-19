@@ -10,7 +10,7 @@
  * the job would, because what is under test is the reviewing, not the model.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-rev npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-rev CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   node testing/review-flow.mjs
  */
 import os from "node:os";

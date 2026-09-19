@@ -9,12 +9,20 @@
  * Signing up rather than signing in as a fixture user on purpose: a fixture
  * account would have to be seeded, would accumulate the litter of every test
  * that ever ran, and would make "B's closet is empty" impossible to assert.
+ *
+ * Signup is invite-gated now, so the dev server these tests drive must be
+ * started with CLOTHER_INVITE_CODE set. The default below is what every test
+ * header tells you to use; the real code lives only in the environment and is
+ * never in this repository.
  */
+export const TEST_INVITE = process.env.CLOTHER_INVITE_CODE ?? "test-invite";
+
 export async function signIn(page, base, label = "test") {
   const stamp = `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   await page.goto(`${base}/signup`, { waitUntil: "domcontentloaded" });
   await page.locator("#name").waitFor({ state: "visible", timeout: 30000 });
+  await page.locator("#invite").fill(TEST_INVITE);
   await page.locator("#name").fill(`ZZ ${label}`);
   await page.locator("#email").fill(`zz-${stamp}@example.com`);
   await page.locator("#password").fill(`password-${stamp}`);

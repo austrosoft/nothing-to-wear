@@ -365,6 +365,64 @@ export async function forgetWearHistory(): Promise<number> {
   return rows.length;
 }
 
+/**
+ * Her own most-used wear notes, as quick-pick chips.
+ *
+ * BUILT FROM HER NOTES, NEVER FROM A FIXED LIST, and that is the whole design.
+ * His idea was "later we can kind of recommend things so that we get a sense.
+ * It was like, didn't like the colors, was too warm, wrong weather, didn't go
+ * with my hairstyle" — and that last one is the argument against writing the
+ * list ourselves. "Didn't go with my hairstyle" is on nobody's taxonomy and is
+ * exactly the kind of note that makes this data worth keeping. A fixed set
+ * biases what she reports: she picks the nearest offered reason instead of the
+ * true one, and the record quietly becomes our categories rather than her
+ * judgement.
+ *
+ * So it is NOT in taxonomy.ts and that rule does not apply here. Categories,
+ * seasons and slots are a closed vocabulary defined once; this is a
+ * most-recently-used shortcut computed from `wears.note`, and it is a
+ * different kind of thing.
+ *
+ * It returns nothing for the first few weeks, because there is nothing to
+ * derive it from. That is correct: the chips are a shortcut past typing, and
+ * there is no shortcut until she has typed.
+ *
+ * Only SHORT notes become chips. A chip is a label; a two-sentence note in one
+ * is the styling-tip bug again — truncating advice is worse than not offering
+ * it, and a long note is not something she will want to repeat verbatim anyway.
+ */
+export async function noteSuggestions(limit = 6): Promise<string[]> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+
+  const rows = await db
+    .select({ note: t.wears.note, createdAt: t.wears.createdAt })
+    .from(t.wears)
+    .where(and(eq(t.wears.accountId, accountId), isNotNull(t.wears.note)))
+    .orderBy(desc(t.wears.createdAt))
+    .limit(200);
+
+  // Most used first, ties broken by most recent — which is what the ordering
+  // above already gives, because insertion order into a Map is preserved.
+  const counts = new Map<string, { text: string; n: number }>();
+  for (const row of rows) {
+    const text = row.note?.trim();
+    if (!text || text.length > CHIP_MAX_CHARS) continue;
+    const key = text.toLowerCase();
+    const seen = counts.get(key);
+    if (seen) seen.n += 1;
+    else counts.set(key, { text, n: 1 });
+  }
+
+  return [...counts.values()]
+    .sort((a, b) => b.n - a.n)
+    .slice(0, limit)
+    .map((entry) => entry.text);
+}
+
+/** A chip is a label. Anything longer is a sentence and belongs in the field. */
+const CHIP_MAX_CHARS = 40;
+
 /** Every wearing of one outfit, newest first — the log on its own screen. */
 export async function wearsFor(outfitId: string) {
   const db = await getDb();

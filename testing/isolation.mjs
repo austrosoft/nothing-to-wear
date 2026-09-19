@@ -11,10 +11,11 @@
  * asserts a 404 passes just as well against an app that is completely broken.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-iso npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-iso CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   node testing/isolation.mjs
  */
 import { chromium } from "playwright";
+import { TEST_INVITE } from "./session.mjs";
 
 const BASE = "http://localhost:3100";
 const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
@@ -33,6 +34,9 @@ async function person(label) {
   const stamp = `${label}${Date.now()}`;
 
   await page.goto(`${BASE}/signup`, { waitUntil: "domcontentloaded" });
+  // Signup is invite-gated now; the code comes from the environment, never
+  // from this repository. See testing/invite.mjs.
+  await page.locator("#invite").fill(TEST_INVITE);
   await page.locator("#name").fill(`ZZ ${label}`);
   await page.locator("#email").fill(`zz-${stamp}@example.com`);
   await page.locator("#password").fill(`password-${stamp}`);

@@ -7,7 +7,7 @@
  * "Accessories+" looked like before the marker was dropped.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-e2e npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-e2e CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   npm i playwright && node testing/build-flow.mjs
  */
 import os from "node:os";

@@ -18,7 +18,7 @@
  * declines labels, it does not drop work".
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-dis npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-dis CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   node testing/dismiss-flow.mjs
  */
 import os from "node:os";

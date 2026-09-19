@@ -18,7 +18,7 @@
  * NOT have written to the database, because the screen's own Save is the single
  * commit and two saves with different meanings is its own confusion.
  *
- * Run: CLOTHER_DATA_DIR=... npx next dev -p 3100 && node testing/longtext-flow.mjs
+ * Run: CLOTHER_DATA_DIR=... CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100 && node testing/longtext-flow.mjs
  */
 import os from "node:os";
 import { chromium } from "playwright";

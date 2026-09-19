@@ -36,10 +36,12 @@ export default function WearLog({
   outfitId,
   initial,
   wearNotesOn,
+  suggestions,
 }: {
   outfitId: string;
   initial: WearRow[];
   wearNotesOn: boolean;
+  suggestions: string[];
 }) {
   const router = useRouter();
   const [note, setNote] = useState("");
@@ -179,6 +181,53 @@ export default function WearLog({
           placeholder="e.g. sleeves too warm"
           onChange={setNote}
         />
+
+        {/*
+          HER OWN PHRASINGS, NOT OURS. The list is computed from past notes —
+          see `noteSuggestions` — because a fixed taxonomy biases what she
+          reports: she picks the nearest offered reason instead of the true
+          one, and the record quietly becomes our categories rather than her
+          judgement. His own example is the proof: "didn't go with my
+          hairstyle" is on nobody's list and is exactly the kind of note worth
+          keeping.
+
+          A SHORTCUT PAST TYPING, NEVER A REPLACEMENT FOR IT. The field above
+          stays, always. The moment a chip row can satisfy the form on its own
+          the unanticipated notes stop arriving, and those are the valuable
+          ones — which is also why this whole row is absent until she has
+          written something to derive it from.
+
+          UNDER the field rather than over it. Above, with the verdict buttons
+          directly overhead and the question's label between, they read as more
+          answers to "how was it?". Directly beneath the box they fill, they
+          need no heading of their own to say what they are for — and a second
+          heading is exactly what this screen does not have room for.
+
+          Wraps rather than scrolling: every option has to be on screen. A
+          reason a sideways drag away is a reason she will type instead, which
+          defeats the point, and this is a short bounded set.
+        */}
+        {suggestions.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((text) => (
+              <button
+                key={text}
+                type="button"
+                aria-pressed={note.trim() === text}
+                onClick={() =>
+                  setNote((current) => (current.trim() === text ? "" : text))
+                }
+                className={`tap min-h-11 rounded-full border px-3.5 text-[13px] active:opacity-70 ${
+                  note.trim() === text
+                    ? "border-accent bg-accent text-accent-ink"
+                    : "border-edge bg-sunk text-muted"
+                }`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
 
         <button
           className="btn-block"

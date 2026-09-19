@@ -15,7 +15,7 @@
  * and the closet's search box. Both deliberately stay inline — one IS the
  * screen, the other has to show results while you type.
  *
- * Run: CLOTHER_DATA_DIR=... npx next dev -p 3100 && node testing/keyboard-dismiss.mjs
+ * Run: CLOTHER_DATA_DIR=... CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100 && node testing/keyboard-dismiss.mjs
  */
 import { chromium } from "playwright";
 import { signIn } from "./session.mjs";

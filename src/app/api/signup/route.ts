@@ -6,7 +6,8 @@ import { createSession, hashPassword, SESSION_COOKIE, sessionCookieOptions } fro
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { handleError } from "@/lib/api";
-import { tooManyAttempts } from "@/lib/rate-limit";
+import { outOfAttempts, tooManyAttempts } from "@/lib/rate-limit";
+import { guesserKey, inviteMatches, signupOpen } from "@/lib/invite";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,12 @@ const SignupInput = z.object({
    * that matters and the only thing asked for.
    */
   password: z.string().min(8, "At least 8 characters").max(200),
+  /**
+   * One shared code, no per-invite tracking — his call, deliberately simple.
+   * Validated here only for shape; whether it is RIGHT is checked against the
+   * environment, not against anything in this file.
+   */
+  invite: z.string().trim().min(1, "You need an invite code").max(64),
 });
 
 function seeOther(location: string): NextResponse {
@@ -43,15 +50,44 @@ const back = (message: string) => seeOther(`/signup?error=${encodeURIComponent(m
  */
 export async function POST(req: Request) {
   try {
+    // No code configured means signup is off, not open. See lib/invite.ts.
+    if (!signupOpen()) return back("Signups are closed right now.");
+
     const form = await req.formData();
     const parsed = SignupInput.safeParse({
       name: form.get("name"),
       email: form.get("email"),
       password: form.get("password"),
+      invite: form.get("invite"),
     });
     if (!parsed.success) return back(parsed.error.issues[0]?.message ?? "Check those details");
 
-    const { name, email, password } = parsed.data;
+    const { name, email, password, invite } = parsed.data;
+
+    /*
+     * THE CODE IS CHECKED FIRST AND RATE-LIMITED BY IP, and that ordering is
+     * the whole security of it.
+     *
+     * The limiter below is keyed on the email, so an attacker varying the
+     * email gets a fresh bucket on every request — it does not constrain code
+     * guessing at all, and a four-digit code falls to a trivial script in
+     * minutes. Keyed on the address doing the guessing, ten tries per fifteen
+     * minutes puts exhausting the space out of reach, which is what turns four
+     * digits from decoration into a gate.
+     *
+     * Only a WRONG code spends an attempt, so nobody who has the code is ever
+     * told to come back later.
+     */
+    const guesser = guesserKey(req);
+    if (outOfAttempts(guesser)) return back("Too many attempts. Try later.");
+    if (!inviteMatches(invite)) {
+      tooManyAttempts(guesser);
+      // Plainly, not coyly. The code is shared, so there is nothing to protect
+      // by being vague, and a vague error costs the primary user a support call when
+      // she mistypes it.
+      return back("That invite code is not right.");
+    }
+
     if (tooManyAttempts(`signup:${email}`)) return back("Too many attempts. Try later.");
 
     const db = await getDb();

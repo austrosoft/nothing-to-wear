@@ -12,7 +12,7 @@
  * the closet immediately, it is genuinely not gated on the model.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-cap npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-cap CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   node testing/capture-loop.mjs
  */
 import os from "node:os";

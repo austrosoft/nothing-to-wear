@@ -33,3 +33,17 @@ export function tooManyAttempts(key: string): boolean {
   entry.count += 1;
   return entry.count > LIMIT;
 }
+
+/**
+ * Is this key already out of attempts? Reads, never counts.
+ *
+ * `tooManyAttempts` increments, which makes it the wrong tool for a check that
+ * runs on every request: using it as the gate would charge an honest signup an
+ * attempt for succeeding. So the invite check reads with this and only counts
+ * a WRONG code — ten guesses per window, spent only by people guessing.
+ */
+export function outOfAttempts(key: string): boolean {
+  const entry = ATTEMPTS.get(key);
+  if (!entry || entry.resetAt <= Date.now()) return false;
+  return entry.count >= LIMIT;
+}

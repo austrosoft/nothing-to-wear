@@ -249,6 +249,45 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   though the session already proves identity: a session is a browser somebody
   left unlocked, a password is the person.
 
+- **Signup is invite-gated, and the RATE LIMIT is the security, not the code.**
+  It was open to anyone who reached the URL: a stranger got a closet and spent
+  his Anthropic credits. His call — "let's gate the sign up... invite code is
+  required, and we'll just have one invite code" — one shared code, no
+  per-invite tracking, deliberately simple.
+
+  A four-digit code is 10,000 possibilities and falls to a script in minutes
+  unless something stops the guessing. The limiter that already existed is
+  keyed on `signup:${email}`, so an attacker varying the email gets a fresh
+  bucket every request and it constrains code guessing NOT AT ALL. The invite
+  check is keyed on the ADDRESS, checked before the email bucket, and only a
+  WRONG code spends an attempt — so ten guesses per fifteen minutes puts
+  exhausting the space out of reach and nobody who has the code is ever told
+  to come back later.
+
+  **The address is the RIGHTMOST `x-forwarded-for` entry.** That header is
+  client-controlled: whatever the client sends is prepended to what the proxy
+  adds, so keying on the leftmost value hands an attacker a fresh bucket per
+  request. Behind exactly one trusted proxy — which is what Railway is — the
+  rightmost entry is the one that proxy wrote. Carry `rate-limit.ts`'s own
+  caveat with it: in-process, real on one container, silently doubles on two.
+
+  **`CLOTHER_INVITE_CODE`, never the source**, and **unset means CLOSED**. The
+  signup screen renders a "signups are closed" card rather than a form that
+  cannot succeed. `auth.ts` explains at length why the old
+  `configuredPassword()` failing open was lethal once strangers could be in
+  the database; this is the same shape and gets the same answer.
+
+  A wrong code says "That invite code is not right." plainly. The code is
+  shared, so there is nothing to protect by being coy, and a vague error costs
+  the primary user a support call when she mistypes it.
+
+```bash
+node testing/invite.mjs      # half of it runs with no server: "unset means closed" needs one
+```
+
+  Every browser test signs up, so the dev server they drive needs
+  `CLOTHER_INVITE_CODE=test-invite` — each file's header says so.
+
 ```bash
 node testing/isolation.mjs   # two accounts, and every "B cannot" paired with an "A can"
 ```
@@ -453,6 +492,27 @@ screen prints both numbers.
 
   The thumb selects, it does not log — the button below is still the single
   commit, so one wearing stays one insert.
+- **Quick-pick chips are built from HER past notes, never from a list we
+  wrote.** "Later we can kind of recommend things so that we get a sense. It
+  was like, didn't like the colors, was too warm, wrong weather, didn't go with
+  my hairstyle." That last example is the argument against writing the list
+  ourselves: it is on nobody's taxonomy and is exactly the kind of note that
+  makes this data worth keeping. A fixed set biases what she reports — she
+  picks the nearest offered reason instead of the true one, and the record
+  quietly becomes our categories rather than her judgement.
+
+  So `noteSuggestions()` is a most-recently-used shortcut computed from
+  `wears.note`, and it is deliberately NOT in `taxonomy.ts` — that rule is for
+  closed vocabularies, and this is a different kind of thing. It returns
+  nothing for the first few weeks, which is correct: there is no shortcut
+  until she has typed. Only short notes become chips; a chip is a label, and a
+  paragraph in one is the styling-tip bug again.
+
+  **The free text never goes away.** Chips are a shortcut past typing, not a
+  replacement — the moment the row can satisfy the form on its own, the
+  unanticipated notes stop arriving and those are the valuable ones. The row
+  sits UNDER the field it fills: above, with the verdict buttons overhead, it
+  reads as more answers to "how was it?".
 - **A 0-10 rating is recommended against, and that is a recommendation.** More
   effort than a thumb, less information than a sentence, and people cluster at
   7-8 so the number means little to her later and nothing to the model. If he
@@ -509,11 +569,13 @@ screen prints both numbers.
 node testing/wear-log.mjs   # two notes survive each other, the thumb, and both "start fresh" controls
 ```
 
-  Two traps that file has already fallen into, both of which made an assertion
-  that could not fail: a fixture note of exactly the field's placeholder text
-  ("sleeves too warm") passed "the notes are gone" against a page that had
-  simply rendered the empty field, and `9 Sept 2026` is a substring of the
-  `19 Sept 2026` in the header.
+  **No fixture string may appear in the screen's own chrome.** That file has
+  been bitten three times, each making an assertion that could not fail: a
+  fixture note of exactly the field's placeholder ("sleeves too warm") passed
+  "the notes are gone" against a page that had merely rendered the empty
+  field, the same string made "the chip cleared" pass against a field showing
+  that placeholder, and `9 Sept 2026` is a substring of the `19 Sept 2026` in
+  the header.
 
 **`item_analyses` is append-only, and that is the whole feature.** It stores
 what the model said about a garment, written on the analyse path *before* the

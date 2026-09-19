@@ -13,7 +13,7 @@
  * to work from it.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-e2e npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-e2e CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   npm i playwright sharp && node testing/add-flow.mjs
  *
  * Playwright is not a project dependency — this is a manual gate, not part of

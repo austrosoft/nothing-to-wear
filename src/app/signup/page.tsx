@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PageHeader, Screen } from "@/components/PageHeader";
+import { signupOpen } from "@/lib/invite";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +15,64 @@ export default async function SignupPage({
 }) {
   const { error } = await searchParams;
 
+  /*
+   * FAILS CLOSED. With no code configured the form is not rendered at all —
+   * the route refuses anyway, and a form that cannot succeed is a worse
+   * answer than a sentence saying so.
+   */
+  if (!signupOpen()) {
+    return (
+      <>
+        <PageHeader title="Make a closet" back={{ href: "/login" }} />
+        <Screen>
+          <div className="card mt-4 flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <p className="text-[15px] font-medium">Signups are closed right now.</p>
+            <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
+              Clother is invite-only. If you were sent a code and this screen still says this, ask
+              whoever invited you.
+            </p>
+            <Link href="/login" className="btn-primary mt-1">
+              Sign in instead
+            </Link>
+          </div>
+        </Screen>
+      </>
+    );
+  }
+
   return (
     <>
-      <PageHeader title="Make a closet" subtitle="Name, email, password" back={{ href: "/login" }} />
+      <PageHeader
+        title="Make a closet"
+        subtitle="Invite code, name, email, password"
+        back={{ href: "/login" }}
+      />
       <Screen>
         <form action="/api/signup" method="post" className="mt-4 flex flex-col gap-3">
+          {/*
+            FIRST, because it is the thing that can stop the rest being worth
+            typing. Somebody without a code should find that out before they
+            have chosen a password, not after.
+
+            `inputMode="numeric"` rather than `type="number"`: a code is a
+            string of digits, not a quantity, and a number input brings
+            spinners and strips leading zeros.
+          */}
+          <label className="label" htmlFor="invite">
+            Invite code
+          </label>
+          <input
+            id="invite"
+            name="invite"
+            className="field"
+            inputMode="numeric"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="next"
+            required
+          />
+
           <label className="label" htmlFor="name">
             Name
           </label>

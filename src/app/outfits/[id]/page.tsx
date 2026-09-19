@@ -2,8 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import OutfitBoard from "@/components/OutfitBoard";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import { formatOutfitDate, OutfitSourceTag, wearSummary } from "@/components/OutfitMeta";
-import { getOutfit, toBoardItems, wearsFor, type Outfit } from "@/lib/outfits/repo";
+import {
+  formatOutfitDate,
+  OutfitSourceTag,
+  wearSummary,
+} from "@/components/OutfitMeta";
+import {
+  getOutfit,
+  noteSuggestions,
+  toBoardItems,
+  wearsFor,
+  type Outfit,
+} from "@/lib/outfits/repo";
 import { wearNotesEnabled } from "@/lib/accounts";
 import WearLog from "./WearLog";
 import { imageUrl } from "@/lib/images/url";
@@ -11,7 +21,11 @@ import { CATEGORY_LABELS, OUTFIT_SLOTS } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
-export default async function OutfitPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OutfitPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = await params;
   const outfit = await getOutfit(id);
   if (!outfit) notFound();
@@ -21,7 +35,13 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
     (a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot),
   );
   const worn = wearSummary(outfit.wearCount, outfit.lastWornAt);
-  const [wears, wearNotesOn] = await Promise.all([wearsFor(id), wearNotesEnabled()]);
+  const [wears, wearNotesOn, suggestions] = await Promise.all([
+    wearsFor(id),
+    wearNotesEnabled(),
+    // Her own past phrasings, not a list we wrote. Empty for the first few
+    // weeks, which is correct — there is no shortcut until she has typed.
+    noteSuggestions(),
+  ]);
 
   return (
     <>
@@ -29,12 +49,17 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
           board, which is the entire point of this screen, below the fold. */}
       <PageHeader
         title={outfit.name}
-        subtitle={outfit.occasion ?? `Saved ${formatOutfitDate(outfit.createdAt)}`}
+        subtitle={
+          outfit.occasion ?? `Saved ${formatOutfitDate(outfit.createdAt)}`
+        }
         back={{ href: "/outfits", label: "Back to outfits" }}
       />
 
       <Screen>
-        <OutfitBoard items={toBoardItems(outfit)} className="border border-edge" />
+        <OutfitBoard
+          items={toBoardItems(outfit)}
+          className="border border-edge"
+        />
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted">
           <OutfitSourceTag source={outfit.source} />
@@ -55,7 +80,9 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
         )}
 
         {outfit.notes && (
-          <p className="mt-3 text-[13px] leading-relaxed text-muted">{outfit.notes}</p>
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">
+            {outfit.notes}
+          </p>
         )}
 
         <div className="mt-4">
@@ -80,7 +107,12 @@ export default async function OutfitPage({ params }: { params: Promise<{ id: str
         {/* Last, deliberately. This screen is for looking at the outfit; the
             log is what you came back to do AFTER wearing it, and putting it
             above the pieces would push the board's own list below the fold. */}
-        <WearLog outfitId={outfit.id} initial={wears} wearNotesOn={wearNotesOn} />
+        <WearLog
+          outfitId={outfit.id}
+          initial={wears}
+          wearNotesOn={wearNotesOn}
+          suggestions={suggestions}
+        />
       </Screen>
     </>
   );
@@ -114,16 +146,22 @@ function PieceRow({ piece }: { piece: Outfit["pieces"][number] }) {
         </div>
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-medium leading-tight">{piece.item.name}</p>
+          <p className="truncate text-[14px] font-medium leading-tight">
+            {piece.item.name}
+          </p>
           <p className="mt-0.5 truncate text-[12px] text-muted">
-            {[CATEGORY_LABELS[piece.slot], piece.item.brand].filter(Boolean).join(" · ")}
+            {[CATEGORY_LABELS[piece.slot], piece.item.brand]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           {/* Wraps, where the name and the category above it truncate. A
               garment's name cut short is still recognisable; a styling tip cut
               short is advice you cannot follow, which is the same complaint as
               the proposal card in a quieter form. */}
           {piece.styleNote && (
-            <p className="mt-0.5 text-[12px] italic leading-snug text-muted">{piece.styleNote}</p>
+            <p className="mt-0.5 text-[12px] italic leading-snug text-muted">
+              {piece.styleNote}
+            </p>
           )}
         </div>
 

@@ -27,7 +27,7 @@
  * the prompt half is checked at the bottom by running the real serialiser.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-wear npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-wear CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
  *   node testing/wear-log.mjs
  */
 import { readFileSync } from "node:fs";
@@ -252,6 +252,74 @@ check("the outfit screen stops claiming it is listened to", offBody.includes("no
 check("the notes themselves are untouched", offBody.includes("the sleeves ran warm all afternoon"));
 
 /* ---------------------------------------------------------------- *
+ * Quick-pick chips, built from HER notes
+ * ---------------------------------------------------------------- */
+
+// Written three times, so it is the most-used phrasing and must lead.
+for (const day of ["2026-09-11", "2026-09-12", "2026-09-13"]) {
+  await patch(`/api/outfits/${outfitId}`, { worn: true, wornOn: day, wearNote: "colours clashed" });
+}
+// A whole paragraph. A chip is a label; advice cut short is advice you cannot
+// follow, which is the styling-tip complaint in a quieter form.
+await patch(`/api/outfits/${outfitId}`, {
+  worn: true,
+  wornOn: "2026-09-14",
+  wearNote:
+    "the whole thing felt off with these boots and I think it is the shaft height against this hem",
+});
+
+await page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "domcontentloaded" });
+/*
+ * "colours clashed", NOT "too warm" — the field's placeholder is
+ * "e.g. sleeves too warm", so a chip with that text makes "tapping it again
+ * takes it back out" fail against a field that cleared correctly and is
+ * showing its placeholder. Third time this file has been bitten by the
+ * placeholder; the rule is that no fixture string may appear in the chrome.
+ */
+const chip = page.getByRole("button", { name: "colours clashed", exact: true });
+check(
+  "her own phrasing becomes a chip",
+  await chip
+    .waitFor({ state: "visible", timeout: 20000 })
+    .then(() => true)
+    .catch(() => false),
+);
+check(
+  "a chip is a real tap target",
+  (await chip.boundingBox().then((b) => b?.height ?? 0)) >= 44,
+  `${Math.round((await chip.boundingBox().then((b) => b?.height ?? 0)))}px`,
+);
+check(
+  "a paragraph does not become one",
+  (await page.getByRole("button", { name: /shaft height/ }).count()) === 0,
+  "long notes stay in the field",
+);
+check(
+  "nothing we invented is offered",
+  (await page.getByRole("button", { name: /^wrong weather$/i }).count()) === 0,
+  "the list is hers, not a taxonomy",
+);
+
+// The free text must never go away — a chip is a shortcut past typing, not a
+// replacement. The moment the row can satisfy the form alone, the
+// unanticipated notes stop arriving and those are the valuable ones.
+check("the field is still there beside them", (await page.locator("[data-field]").count()) > 0);
+
+await chip.click();
+await page.waitForTimeout(200);
+check(
+  "tapping one fills the field",
+  (await page.locator("[data-field]").innerText()).includes("colours clashed"),
+);
+check("the commit button notices", /save this/i.test((await page.getByRole("button", { name: /wore it/i }).first().innerText()) ?? ""));
+await chip.click();
+await page.waitForTimeout(200);
+check(
+  "tapping it again takes it back out",
+  !(await page.locator("[data-field]").innerText()).includes("colours clashed"),
+);
+
+/* ---------------------------------------------------------------- *
  * Two different wishes, two different controls
  * ---------------------------------------------------------------- */
 
@@ -262,7 +330,7 @@ const stillLogged = await page.evaluate(async () => {
   const r = await fetch("/account");
   return (await r.text()).match(/(\d+) wearings logged/)?.[1] ?? "0";
 });
-check("turning the memory off keeps every row", Number(stillLogged) >= 4, `${stillLogged} logged`);
+check("turning the memory off keeps every row", Number(stillLogged) >= 8, `${stillLogged} logged`);
 
 // Deleting is its own control and actually deletes. Driven through the API
 // rather than the button because the button is behind window.confirm, which is
