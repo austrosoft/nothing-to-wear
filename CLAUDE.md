@@ -328,6 +328,54 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   though the session already proves identity: a session is a browser somebody
   left unlocked, a password is the person.
 
+- **A forgotten password is recoverable ONLY from Railway, and that is a
+  stopgap.** "I screwed something up and the primary user can't log in anymore." An
+  account with a live hash and a forgotten password was unrecoverable through
+  the app: there is no forgot-password flow, and `bootstrapOwner` only ever
+  fills a BLANK.
+
+  `CLOTHER_RESET_ACCOUNT` (an email or an account id) plus
+  `CLOTHER_RESET_PASSWORD` set that account's password once at boot. Remove
+  both afterwards.
+
+  **It is a SEPARATE function from `bootstrapOwner` because it inverts that
+  one's central rule.** "Never overwrite" is exactly what makes it safe to
+  leave `CLOTHER_OWNER_*` configured for ever; folding an override into it
+  would destroy that property quietly. The two look alike and do opposite
+  things — do not merge them, and `testing/password-reset.mjs` asserts
+  `bootstrapOwner` still refuses.
+
+  **An environment variable rather than an endpoint.** It needs Railway
+  access, which is the strongest credential in this system and already his
+  alone — anyone holding it can deploy arbitrary code, so this widens nothing
+  — and it leaves no route to find, rate-limit or forget about.
+
+  **A typo must be LOUD.** An unmatched account is the likely failure and the
+  one with no safety net: silence looks exactly like success, and he would
+  delete the variables believing it had worked while she is still locked out.
+
+  **It nags on every boot while the variables are set.** The real hazard is
+  forgetting them: left in place, a deploy after she picks her own password
+  puts this one back, and she has no idea why. A boot where the password
+  already matches is a no-op, so the nag is what limits the window.
+
+  Sessions for that account die with the reset, the same rule `/api/password`
+  lives by — and in practice nobody loses anything, since an account that
+  cannot log in has no live session.
+
+  **Before reaching for it, two things cost nothing.** The login limiter is
+  keyed `login:${email}` at ten per fifteen minutes, so repeated attempts lock
+  someone out whatever they type — and that bucket is in-process, so any
+  deploy clears it. And if the address was changed recently, they may be
+  typing the old one.
+
+  **This is not the forgot-password flow.** That needs a mail sender and is a
+  decision he has not made.
+
+```bash
+node testing/password-reset.mjs   # the refusals, not the happy path
+```
+
 - **Signup is invite-gated, and the RATE LIMIT is the security, not the code.**
   It was open to anyone who reached the URL: a stranger got a closet and spent
   his Anthropic credits. His call — "let's gate the sign up... invite code is

@@ -38,7 +38,9 @@ async function migrate(client: Client) {
     .sort();
 
   const applied = new Set(
-    (await client.execute("SELECT name FROM _migrations")).rows.map((r) => String(r.name)),
+    (await client.execute("SELECT name FROM _migrations")).rows.map((r) =>
+      String(r.name),
+    ),
   );
   // The common case is nothing to do. Check before taking a write lock, so
   // every boot of an up-to-date database stays read-only.
@@ -50,7 +52,9 @@ async function migrate(client: Client) {
   const tx = await client.transaction("write");
   try {
     const current = new Set(
-      (await tx.execute("SELECT name FROM _migrations")).rows.map((r) => String(r.name)),
+      (await tx.execute("SELECT name FROM _migrations")).rows.map((r) =>
+        String(r.name),
+      ),
     );
 
     for (const file of files) {
@@ -95,6 +99,7 @@ function init() {
     await migrate(client);
     await releaseOrphanedLabels(client);
     await bootstrapOwner(client);
+    await resetPassword(client);
   })();
   return { db, client, ready };
 }
@@ -131,7 +136,9 @@ async function bootstrapOwner(client: Client) {
   });
   const row = existing.rows[0] as { password_hash?: string | null } | undefined;
   if (!row) {
-    console.warn(`[db] CLOTHER_OWNER_* names account "${accountId}", which does not exist`);
+    console.warn(
+      `[db] CLOTHER_OWNER_* names account "${accountId}", which does not exist`,
+    );
     return;
   }
   if (row.password_hash) return; // Already has a login. Never overwrite one.
@@ -146,6 +153,129 @@ async function bootstrapOwner(client: Client) {
   console.log(`[db] gave account "${accountId}" a login as ${email}`);
 }
 
+/**
+ * Sets one account's password from the environment, ONCE, to get somebody back
+ * into their own wardrobe.
+ *
+ * "I screwed something up and the primary user can't log in anymore." Today an
+ * account with a live password hash and a forgotten password is unrecoverable
+ * through the app: there is no forgot-password flow (it is deferred, pending a
+ * mail sender), and `bootstrapOwner` above only ever fills a BLANK — by
+ * design, since that is what stops a lingering variable from silently
+ * reverting a password somebody later changed.
+ *
+ * THIS DELIBERATELY INVERTS THAT RULE, WHICH IS WHY IT IS A SEPARATE FUNCTION
+ * AND NOT A FLAG ON THAT ONE. `bootstrapOwner`'s "never overwrite" is the
+ * thing keeping it safe to leave configured; folding an override into it would
+ * quietly destroy that property. If anyone is ever tempted to merge the two
+ * because they look alike: they do the opposite thing, and the difference is
+ * the whole point.
+ *
+ * AN ENVIRONMENT VARIABLE RATHER THAN AN ENDPOINT, for four reasons:
+ *   - it needs Railway access, which is the strongest credential in this
+ *     system and already his alone — anyone holding it can deploy arbitrary
+ *     code, so this widens nothing;
+ *   - it leaves no route to find, rate-limit, or forget about;
+ *   - it is visible in the deploy log rather than silent;
+ *   - it is removed by deleting two variables, which is a thing he can do from
+ *     a phone.
+ *
+ * A STOPGAP, NOT THE FORGOT-PASSWORD FLOW. That one needs a mail sender and is
+ * a decision he has not made. This exists because someone is locked out now,
+ * and because testers are about to arrive who will forget passwords.
+ */
+async function resetPassword(client: Client) {
+  const who = process.env.CLOTHER_RESET_ACCOUNT?.trim();
+  const password = process.env.CLOTHER_RESET_PASSWORD;
+  if (!who || !password) return;
+
+  /*
+   * Nags on EVERY boot while the variables are set, because the one real
+   * hazard here is forgetting them. Left in place, a deploy after she picks
+   * her own password would put this one back — and she would have no idea why
+   * her password stopped working. The no-op check below makes that harmless
+   * until she changes it; this line is what stops it lasting that long.
+   */
+  console.warn(
+    "[db] CLOTHER_RESET_ACCOUNT is set. Delete it and CLOTHER_RESET_PASSWORD " +
+      "once the account is back in — left set, a later deploy will overwrite " +
+      "whatever password they choose for themselves.",
+  );
+
+  if (password.length < 8) {
+    console.error(
+      "[db] CLOTHER_RESET_PASSWORD is shorter than 8 characters. Refusing.",
+    );
+    return;
+  }
+
+  /*
+   * By email or by account id, because the person typing it knows an address
+   * and the logs speak in ids. Email first and case-insensitively, since that
+   * is what he will reach for.
+   */
+  const found = await client.execute({
+    sql: "SELECT id, password_hash FROM accounts WHERE lower(email) = lower(?) OR id = ?",
+    args: [who, who],
+  });
+  const row = found.rows[0] as
+    | { id?: string; password_hash?: string | null }
+    | undefined;
+
+  /*
+   * LOUD, not silent. A typo here would otherwise do nothing at all while
+   * looking exactly like success — and he would delete the variables believing
+   * it had worked, leaving her still locked out.
+   */
+  if (!row?.id) {
+    console.error(
+      `[db] CLOTHER_RESET_ACCOUNT does not match any account. Nothing was changed. ` +
+        `It takes an email address or an account id.`,
+    );
+    return;
+  }
+
+  const { hashPassword, verifyPassword } = await import("@/lib/auth");
+
+  // Already this password, so this is a redeploy with the variables still set.
+  // Doing nothing is both correct and the thing that keeps sessions alive.
+  if (
+    row.password_hash &&
+    (await verifyPassword(password, row.password_hash))
+  ) {
+    console.log(
+      `[db] account "${row.id}" already has that password — nothing to do`,
+    );
+    return;
+  }
+
+  await client.execute({
+    sql: "UPDATE accounts SET password_hash = ? WHERE id = ?",
+    args: [await hashPassword(password), row.id],
+  });
+
+  /*
+   * Every session for that account dies, the same rule `/api/password` lives
+   * by: a password is reset when access is in doubt, so leaving anybody signed
+   * in on the old one is the outcome it must not produce. Nobody loses
+   * anything here in practice — an account that cannot log in has no live
+   * session to lose.
+   */
+  const killed = await client.execute({
+    sql: "DELETE FROM sessions WHERE account_id = ?",
+    args: [row.id],
+  });
+
+  /*
+   * The id, never the email, and never the password. The address adds nothing
+   * to a line whose whole job is to say WHICH account this touched, and these
+   * lines sit in Railway's log store outside the data directory.
+   */
+  console.log(
+    `[db] reset the password for account "${row.id}" and ended ` +
+      `${Number(killed.rowsAffected ?? 0)} session(s)`,
+  );
+}
 
 /**
  * Frees garments that were being read when the process died.
@@ -176,7 +306,8 @@ async function releaseOrphanedLabels(client: ReturnType<typeof createClient>) {
       "UPDATE items SET label_state = 'failed' WHERE label_state = 'pending'",
     );
     const freed = Number(result.rowsAffected ?? 0);
-    if (freed > 0) console.log(`[db] released ${freed} garment(s) orphaned mid-labelling`);
+    if (freed > 0)
+      console.log(`[db] released ${freed} garment(s) orphaned mid-labelling`);
   } catch (err) {
     // Never block the app from starting over bookkeeping.
     console.warn("[db] could not release orphaned labels:", err);
