@@ -147,6 +147,30 @@ check(
 );
 
 /* ---------------------------------------------------------------- *
+ * The strip says which piece, and does not hide the garment
+ * ---------------------------------------------------------------- */
+
+/*
+ * "You see those check marks? That gets confusing. Because I don't know what
+ * is that related to... all I see is two green boxes, two check marks."
+ *
+ * The tick covered the photo at 85% opacity — recognising the piece is the
+ * thumbnail's only job — and it marked `saved`, which since capture-first is
+ * the resting state of every tile here. A marker that is on for everything
+ * always carries no information.
+ */
+const overlays = await page.evaluate(() =>
+  [...document.querySelectorAll("button")].some((b) =>
+    [...b.querySelectorAll("span")].some((sp) => {
+      const cs = getComputedStyle(sp);
+      return cs.position === "absolute" && /rgba?\(/.test(cs.backgroundColor) &&
+        cs.backgroundColor.includes("rgb") && sp.querySelector("svg path[d^='m5 12.5']");
+    }),
+  ),
+);
+check("no tick covers a saved garment's thumbnail", !overlays);
+
+/* ---------------------------------------------------------------- *
  * Next item, and only then does a photo start a new piece
  * ---------------------------------------------------------------- */
 
@@ -177,6 +201,28 @@ check(
 );
 await page.waitForTimeout(600);
 check("still two garments", (await closetCount()) - before === 2, `${(await closetCount()) - before} added`);
+
+/*
+ * "One and two, like put a number... first article, second current article."
+ * The number is what tells him which piece a tile is; the word tells him where
+ * he is. Read from the strip rather than from the source.
+ */
+const strip = await page.evaluate(() => {
+  const label = [...document.querySelectorAll("p")].find(
+    (p) => p.textContent?.trim() === "This session",
+  );
+  const row = label?.nextElementSibling;
+  return [...(row?.querySelectorAll("button") ?? [])].map((b) =>
+    b.lastElementChild?.textContent?.trim(),
+  );
+});
+check("every piece is numbered in capture order", strip[0] === "1", strip.join(","));
+check("and the one you are on says so", strip.at(-1) === "Now", strip.join(","));
+check(
+  "the row is labelled, so it cannot be read as the piece's photos",
+  await page.getByText("This session", { exact: true }).isVisible().catch(() => false),
+  "two bare numbered rows of 64px tiles are confusable",
+);
 
 check("no uncaught page errors", errors.length === 0, errors.join(" | "));
 

@@ -586,6 +586,28 @@ does.
   photo" against "Take photo". One control, one meaning, and the meaning
   visible before the tap.
 
+- **The session strip numbers the pieces; it does not tick them.** "You see
+  those check marks? That gets confusing. Because I don't know what is that
+  related to... all I see is two green boxes, two check marks." The tick
+  covered the photo at 85% over a 64px tile — recognising the piece is a
+  thumbnail's only job — and it marked `saved`, which since capture-first is
+  the RESTING STATE of every tile there, reached within a second of the shutter
+  and never left. A marker that is on for everything always carries no
+  information, while the bit that does vary was a 2px border.
+
+  So: a number under every tile in capture order, the current one captioned
+  "Now", previous ones dimmed with a neutral ring. "One and two, like put a
+  number... first article, second current article." Full-bleed overlays are
+  kept for `failed` and `busy` only — rare, actionable, worth covering a photo
+  for.
+- **Two strips of 64px tiles can be on this screen, and they must not be
+  confusable.** The pieces in this session, and the photos of the open piece.
+  Once both carry bare numbers, mistaking one for the other is the same class
+  of error that split his jeans — so the session row is labelled ("This
+  session", and only while there is more than one piece to be ambiguous
+  about), and the photos row leads with "Front", a word rather than a number.
+  Resolve this deliberately if either row changes.
+
 ```bash
 node testing/angles-flow.mjs    # five photos, one garment, and one create-path
 ```

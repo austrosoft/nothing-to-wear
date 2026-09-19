@@ -550,12 +550,26 @@ export default function AddPage() {
           </p>
         )}
 
+        {/*
+          TWO STRIPS OF 64px TILES CAN EXIST ON THIS SCREEN — the pieces in
+          this session, here, and the photos of the open piece under the hero —
+          and once both carry bare numbers they are genuinely confusable.
+          Confusing "this piece's photos" with "this session's pieces" is the
+          same class of mistake that split his jeans, so it is resolved rather
+          than left to fall out: this row is labelled, and only while there is
+          more than one piece to be ambiguous about. The photos row leads with
+          "Front", which is a word rather than a number.
+        */}
+        {drafts.length > 1 && <p className="label mb-1 mt-3">This session</p>}
         {drafts.length > 0 && (
-          <div className="scroll-row mt-3 py-0.5">
-            {drafts.map((draft) => (
+          <div
+            className={`scroll-row py-0.5 ${drafts.length > 1 ? "" : "mt-3"}`}
+          >
+            {drafts.map((draft, i) => (
               <Thumb
                 key={draft.key}
                 draft={draft}
+                index={i + 1}
                 on={draft.key === selected}
                 onSelect={() => setSelected(draft.key)}
               />
@@ -732,12 +746,39 @@ function LibraryGlyph({ className }: { className?: string }) {
   );
 }
 
+/**
+ * One garment in this session's strip: which piece it is, and whether it is
+ * the one you are looking at.
+ *
+ * THE TICK IS GONE, and that is the fix rather than a restyle. "You see those
+ * check marks? That gets confusing. Because I don't know what is that related
+ * to... all I see is two green boxes, two check marks."
+ *
+ * Two faults, compounding. It covered the photo — `bg-accent/85` across a 64px
+ * tile leaves the garment a ghost, and recognising the piece is the
+ * thumbnail's only job. And it marked the thing that never varies: since
+ * capture-first, `saved` is the RESTING STATE of every tile here, reached
+ * within a second of the shutter and never left. A marker that is on for
+ * everything always carries no information, while the bit that does vary —
+ * which tile is current — was a 2px border at 64px on a phone.
+ *
+ * So: a number under every tile, in capture order, and the current one says
+ * so. His words: "one and two, like put a number... first article, second
+ * current article." Previous pieces dim and take a neutral ring; they are
+ * done, and this is where you are.
+ *
+ * Full-bleed overlays are kept for `failed` and `busy` only — rare,
+ * actionable, and therefore worth covering the photo for.
+ */
 function Thumb({
   draft,
+  index,
   on,
   onSelect,
 }: {
   draft: Draft;
+  /** 1-based, in the order they were photographed. */
+  index: number;
   on: boolean;
   onSelect: () => void;
 }) {
@@ -747,48 +788,50 @@ function Thumb({
       type="button"
       onClick={onSelect}
       aria-current={on ? "true" : undefined}
-      aria-label={`${draft.values.name || "Untitled photo"} — ${STATE_LABEL[draft.phase]}`}
-      className={`cutout-bg relative size-16 overflow-hidden rounded-xl border-2 ${
-        on ? "border-accent" : "border-edge"
-      }`}
+      aria-label={`Piece ${index}${on ? ", the one you are on" : ""} — ${
+        draft.values.name || "untitled"
+      }, ${STATE_LABEL[draft.phase]}`}
+      className="shrink-0"
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src(draft, "thumb")}
-        alt=""
-        className="size-full object-contain p-0.5"
-      />
-      {busy && (
-        <span className="absolute inset-0 flex items-center justify-center bg-canvas/70">
-          <Spinner />
-        </span>
-      )}
-      {draft.phase === "saved" && (
-        <span className="absolute inset-0 flex items-center justify-center bg-accent/85 text-accent-ink">
-          <svg
-            viewBox="0 0 24 24"
-            className="size-7"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2.4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-          >
-            <path d="m5 12.5 4.5 4.5L19 7.5" />
-          </svg>
-        </span>
-      )}
-      {draft.phase === "failed" && (
-        <span className="absolute inset-0 flex items-center justify-center bg-danger/85 text-[20px] font-bold text-white">
-          !
-        </span>
-      )}
-      {draft.phase === "ready" &&
-        draft.confidence !== undefined &&
-        draft.confidence < 0.5 && (
-          <span className="absolute right-1 top-1 size-2.5 rounded-full bg-danger ring-2 ring-canvas" />
+      <span
+        className={`cutout-bg relative block size-16 overflow-hidden rounded-xl border-2 ${
+          on ? "border-accent" : "border-edge opacity-60"
+        }`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src(draft, "thumb")}
+          alt=""
+          className="size-full object-contain p-0.5"
+        />
+        {busy && (
+          <span className="absolute inset-0 flex items-center justify-center bg-canvas/70">
+            <Spinner />
+          </span>
         )}
+        {draft.phase === "failed" && (
+          <span className="absolute inset-0 flex items-center justify-center bg-danger/85 text-[20px] font-bold text-white">
+            !
+          </span>
+        )}
+        {draft.phase === "ready" &&
+          draft.confidence !== undefined &&
+          draft.confidence < 0.5 && (
+            <span className="absolute right-1 top-1 size-2.5 rounded-full bg-danger ring-2 ring-canvas" />
+          )}
+      </span>
+      {/*
+        11px, not 10. `PhotoTile` captions at 10 and that is a pre-existing
+        miss against the type scale — nothing under 11px — fixed in the same
+        pass rather than copied.
+      */}
+      <span
+        className={`mt-0.5 block text-center text-[11px] leading-none ${
+          on ? "font-semibold text-accent" : "text-muted"
+        }`}
+      >
+        {on ? "Now" : index}
+      </span>
     </button>
   );
 }
@@ -996,7 +1039,8 @@ function PhotoTile({ src, label }: { src: string; label: string }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={label} className="size-full object-contain p-0.5" />
       </div>
-      <figcaption className="mt-0.5 text-center text-[10px] text-muted">
+      {/* 11px: the type scale's floor, and this was the one place under it. */}
+      <figcaption className="mt-0.5 text-center text-[11px] leading-none text-muted">
         {label}
       </figcaption>
     </figure>
