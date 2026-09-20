@@ -7,8 +7,10 @@ import {
   CATEGORIES,
   CATEGORY_LABELS,
   COLORS,
+  categoryHasFit,
   dedupeColors,
-  FITS,
+  FIT_LABELS,
+  fitOptions,
   FORMALITY_LABELS,
   isLightColor,
   ITEM_STATUSES,
@@ -119,7 +121,19 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
 
       <div>
         <span className="label">Category</span>
-        <CategoryRow value={value.category} onChange={(c) => set("category", c)} />
+        {/*
+          Moving a garment to a category with no fit CLEARS the fit rather than
+          keeping it out of sight. The control disappears, so a value left
+          behind is one nothing on the screen can show or correct — and it
+          would still reach the stylist's catalogue line.
+        */}
+        <CategoryRow
+          value={value.category}
+          onChange={(c) => {
+            set("category", c);
+            if (!categoryHasFit(c) && value.fit) set("fit", "");
+          }}
+        />
       </div>
 
       <div>
@@ -236,13 +250,25 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
             options={[...PATTERNS]}
             onChange={(v) => set("pattern", v)}
           />
-          <Select
-            id={id("fit")}
-            label="Fit"
-            value={value.fit}
-            options={["", ...FITS]}
-            onChange={(v) => set("fit", v)}
-          />
+          {/*
+            NO FIT CONTROL AT ALL on shoes, bags, jewelry, accessories and
+            underwear — the form has been asking for the cut of a necklace.
+            That is half the value of making fit per-category.
+
+            The options carry the garment's CURRENT value even when the
+            category no longer offers it, or narrowing a vocabulary would blank
+            a fit somebody already chose. See `fitOptions`.
+          */}
+          {categoryHasFit(value.category) && (
+            <Select
+              id={id("fit")}
+              label="Fit"
+              value={value.fit}
+              options={["", ...fitOptions(value.category, value.fit)]}
+              labels={FIT_LABELS}
+              onChange={(v) => set("fit", v)}
+            />
+          )}
           <Select
             id={id("status")}
             label="Status"
@@ -487,12 +513,15 @@ function Select({
   label,
   value,
   options,
+  labels,
   onChange,
 }: {
   id: string;
   label: string;
   value: string;
-  options: string[];
+  options: readonly string[];
+  /** Display-only overrides. The stored value never changes. */
+  labels?: Partial<Record<string, string>>;
   onChange: (v: string) => void;
 }) {
   return (
@@ -508,7 +537,7 @@ function Select({
       >
         {options.map((o) => (
           <option key={o} value={o}>
-            {o || "—"}
+            {labels?.[o] ?? (o || "—")}
           </option>
         ))}
       </select>

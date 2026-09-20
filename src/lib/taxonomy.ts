@@ -116,6 +116,16 @@ export const CATEGORY_TO_SLOT: Record<Category, OutfitSlot | null> = {
   other: "accessory",
 };
 
+/**
+ * Every fit value the database will accept, across all categories.
+ *
+ * THIS LIST ONLY EVER GROWS. The four at the bottom were added when fit became
+ * per-category; the original seven stay exactly as they were, so no label
+ * already written to a garment becomes invalid. Removing one would silently
+ * blank the fit on every piece carrying it.
+ *
+ * It is not the list any one form shows — see `CATEGORY_FITS`.
+ */
 export const FITS = [
   "slim",
   "tailored",
@@ -124,8 +134,97 @@ export const FITS = [
   "oversized",
   "cropped",
   "flowy",
+  "skinny",
+  "straight",
+  "bootcut",
+  "baggy",
 ] as const;
 export type Fit = (typeof FITS)[number];
+
+/**
+ * `regular` is STORED and shown as "Normal".
+ *
+ * He named the trouser and t-shirt vocabularies himself and said "normal", not
+ * "regular". Adding a second value meaning the same thing would put two
+ * indistinguishable options in one dropdown and split the data behind them, so
+ * the stored value is untouched and only the label moved.
+ */
+export const FIT_LABELS: Partial<Record<Fit, string>> = {
+  regular: "Normal",
+};
+
+/**
+ * Which fits a category actually offers. An EMPTY LIST means the garment has
+ * no fit and the control does not render at all.
+ *
+ * Seven category-blind words was the bug: a bootcut jean and a flowy skirt both
+ * came out "relaxed", and the form asked for the fit of a necklace. Dominik
+ * dictated the two that matter — "anything for pants should be skinny, slim,
+ * straight, boot cut, baggy... And for t-shirts... slim, normal, oversized" —
+ * and those are written here as given rather than widened on his behalf.
+ *
+ * Categories he did not name keep the original seven, because narrowing a
+ * vocabulary nobody asked about hides real choices for no reason.
+ *
+ * The SWEATER CASE IS DELIBERATELY ABSENT. He also asked for thin/normal/thick/
+ * very thick on sweaters; that is `warmth`, which already exists end to end. A
+ * second control for the same fact is the `style_for` trap by another road — a
+ * field that influences nothing, which everyone assumes works.
+ */
+const GENERAL_FITS = ["slim", "tailored", "regular", "relaxed", "oversized", "cropped", "flowy"] as const;
+
+export const CATEGORY_FITS: Record<Category, readonly Fit[]> = {
+  top: ["slim", "regular", "oversized"],
+  bottom: ["skinny", "slim", "straight", "bootcut", "baggy"],
+  dress: GENERAL_FITS,
+  outerwear: GENERAL_FITS,
+  activewear: GENERAL_FITS,
+  swimwear: GENERAL_FITS,
+  sleepwear: GENERAL_FITS,
+  other: GENERAL_FITS,
+  // Nothing here has a fit. The form was asking for the cut of a necklace.
+  shoes: [],
+  accessory: [],
+  bag: [],
+  jewelry: [],
+  underwear: [],
+};
+
+/** Does this category have a fit at all? */
+export function categoryHasFit(category: Category): boolean {
+  return CATEGORY_FITS[category].length > 0;
+}
+
+/**
+ * The options a form shows for a category, with the garment's CURRENT value
+ * always included.
+ *
+ * Without that last part, narrowing a category's vocabulary would quietly drop
+ * a fit somebody already chose: a top stored as "flowy" would open on a form
+ * offering slim/normal/oversized, match none of them, and save back as blank.
+ * A vocabulary change must never edit garments as a side-effect.
+ */
+export function fitOptions(category: Category, current?: string | null): readonly Fit[] {
+  const base = CATEGORY_FITS[category];
+  if (!current) return base;
+  const fit = current as Fit;
+  if (!FITS.includes(fit) || base.includes(fit)) return base;
+  return [...base, fit];
+}
+
+/**
+ * Drop a fit the category cannot have.
+ *
+ * The prompt tells the model which vocabulary applies, but a prompt rule is the
+ * shape of instruction the shortfall bench measured it ignoring — so the gate
+ * is also enforced where an analysis becomes a garment. Otherwise "slim"
+ * lands on a bracelet and the form has no control to correct it with.
+ */
+export function fitForCategory(category: Category, fit: string | null | undefined): Fit | null {
+  if (!fit) return null;
+  if (!categoryHasFit(category)) return null;
+  return FITS.includes(fit as Fit) ? (fit as Fit) : null;
+}
 
 /**
  * Closed colour vocabulary.

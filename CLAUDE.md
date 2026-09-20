@@ -192,10 +192,57 @@ outfits and the effort are parameters.
   field, and defaulting them to "regular" would be the model reading OUR
   default back as her wardrobe.
 
-  **The vocabulary is a separate, unmade decision.** `FITS` is seven
-  category-blind words, so a bootcut jean and a flowy skirt both come out
-  "relaxed". Widening it means widening a closed vocabulary that appears in
-  her filters, which is his taste call, not a refactor.
+  **The vocabulary is PER CATEGORY, and he dictated it.** `FITS` was seven
+  category-blind words, so a bootcut jean and a flowy skirt both came out
+  "relaxed" — and the form asked for the fit of a necklace. "Anything for pants
+  should be skinny, slim, straight, boot cut, baggy... And for t-shirts...
+  slim, normal, oversized."
+
+  - `CATEGORY_FITS` in `taxonomy.ts` is the map, and an EMPTY LIST means the
+    control does not render at all. Shoes, bags, jewelry, accessories and
+    underwear get no fit — **that half is as much of the point as the new
+    words**. Categories he did not name keep the original seven: narrowing a
+    vocabulary nobody asked about hides real choices for nothing.
+  - **`FITS` only ever grows.** The four new values are appended and the
+    original seven are untouched, so no label already written to a garment
+    becomes invalid. Storage stays one flat column.
+  - **"Normal" is a LABEL on the stored value `regular`.** He said normal;
+    adding a second value meaning the same thing would put two
+    indistinguishable options in one dropdown and split the data behind them.
+  - **A garment's CURRENT fit is always offered, even when its category no
+    longer lists it.** `fitOptions()` appends it. Without that, a top stored as
+    "flowy" opens on a form offering slim/normal/oversized, matches nothing and
+    saves back blank — a vocabulary change silently wiping a field she filled
+    in. A taxonomy edit must never edit garments as a side-effect.
+  - **Changing a garment to a fit-less category CLEARS its fit**, rather than
+    leaving a value behind that no screen can show or correct and that still
+    reaches the stylist's catalogue line.
+  - **The gate is enforced where an analysis becomes a garment**, not only in
+    the prompt. `fitForCategory()` runs at both `applyAnalysis` sites, because
+    "use this vocabulary" is the shape of prompt instruction the shortfall
+    bench measured the model ignoring — and a "slim" bracelet would have no
+    control to correct it with.
+
+  **The sweater half of this request was already built, and adding a field for
+  it would have been the `style_for` trap again.** He also asked for
+  thin/normal/thick/very thick on sweaters. That is `warmth`, which exists end
+  to end. Two things about it are still open and are his call: it renders
+  inside the "More details" fold on the add screen — the only place
+  `mode="quick"` is used — so a field he owns was one tap out of sight, which
+  is probably why it felt missing; and its two label sets disagree,
+  `WARMTH_STEPS` saying Airy/Light/Mid/Warm/Heavy against `WARMTH_LABELS`
+  saying Very light/Light/Medium/Warm/Very warm. Neither touched.
+
+```bash
+npx tsx testing/fit-vocabulary.mjs   # the removals and the legacy value, not the happy path
+```
+
+  Its teeth are the legacy case and the "only grows" check. The UI half is
+  verified by hand and has a trap worth knowing: the fit control is inside a
+  fold, so "no fit select on a necklace" passes against a fold that is merely
+  CLOSED. Count `pattern` and `status` in the same breath — they share the
+  fold, so fit=0 with pattern=1 is the gate working and fit=0 with pattern=0 is
+  a measurement of nothing.
 
 - **The catalogue's description budget is spread, not per garment.** It was a
   flat 260 characters each, which is right at 120 garments and was the bug at

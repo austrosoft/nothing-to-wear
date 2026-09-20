@@ -7,7 +7,7 @@ import {
   CATEGORIES,
   COLOR_NAMES,
   dedupeColors,
-  FITS,
+  CATEGORY_FITS,
   FORMALITY_LABELS,
   PATTERNS,
   SEASONS,
@@ -19,12 +19,39 @@ import {
  * repeat tagging only pays for the new photo. Built from the taxonomy module so
  * the prompt can never drift from what the database accepts.
  */
+/**
+ * The fit vocabularies, grouped, for the system prompt.
+ *
+ * Built from `CATEGORY_FITS` rather than written out, for the same reason the
+ * rest of this prompt is built from the taxonomy: the prompt can never drift
+ * from what the database accepts. Categories with no fit are named explicitly
+ * as taking null — a vocabulary that simply omits them reads as an oversight,
+ * and the model fills perceived gaps.
+ */
+function fitVocabularyForPrompt(): string {
+  const groups = new Map<string, string[]>();
+  const none: string[] = [];
+  for (const [category, fits] of Object.entries(CATEGORY_FITS)) {
+    if (!fits.length) {
+      none.push(category);
+      continue;
+    }
+    const key = fits.join(", ");
+    groups.set(key, [...(groups.get(key) ?? []), category]);
+  }
+  const lines = [...groups.entries()].map(
+    ([fits, categories]) => `for ${categories.join("/")}: ${fits}`,
+  );
+  lines.push(`for ${none.join("/")}: always null — these have no fit`);
+  return lines.join("; ");
+}
+
 const SYSTEM_PROMPT = `You catalogue garments for a personal wardrobe app. Given photos of a single item of clothing, you record what it is with the precision of someone who will later have to build outfits from your notes alone.
 
 Controlled vocabularies — use these exact values:
 - category: ${CATEGORIES.join(", ")}
 - pattern: ${PATTERNS.join(", ")}
-- fit: ${FITS.join(", ")}, or null
+- fit: DEPENDS ON THE CATEGORY. ${fitVocabularyForPrompt()}
 - seasons: any of ${SEASONS.join(", ")}
 - colors[].name: ${COLOR_NAMES.join(", ")}
 - formality: ${Object.entries(FORMALITY_LABELS)

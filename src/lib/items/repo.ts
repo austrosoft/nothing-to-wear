@@ -6,6 +6,7 @@ import { currentAccountId } from "@/lib/accounts";
 import { linkAnalysesToItem } from "./analyses";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
+import { fitForCategory } from "@/lib/taxonomy";
 import type { Category, ItemStatus, Season } from "@/lib/taxonomy";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
 
@@ -410,7 +411,8 @@ export async function createItemFromAnalysis(
       formality: analysis.formality,
       warmth: analysis.warmth,
       seasons: analysis.seasons,
-      fit: analysis.fit,
+      // A necklace has no fit. The prompt says so; this is what makes it true.
+      fit: fitForCategory(analysis.category, analysis.fit),
       size: analysis.size,
       care: analysis.care,
       styleDescription: analysis.styleDescription,
@@ -451,7 +453,8 @@ export async function applyLabel(
       formality: analysis.formality,
       warmth: analysis.warmth,
       seasons: JSON.stringify(analysis.seasons ?? []),
-      fit: analysis.fit,
+      // A necklace has no fit. The prompt says so; this is what makes it true.
+      fit: fitForCategory(analysis.category, analysis.fit),
       size: analysis.size,
       care: analysis.care,
       styleDescription: analysis.styleDescription,
