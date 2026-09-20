@@ -510,7 +510,41 @@ check(
 
 await page.locator('input[type="date"]').fill("2026-09-02");
 await page.getByRole("button", { name: /^Save$/ }).click();
-await page.waitForTimeout(1500);
+
+/*
+ * `eventually`, not a fixed wait — and this line was a 1-in-3 flake for a
+ * measured reason rather than a suspected one.
+ *
+ * Saving calls `router.refresh()`, and the row is server-rendered, so the new
+ * day appears only when that round trip lands. Instrumented, the screen read
+ * the OLD day at +200ms, +500ms and +1000ms and the new one at +1500ms — and
+ * the wait here was exactly 1500ms. The assertion was sitting on the boundary
+ * and read a stale row whenever the server was a few tens of milliseconds
+ * slower.
+ *
+ * Two earlier attempts at this made it WORSE, both for the same reason, and
+ * they are worth recording so nobody tries them again:
+ *   - Clicking Save in a retry loop: the editor closes on the first success,
+ *     so every later tap fought the closing layer.
+ *   - Waiting on the PATCH response: the server answers well BEFORE the
+ *     refresh lands, so it read the row even earlier than 1500ms did — an
+ *     occasional failure became a reliable one.
+ * And a third: `eventually()`, which waits on `document.body.innerText`. It
+ * returns the moment "2 Sept 2026" appears ANYWHERE on the page, which
+ * happens before this row updates — so it passed while the row still read
+ * 5 Sept, failing 8 runs out of 8. That is the same wrong-reason pass this
+ * file has been bitten by three times and `testing/admin.mjs` once. THE WAIT
+ * MUST BE SCOPED TO THE THING BEING ASSERTED: the row, not the page.
+ */
+const correctedRow = page
+  .locator("[data-wear]", { hasText: /hem caught on the bike/ })
+  .filter({ hasText: /2 Sept? 2026/ })
+  .first();
+const corrected = await correctedRow
+  .waitFor({ state: "visible", timeout: 15000 })
+  .then(() => true)
+  .catch(() => false);
+check("the corrected day reaches the screen", corrected);
 const movedRow = await page
   .locator("[data-wear]", { hasText: /hem caught on the bike/ })
   .first()

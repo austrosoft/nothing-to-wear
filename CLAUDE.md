@@ -1124,6 +1124,30 @@ node testing/wear-log.mjs   # two notes survive each other, the thumb, editing a
   that placeholder, and `9 Sept 2026` is a substring of the `19 Sept 2026` in
   the header.
 
+  **A WAIT MUST BE SCOPED TO THE THING BEING ASSERTED, and the fourth biting
+  was this.** Correcting a wearing's date flaked 1 run in 3. Instrumented, the
+  row read the OLD day at +200ms, +500ms and +1000ms and the new one at
+  +1500ms — and the wait was exactly `waitForTimeout(1500)`, sitting on the
+  boundary of the `router.refresh()` round trip. A fixed wait makes a test
+  fail on a slow machine and pass on a fast one, which this file's own
+  `eventually()` helper exists to avoid.
+
+  Three fixes made it WORSE before one made it better, and all three are worth
+  not repeating:
+
+  - Clicking Save in a retry loop — the editor closes on the first success, so
+    every later tap fought the closing layer.
+  - Waiting on the PATCH response — the server answers well before the refresh
+    lands, so it read the row EARLIER than 1500ms did. An occasional failure
+    became a reliable one.
+  - `eventually()` itself, which polls `document.body.innerText`: it returned
+    the moment "2 Sept 2026" appeared anywhere on the page, passed while the
+    row still read 5 Sept, and failed 8 runs out of 8.
+
+  The working version waits on the ROW containing that note to contain that
+  date. Same lesson as the admin console's row header, one screen over: a
+  page-wide check passes for the wrong reason.
+
 **`item_analyses` is append-only, and that is the whole feature.** It stores
 what the model said about a garment, written on the analyse path *before* the
 edit screen exists, and never updated afterwards. `items` holds only a garment's
