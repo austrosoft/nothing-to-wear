@@ -283,6 +283,37 @@ it; drive the screen.
 npx tsx testing/warmth-scale.mjs   # one table, and the gloss the stylist needs
 ```
 
+**Warmth is asked about PER CATEGORY too, and the gate is not symmetric with
+`fit`.** "Jeans get warmth that doesn't make sense." Ultra/Light/Mid/Heavy/
+Thermal is a knit-weight scale and it reads as nonsense on denim, on shoes and
+on a handbag — the fit-on-a-necklace bug one field over, written with the fit
+table open. Warmth is offered on `top`, `outerwear`, `dress`, `activewear`,
+`sleepwear` and `accessory`; not on `bottom`, `shoes`, `bag`, `jewelry`,
+`swimwear`, `underwear` or `other`. `accessory` keeps it because a scarf is a
+garment whose entire purpose is warmth.
+
+**`CATEGORY_WARMTH` gates the FORM ONLY, and `warmth INTEGER NOT NULL DEFAULT
+3` is why.** `fit` is nullable, so not asking stores nothing and the stylist
+reads "unstated". Warmth cannot be absent: every row has one. Gate the tagging
+prompt as well and every pair of jeans arrives carrying a 3 that
+`serialiseItem` hands the stylist as "midweight (moderately warm)" —
+indistinguishable from a real answer, and uncorrectable because the control is
+now hidden. So the vision pass still reads warmth on every garment and the
+stylist still uses it: a value read off the photo beats a column default, and
+bottoms carry real signal for "warm, it is cold outside" — denim shorts against
+lined winter jeans.
+
+The cost, stated rather than hidden: a bottom's warmth is no longer correctable
+from the form. That is the trade taken — an uncorrectable photo-read value on a
+field she was never going to set, against a fake 3 on every pair of trousers in
+the closet. **If `warmth` ever becomes nullable, this asymmetry should go**, and
+the test asserts the column is still `NOT NULL DEFAULT 3` so that the day it
+changes, something says so.
+
+```bash
+npx tsx testing/warmth-gate.mjs   # the gate, and the two things it must NOT gate
+```
+
 **The catalogue's description budget is spread, not per garment.** It was a
   flat 260 characters each, which is right at 120 garments and was the bug at
   seven: every description is longer than that, so every line was cut, and a

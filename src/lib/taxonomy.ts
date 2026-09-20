@@ -233,6 +233,65 @@ export const CATEGORY_FITS: Record<Category, readonly Fit[]> = {
   underwear: [],
 };
 
+/**
+ * Which categories are ASKED about warmth.
+ *
+ * "Jeans get warmth that doesn't make sense." Same defect as the fit control on
+ * a necklace, one field over, and written with the fit table open — so it uses
+ * the same shape deliberately: one pattern for per-category attributes, not two.
+ *
+ * His rule: "Sweater outerwear: warmth. Sweaters, shirts: fit (slim, baggy,
+ * oversized). Jeans: skinny slim etc. Everything else: maybe warmth if you
+ * want."
+ *
+ * `accessory` KEEPS it. A scarf is a garment whose entire purpose is warmth;
+ * a belt showing the row is the jeans complaint pointing the other way, and of
+ * the two a missing scarf warmth costs more.
+ *
+ * THIS GATES THE FORM ONLY. See `categoryAsksWarmth` for why it does not gate
+ * the prompt or the stylist.
+ */
+export const CATEGORY_WARMTH: Record<Category, boolean> = {
+  top: true,
+  outerwear: true,
+  dress: true,
+  activewear: true,
+  sleepwear: true,
+  accessory: true,
+  bottom: false,
+  shoes: false,
+  bag: false,
+  jewelry: false,
+  swimwear: false,
+  underwear: false,
+  other: false,
+};
+
+/**
+ * Should the FORM offer a warmth control for this category?
+ *
+ * **Deliberately not symmetric with `fit`, and `warmth INTEGER NOT NULL DEFAULT
+ * 3` is the whole reason.** Fit is nullable, so not asking about it stores
+ * nothing and the stylist reads "unstated". Warmth cannot be absent: every row
+ * has one, and a garment nobody asked about does not get silence, it gets a 3
+ * that `serialiseItem` hands the stylist as "midweight (moderately warm)" —
+ * indistinguishable from a real answer.
+ *
+ * So the vision pass still reads warmth on every garment and the stylist still
+ * uses it. A photo-read value beats a column default, and "temperature requests
+ * sort on the warmth numbers" is a measured fix that bottoms carry real signal
+ * for — denim shorts against lined winter jeans is exactly the distinction it
+ * needs for "warm, it is cold outside".
+ *
+ * What changes is that she is not asked to think about the warmth of her jeans.
+ * The cost, stated plainly: a bottom's warmth is no longer correctable from the
+ * form. That is the trade — an uncorrectable read on a field she was never
+ * going to set, against a fake 3 on every pair of trousers in the closet.
+ */
+export function categoryAsksWarmth(category: Category): boolean {
+  return CATEGORY_WARMTH[category];
+}
+
 /** Does this category have a fit at all? */
 export function categoryHasFit(category: Category): boolean {
   return CATEGORY_FITS[category].length > 0;

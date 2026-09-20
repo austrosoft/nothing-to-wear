@@ -7,6 +7,7 @@ import {
   CATEGORIES,
   CATEGORY_LABELS,
   COLORS,
+  categoryAsksWarmth,
   categoryHasFit,
   dedupeColors,
   FIT_LABELS,
@@ -319,19 +320,33 @@ function Scales({ value, set }: ScaleProps) {
         onChange={(n) => set("formality", n)}
       />
       {/*
+        "Jeans get warmth that doesn't make sense." Ultra/Light/Mid/Heavy/
+        Thermal is a knit-weight scale and it reads as nonsense on denim, on
+        shoes and on a handbag — the fit-on-a-necklace bug one field over.
+
+        Hiding it CLEARS NOTHING and does not stop the vision pass reading it:
+        `warmth` is NOT NULL DEFAULT 3, so a garment nobody asks about still
+        arrives carrying a 3 that the stylist reads as a real answer. A value
+        read off the photo is better than a column default, and bottoms carry
+        real warmth signal — shorts against lined winter jeans is the
+        distinction "it is cold outside" turns on.
+      */}
+      {/*
         The hint is the FULL word and the buttons are the short one — "Heavy"
         under the thumb, "Heavyweight" spelled out beneath it. Five full words
         do not fit a fifth of 430px each, and an abbreviation nothing expands is
         a worse label than a missing one. Both come off `WARMTH_SCALE`, so they
         cannot drift apart the way the two hand-written lists did.
       */}
-      <Segmented
-        label="Warmth"
-        hint={WARMTH_LABELS[value.warmth]}
-        steps={WARMTH_STEPS}
-        value={value.warmth}
-        onChange={(n) => set("warmth", n)}
-      />
+      {categoryAsksWarmth(value.category) && (
+        <Segmented
+          label="Warmth"
+          hint={WARMTH_LABELS[value.warmth]}
+          steps={WARMTH_STEPS}
+          value={value.warmth}
+          onChange={(n) => set("warmth", n)}
+        />
+      )}
     </>
   );
 }
