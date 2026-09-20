@@ -1459,6 +1459,32 @@ the pruning above rather than reinventing it.
 node testing/backup-prune.mjs   # what it keeps, and everything it must not touch
 ```
 
+**What a wardrobe costs on disk, and the wrong answer that was in
+circulation.** The belief was "~20MB a garment, because the cutout is a
+full-resolution PNG", and a WebP-vs-PNG conversion was planned off it. Both
+halves were wrong, and measuring took ten minutes:
+
+- **There are no cutouts.** The AGPL dependency was uninstalled, so nothing
+  writes one. A seeded closet contains zero cutout files.
+- **Everything derived is already WebP.** `variantPath` picks PNG for exactly
+  one rendition — `cutout` — which is the one that does not exist.
+
+The cost is the ORIGINAL, kept untouched at whatever the phone shot. On a
+3024x4032 photo that is 5.87 of the 6.54 MB one photo adds, **90% of it**,
+against 0.67 MB for the `full` WebP the app actually serves from. Five photos
+a garment is ~33MB, which makes the 10GB volume about **300 garments**, not
+thousands.
+
+```bash
+CLOTHER_DATA_DIR=/tmp/clother-cost npx tsx scripts/disk-cost.mts
+```
+
+So the lever is not the format, it is whether the untouched upload is worth
+keeping — and `storage/images.ts` has a real reason for keeping it: every
+later derivation comes from it, including renditions that do not exist yet. A
+deliberate trade, not a compression bug, and **his to make**. Re-measure
+before reopening it rather than quoting these numbers back.
+
 ```bash
 npm run dev       # localhost only
 npm run dev:lan   # 0.0.0.0 + prints LAN URL and a QR code for your phone
