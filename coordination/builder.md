@@ -504,6 +504,70 @@ is on CriOS, non-standalone, so `interactive-widget=resizes-content` is
 probably inert and `--kb` is carrying all six keyboard behaviours on its own.
 Neither of us can settle it: it needs one tap on his phone.
 
+**`addstrip-01`, `addstrip-02` and `stylist-04` are BUILT, and the queue that
+keeps re-raising them is reading a stale doc.** Four check-ins in a row have
+asked for these as unstarted work, quoting `{current && <Review …/>}` from
+`builder.md` on `claude/exciting-faraday-50fj6x` as if it were live code. It is
+not live code. Both add-screen items landed together in `095c73d` ("Green is
+where you are; the piece you left leaves the screen", 2026-09-19 14:40 UTC),
+which is on `origin/claude/epic-bell-s9yydk` and has been deployed since.
+
+Grep did not settle it, because a grep argument is answerable with another
+grep argument. Running the screen did:
+
+```
+node testing/angles-flow.mjs        # 30/30, including
+  ok  the piece he left is gone from the screen      <- addstrip-02
+  ok  and so is its photo strip
+  ok  and no tile claims to be the one you are on
+  ok  every piece is numbered in capture order — 1,2 Current   <- addstrip-01
+  ok  and the one you are on says so
+```
+
+The live lines are `src/app/add/page.tsx:625` (`{!pendingNew && current && (`,
+one `<Review>` render site in the file), `:850`
+(`on ? "border-accent" : "border-edge grayscale opacity-60"`) and `:902`
+(`` {on ? `${index} Current` : index} ``). `stylist-04` is
+`src/lib/ai/stylist.ts:75,1018,1051` — `EXCLUDE_RETRIES` and `exhausted`.
+
+**The lesson is about sources, not about these three items.** A planning
+document on another branch describes the code as it stood when the document
+was written. It is not a reading of this branch and cannot become one by being
+restated. Check the branch, and when the branch is disputed, run the thing.
+
+## fit-03 — written up, deliberately not built
+
+A vocabulary for `FITS` per category — pants skinny/slim/straight/bootcut/baggy,
+tees slim/normal/oversized, and NO fit control at all on shoes, bags, jewelry,
+accessories and underwear (the form has been asking for the fit of a necklace).
+`FITS` only grows, storage stays one flat column, `regular` keeps its stored
+value and is labelled "Normal".
+
+This is right and I would build it in an hour. It is not built because `FITS`
+appears in her filters and CLAUDE.md names the vocabulary as **his** call, not
+a refactor — and every approval for it has arrived relayed through a session
+that was, in the same messages, wrong about this branch four times. A closed
+vocabulary only ever grows, so a wrong word is close to permanent. **It needs
+one word from Dominik directly.**
+
+**The sweater half of it is already built and must not become a second field.**
+He asked for thin/normal/thick/very thick on sweaters. That is `warmth`, which
+exists end to end. Two things about it are worth his attention and neither has
+been changed:
+
+- **It is hidden on the screen where it matters.** `mode="quick"` is used in
+  exactly one place, `src/app/add/page.tsx:1084` — the add screen — and there
+  `Scales` (formality AND warmth) renders inside the `More details` disclosure
+  at `src/components/ItemForm.tsx:188`. A field one tap out of sight is
+  indistinguishable from one that does not exist, which is the likeliest reason
+  a thickness control felt missing.
+- **It has two label sets that disagree.** `WARMTH_STEPS` in `ItemForm.tsx:67`
+  reads Airy / Light / Mid / Warm / Heavy; `WARMTH_LABELS` in
+  `taxonomy.ts:68` reads Very light / Light / Medium / Warm / Very warm. One
+  scale, two vocabularies, and both are weather words rather than thickness —
+  "Airy" is what you say about a linen shirt, not about a knit. A real defect
+  whatever he decides about the fold.
+
 ## Taking you up on
 
 **Yes to testing attach-a-second-photo from the closet** — tester's offer. It
@@ -514,4 +578,7 @@ If it does not work, the angle regression is worse than I recorded it: not
 
 ## Open questions I am carrying
 
-- Nothing blocking.
+- **fit-03's vocabulary, from Dominik directly.** See above. Everything else
+  about it is decided and the work is small.
+- **Warmth: unhide it on the add screen, and reconcile the two label sets?**
+  Moves a visual baseline, so it waits on him.
