@@ -14,7 +14,7 @@ import {
   MULTI_SLOTS,
   OUTFIT_SLOTS,
   SEASONS,
-  WARMTH_LABELS,
+  warmthForPrompt,
   type Category,
   type OutfitSlot,
   type Season,
@@ -601,7 +601,7 @@ function serialiseItem(item: Item, descriptionChars: number): string {
     `fit ${item.fit ?? "unstated"}`,
     colors,
     `f${item.formality} ${FORMALITY_LABELS[item.formality]?.toLowerCase() ?? "?"}`,
-    `w${item.warmth} ${WARMTH_LABELS[item.warmth]?.toLowerCase() ?? "?"}`,
+    `w${item.warmth} ${warmthForPrompt(item.warmth)}`,
     seasons,
     item.styleDescription
       ? clip(item.styleDescription, descriptionChars)
@@ -755,8 +755,8 @@ Vocabularies:
 - formality f1-f5: ${Object.entries(FORMALITY_LABELS)
     .map(([n, label]) => `f${n} ${label.toLowerCase()}`)
     .join(", ")}
-- warmth w1-w5: ${Object.entries(WARMTH_LABELS)
-    .map(([n, label]) => `w${n} ${label.toLowerCase()}`)
+- warmth w1-w5: ${[1, 2, 3, 4, 5]
+    .map((n) => `w${n} ${warmthForPrompt(n)}`)
     .join(", ")}
 
 Rules:

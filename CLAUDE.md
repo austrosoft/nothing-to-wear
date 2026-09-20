@@ -226,12 +226,7 @@ outfits and the effort are parameters.
   **The sweater half of this request was already built, and adding a field for
   it would have been the `style_for` trap again.** He also asked for
   thin/normal/thick/very thick on sweaters. That is `warmth`, which exists end
-  to end. Two things about it are still open and are his call: it renders
-  inside the "More details" fold on the add screen — the only place
-  `mode="quick"` is used — so a field he owns was one tap out of sight, which
-  is probably why it felt missing; and its two label sets disagree,
-  `WARMTH_STEPS` saying Airy/Light/Mid/Warm/Heavy against `WARMTH_LABELS`
-  saying Very light/Light/Medium/Warm/Very warm. Neither touched.
+  to end — see the scale below.
 
 ```bash
 npx tsx testing/fit-vocabulary.mjs   # the removals and the legacy value, not the happy path
@@ -244,7 +239,51 @@ npx tsx testing/fit-vocabulary.mjs   # the removals and the legacy value, not th
   fold, so fit=0 with pattern=1 is the gate working and fit=0 with pattern=0 is
   a measurement of nothing.
 
-- **The catalogue's description budget is spread, not per garment.** It was a
+- **The warmth scale is ONE table, and it does not change axis halfway up.**
+There were two label sets for this one field and both rendered on the same
+control: the buttons read Airy/Light/Mid/Warm/Heavy from a list hand-written in
+`ItemForm`, the hint underneath read Very light/Light/Medium/Warm/Very warm
+from `taxonomy.ts`. Nothing could keep them in sync because nothing knew the
+other existed.
+
+The duplication was the visible half. Underneath it, **both sets changed axis at
+step 4** — Airy/Light/Mid and Very light/Light/Medium are WEIGHT; "Warm" and
+"Very warm" are TEMPERATURE. That is why neither read cleanly. The garment trade
+sizes knits by weight, so the scale is weight all the way up: Ultralight,
+Lightweight, Midweight, Heavyweight, Thermal.
+
+- **`WARMTH_SCALE` is the table; everything else is derived from it.**
+  `WARMTH_LABELS` (the hint), `WARMTH_STEPS` (the buttons) and
+  `warmthForPrompt()` all come off it, so a future edit cannot desync them.
+  `short` lives beside `label` in `taxonomy.ts` rather than in a component —
+  writing it in the component is exactly how this diverged.
+- **The gloss is not decoration, and dropping it would regress a measured fix.**
+  These labels are the vocabulary in the stylist's catalogue line and in BOTH
+  system prompts. "Temperature requests sort on the warmth numbers" was won
+  after the stylist picked a `w2` tee over a `w3` sweatshirt for "warm, it is
+  cold outside" — and five weight words contain no temperature term at all. So
+  a person reads `Heavyweight` and the model is told `w4 heavyweight (warm)`.
+  The test asserts every step keeps a temperature term.
+- **Labelling only. Stored values stay 1-5 integers**, no migration, and nothing
+  loses the setting it has.
+- **The buttons are measured, not counted.** Five full words do not fit a fifth
+  of 430px; the short forms do, verified by reading `scrollWidth` against
+  `clientWidth` on the rendered control rather than by guessing at character
+  counts.
+
+**WARMTH IS NOT HIDDEN ON THE ADD SCREEN, and a report saying so was wrong.**
+It looked like `mode="quick"` folded it into "More details" on `/add`. Since
+capture-first a photo goes straight to `saved`, so that branch only renders when
+`/api/capture` itself FAILS — the everyday screen for setting warmth is
+`/closet/[id]`, which is `mode="full"`, where it has always sat in the main
+flow above the fold. Checking a branch exists is not checking a person reaches
+it; drive the screen.
+
+```bash
+npx tsx testing/warmth-scale.mjs   # one table, and the gloss the stylist needs
+```
+
+**The catalogue's description budget is spread, not per garment.** It was a
   flat 260 characters each, which is right at 120 garments and was the bug at
   seven: every description is longer than that, so every line was cut, and a
   blazer's "lifts plain jeans and a white tee as easily as it sharpens a slip

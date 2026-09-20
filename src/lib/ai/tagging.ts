@@ -11,7 +11,7 @@ import {
   FORMALITY_LABELS,
   PATTERNS,
   SEASONS,
-  WARMTH_LABELS,
+  warmthForPrompt,
 } from "@/lib/taxonomy";
 
 /**
@@ -57,9 +57,7 @@ Controlled vocabularies — use these exact values:
 - formality: ${Object.entries(FORMALITY_LABELS)
   .map(([n, label]) => `${n} ${label.toLowerCase()}`)
   .join(", ")}
-- warmth: ${Object.entries(WARMTH_LABELS)
-  .map(([n, label]) => `${n} ${label.toLowerCase()}`)
-  .join(", ")}
+- warmth: ${[1, 2, 3, 4, 5].map((n) => `${n} ${warmthForPrompt(n)}`).join(", ")}
 
 Rules:
 - Describe only the garment in focus. If a photo shows a person wearing several pieces, catalogue the one that is clearly the subject and ignore the rest.

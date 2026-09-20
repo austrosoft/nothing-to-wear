@@ -18,6 +18,7 @@ import {
   PATTERNS,
   SEASONS,
   WARMTH_LABELS,
+  WARMTH_STEPS,
   type Category,
   type ColorName,
   type Season,
@@ -66,7 +67,8 @@ export const EMPTY_ITEM: ItemFormValues = {
  * these are the short forms that fit a fifth of a 430px screen.
  */
 const FORMALITY_STEPS = ["Lounge", "Casual", "Smart", "Dressy", "Formal"];
-const WARMTH_STEPS = ["Airy", "Light", "Mid", "Warm", "Heavy"];
+// WARMTH_STEPS is imported, not written here. A second hand-written list in a
+// component is exactly how the warmth labels diverged from the taxonomy's.
 
 interface Props {
   value: ItemFormValues;
@@ -161,6 +163,13 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         </div>
       </div>
 
+      {/*
+        `quick` folds both scales away, and that is NOT why warmth felt missing.
+        Since capture-first a photo goes straight to `saved`, so this form only
+        renders on the quick path when /api/capture itself failed. The screen
+        warmth is actually set on is /closet/[id], which is `full` — where it
+        has always been here, in the main flow, above the fold.
+      */}
       {!quick && <Scales value={value} set={set} />}
 
       {!quick && (
@@ -294,13 +303,12 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
   );
 }
 
-function Scales({
-  value,
-  set,
-}: {
+interface ScaleProps {
   value: ItemFormValues;
   set: <K extends keyof ItemFormValues>(key: K, next: ItemFormValues[K]) => void;
-}) {
+}
+
+function Scales({ value, set }: ScaleProps) {
   return (
     <>
       <Segmented
@@ -310,6 +318,13 @@ function Scales({
         value={value.formality}
         onChange={(n) => set("formality", n)}
       />
+      {/*
+        The hint is the FULL word and the buttons are the short one — "Heavy"
+        under the thumb, "Heavyweight" spelled out beneath it. Five full words
+        do not fit a fifth of 430px each, and an abbreviation nothing expands is
+        a worse label than a missing one. Both come off `WARMTH_SCALE`, so they
+        cannot drift apart the way the two hand-written lists did.
+      */}
       <Segmented
         label="Warmth"
         hint={WARMTH_LABELS[value.warmth]}

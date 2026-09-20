@@ -64,14 +64,57 @@ export const FORMALITY_LABELS: Record<number, string> = {
   5: "Formal",
 };
 
-/** 1 = hot weather only, 5 = deep winter. */
-export const WARMTH_LABELS: Record<number, string> = {
-  1: "Very light",
-  2: "Light",
-  3: "Medium",
-  4: "Warm",
-  5: "Very warm",
-};
+/**
+ * How warm a garment is, 1 = hot weather only, 5 = deep winter.
+ *
+ * ONE TABLE, because there were two and they disagreed. The buttons read
+ * Airy/Light/Mid/Warm/Heavy from a list in `ItemForm`, the hint underneath
+ * them read Very light/Light/Medium/Warm/Very warm from here — two vocabularies
+ * for one field, both on screen at the same time, kept in sync by nobody.
+ *
+ * AND BOTH CHANGED AXIS HALFWAY UP. Airy, Light, Mid and Very light, Light,
+ * Medium are all about WEIGHT; "Warm" and "Very warm" are about TEMPERATURE.
+ * That is why neither set read cleanly, and it is the defect underneath the
+ * duplication. The garment trade sizes knits by weight — lightweight,
+ * midweight, heavyweight — so the scale is weight all the way up.
+ *
+ * `short` exists because five full words do not fit a 430px picker at a fifth
+ * of the width each. It is DERIVED HERE, beside the full form, rather than
+ * hand-written in a component — writing it in the component is precisely how
+ * the divergence happened.
+ *
+ * `warmth` is the temperature gloss, and it is NOT redundant. These labels are
+ * not display-only: they are the vocabulary in the stylist's catalogue line and
+ * in both system prompts. "Temperature requests sort on the warmth numbers" is
+ * a measured fix — the stylist once picked a w2 tee over a w3 sweatshirt for
+ * "warm, it is cold outside" — and a scale whose five words contain no
+ * temperature term at all takes the model's handle on that away. So a person
+ * reads weight and the model is told both.
+ *
+ * Stored values stay 1-5 integers. This is labelling only: no migration, and
+ * nothing loses the setting it already has.
+ */
+export const WARMTH_SCALE = [
+  { label: "Ultralight", short: "Ultra", warmth: "barely warm" },
+  { label: "Lightweight", short: "Light", warmth: "slightly warm" },
+  { label: "Midweight", short: "Mid", warmth: "moderately warm" },
+  { label: "Heavyweight", short: "Heavy", warmth: "warm" },
+  { label: "Thermal", short: "Thermal", warmth: "very warm" },
+] as const;
+
+/** What a person reads under the picker. */
+export const WARMTH_LABELS: Record<number, string> = Object.fromEntries(
+  WARMTH_SCALE.map((step, i) => [i + 1, step.label]),
+);
+
+/** What fits ON the picker at 430px. */
+export const WARMTH_STEPS: string[] = WARMTH_SCALE.map((step) => step.short);
+
+/** What a model is told, carrying both axes. */
+export function warmthForPrompt(n: number): string {
+  const step = WARMTH_SCALE[n - 1];
+  return step ? `${step.label.toLowerCase()} (${step.warmth})` : "?";
+}
 
 export const ITEM_STATUSES = ["owned", "laundry", "stored", "wishlist", "archived"] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
