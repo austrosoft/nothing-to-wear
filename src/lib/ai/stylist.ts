@@ -6,6 +6,7 @@ import { listItems, type Item } from "@/lib/items/repo";
 import { recentWearNotes, type WearNote } from "@/lib/outfits/repo";
 import { wearNotesEnabled } from "@/lib/accounts";
 import { styleProfile, type StyleProfile } from "@/lib/profile";
+import { applyHerRules, logCritique, serialiseCritique, serialiseWear } from "./stylist-rules";
 import type { BoardItem } from "@/lib/render/types";
 import {
   CATEGORIES,
@@ -15,7 +16,6 @@ import {
   OUTFIT_SLOTS,
   SEASONS,
   warmthForPrompt,
-  wearTypesFor,
   WEAR_TYPE_LABELS,
   type Category,
   type OutfitSlot,
@@ -982,50 +982,6 @@ export interface SuggestOptions {
   note?: string;
 }
 
-/** The slots a filtered closet must be able to fill, and how it can. */
-function wearGapsFor(pool: Item[]): OutfitSlot[] {
-  const has = new Set(pool.map((i) => CATEGORY_TO_SLOT[i.category as Category]));
-  const gaps: OutfitSlot[] = [];
-  // A dress covers top and bottom, so they are only a gap without one.
-  if (!has.has("dress")) {
-    if (!has.has("top")) gaps.push("top");
-    if (!has.has("bottom")) gaps.push("bottom");
-  }
-  if (!has.has("shoes")) gaps.push("shoes");
-  return gaps;
-}
-
-/**
- * What she said about earlier looks, under its own heading so it cannot be
- * mistaken for the request itself. Kept pieces are named (they are in the
- * catalogue); rejected ones are not — they have been removed, and naming what
- * is gone invites the model to reach for it.
- */
-function serialiseCritique(keep: Item[], note: string | undefined): string {
-  const lines: string[] = [];
-  if (keep.length) {
-    lines.push(
-      `She KEPT these from an earlier look. Every outfit you propose must include all of them:\n${keep
-        .map((i) => `- ${i.id}: ${i.name}`)
-        .join("\n")}`,
-    );
-  }
-  if (note?.trim()) {
-    lines.push(`What she said was off about the earlier looks: "${note.trim()}"`);
-  }
-  if (!lines.length) return "";
-  return `\n\nHer feedback on the looks already shown for this request (this is her critique, not a new request):\n\n${lines.join("\n\n")}`;
-}
-
-/** The filter, said to the model so it does not wonder where half the closet went. */
-function serialiseWear(wear: WearFilter): string {
-  const admitted = wearTypesFor(wear);
-  if (!admitted) return "";
-  return `This is for ${WEAR_TYPE_LABELS[wear as WearType].toUpperCase()}. The catalogue below has been limited to garments she has tagged ${admitted
-    .map((w) => WEAR_TYPE_LABELS[w])
-    .join(" or ")}; use nothing else.\n\n`;
-}
-
 /**
  * The stylist: a vibe in, outfits from the user's own closet out.
  *
@@ -1069,38 +1025,19 @@ export async function suggestOutfits(
   const hints = deriveHints(trimmed);
 
   /*
-   * HER RULES, BEFORE ANYTHING ELSE SEES THE CLOSET. The Work/Non-work filter
-   * and her "Not this" both remove garments here, ahead of selectCandidates,
-   * so the wildcard reserve cannot bring one back. `forbidden` then rejects
-   * any answer that names one anyway — the same path as an invented id.
+   * HER RULES, BEFORE ANYTHING ELSE SEES THE CLOSET — see stylist-rules.ts,
+   * which the alpha stylist imports too, so there is one Work filter and one
+   * keep/reject implementation, not two.
    */
-  const wear: WearFilter = options.wear ?? "any";
-  const admitted = wearTypesFor(wear);
-  const rejectIds = new Set(options.reject ?? []);
-  const pool = owned.filter(
-    (item) =>
-      !rejectIds.has(item.id) &&
-      (!admitted || (item.wearType !== null && admitted.includes(item.wearType as WearType))),
-  );
-  const forbidden = new Set(owned.filter((i) => !pool.includes(i)).map((i) => i.id));
-  const wearGaps = admitted ? wearGapsFor(pool) : [];
-
+  const { wear, admitted, pool, forbidden, wearGaps, kept, rejectIds, critiqued } =
+    applyHerRules(owned, options);
   // Kept pieces are always in the catalogue, whatever the ranking thinks.
-  const kept = (options.keep ?? [])
-    .map((id) => pool.find((i) => i.id === id))
-    .filter((i): i is Item => Boolean(i));
   const ranked = selectCandidates(pool, hints, options.limit ?? CATALOGUE_LIMIT);
   const catalogue = [
     ...kept,
     ...ranked.filter((i) => !kept.some((k) => k.id === i.id)),
   ];
-  const critiqued = kept.length > 0 || rejectIds.size > 0 || Boolean(options.note?.trim());
-  if (critiqued) {
-    // Counts only: no garment names, no note text.
-    console.log(
-      `[style] rerun keep=${kept.length} reject=${rejectIds.size} note=${options.note?.trim() ? "yes" : "no"}`,
-    );
-  }
+  if (critiqued) logCritique(kept.length, rejectIds.size, options.note);
   const descriptionChars = descriptionAllowance(catalogue.length);
 
   if (!catalogue.length) {
