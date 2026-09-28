@@ -7,6 +7,7 @@ import {
   normalizeColorName,
   PATTERNS,
   SEASONS,
+  WEAR_TYPES,
 } from "@/lib/taxonomy";
 
 /**
@@ -54,6 +55,8 @@ export const ItemWriteSchema = z.object({
   care: z.string().max(500).nullish(),
   styleDescription: z.string().max(2000).nullish(),
   primaryImageId: z.string().nullish(),
+  /** Hers alone. Null clears it back to "not said". */
+  wearType: z.enum([...WEAR_TYPES]).nullish(),
   /** Cleared to 0 the moment a human confirms the AI's guesses. */
   aiGenerated: z.number().int().min(0).max(1).optional(),
 });
@@ -64,6 +67,15 @@ export const CreateItemSchema = ItemWriteSchema.extend({
 
 /** Every field optional for PATCH. */
 export const UpdateItemSchema = ItemWriteSchema.partial();
+
+/**
+ * Set the wear type on many garments at once — the closet's Select mode.
+ * Tagging 172 garments one at a time is the feature failing.
+ */
+export const BulkWearTypeSchema = z.object({
+  ids: z.array(z.string().min(1).max(40)).min(1).max(1000),
+  wearType: z.enum([...WEAR_TYPES]).nullable(),
+});
 
 export const ListQuerySchema = z.object({
   category: z.enum([...CATEGORIES]).optional(),

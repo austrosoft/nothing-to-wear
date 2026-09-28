@@ -42,7 +42,7 @@ patterns and outfit slots are defined once there and imported everywhere — UI 
 AI prompts, and validation all read from it. Do not hardcode these lists anywhere else.
 
 **Claude calls go through `src/lib/ai/client.ts`.** It owns model selection
-(`CLOTHER_MODEL`, default `claude-opus-5`) and key resolution. Use
+(`CLOTHER_MODEL`, default `claude-opus-5-5`) and key resolution. Use
 `client.messages.parse()` with `zodOutputFormat` for anything structured — never
 parse JSON out of free text.
 
@@ -724,6 +724,62 @@ node testing/isolation.mjs   # two accounts, and every "B cannot" paired with an
 
   That pairing is the whole design of that file. A test that only asserts 404s
   passes just as well against an app that is entirely broken.
+
+**What a garment is FOR — Work / Non-work / Anytime — is hers, and the stylist
+obeys it.** Dominik, from watching her: *"she has clothes for specific occasions,
+and when she later looks for work — there is strict restriction on what she can
+wear."* She had been typing "use Zadig and Voltaire only, that is my work
+clothes" into the prompt, because nothing else could say it.
+
+- **`items.wear_type`, nullable, NO default** (migration 015, `WEAR_TYPES` in
+  taxonomy). Null is "she hasn't said", never Anytime: a default would put every
+  untagged garment into her work looks. The labeller, capture and
+  `applyToUnedited` never write it — a value the app writes on her behalf must
+  stay distinguishable from hers (see the endorsement rule above).
+- **Tagging one at a time is the feature failing.** The closet has a Select
+  mode (`?select=1`, the chip that LEADS the row): search "Zadig" → All → Work,
+  one request (`POST /api/items/wear-type`). It is NOT a review — it leaves
+  `reviewed_via` alone. The garment form has a "Worn for" row; tapping the
+  chosen chip clears it. The closet filters on it, with "Untagged" once
+  anything is tagged.
+- **The stylist's Any · Work · Non-work is the FIRST HARD FILTER, and that does
+  not contradict "weights, never filters".** That rule is about what the app
+  INFERS from a request; this is a rule she STATES. Work = work + anytime,
+  Non-work = non_work + anytime, untagged only under Any. Applied BEFORE
+  `selectCandidates` so the wildcard reserve cannot bring a piece back, and an
+  answer naming anything outside it is REJECTED WHOLE and asked again — not
+  trimmed, because a look missing a piece is not the look she judged. A slot the
+  filter empties ("no work shoes") is said and linked to Select mode, never
+  invented around.
+- **Keep / Not this / "What was off?" on a look.** Tap a piece to cycle.
+  Kept pieces must be in every later look (enforced in `validateOutfits`),
+  rejected ones leave the catalogue, the note goes under its own heading as her
+  critique. ALL of it carries to every rerun of the same brief — Try another,
+  deeper, Surprise me — and clears for a new brief or filter. Logged as counts
+  only: `[style] rerun keep=N reject=M note=yes|no`.
+
+```bash
+node testing/work-filter.mjs   # the prompt the model is sent, per filter; Select mode on screen; every rerun keeps her word
+```
+
+**The stylist is measured per version, and the table cannot hold a word of
+hers.** `stylist_events` (migration 017, `lib/stylist-events.ts`) records
+session.start, round.shown, round.reaction, look.saved and session.abandon, each
+tagged `classic` or `alpha`, with a round number, counts and ms since the session
+started. It exists so the alpha stylist is judged against a baseline instead of a
+feeling, and it is written for classic from the day it shipped for that reason.
+The schema has NO text column, and the test asserts the column list, because the
+day someone adds "just the request, for debugging" is the day her words leave
+the product. A session is one brief on the phone; a rerun is a round; leaving,
+or starting a new brief unsaved, is an abandonment reported by `sendBeacon` to
+`/api/style/event`. Recording never throws into the request it rides on.
+`/admin` shows sessions, share saved, and median rounds and time to the first
+save, per version. The alpha passes `version: "alpha"` and imports the same
+module (`stylist-events-shared.ts` is client-safe).
+
+```bash
+npx tsx testing/stylist-events.mts   # the /admin numbers, from hand-built events
+```
 
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.

@@ -5,6 +5,8 @@ import Link from "next/link";
 import Sheet from "@/components/Sheet";
 import { ShortText } from "@/components/LongText";
 import { imageUrl } from "@/lib/images/url";
+import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
+import type { OutfitSlot } from "@/lib/taxonomy";
 import {
   LEVEL_LABELS,
   NUDGE_LABELS,
@@ -77,6 +79,49 @@ export default function AlphaStylist({
   });
   const shown = useRef<string[]>([]);
   const started = useRef(0);
+  const [wearGaps, setWearGaps] = useState<OutfitSlot[]>([]);
+
+  /*
+   * MEASUREMENT, in Builder 2's stylist_events, tagged "alpha": one session
+   * per brief, from the first spread to a save or leaving. Counts and times
+   * only — the same contract classic keeps.
+   */
+  const sessionId = useRef<string | null>(null);
+  const savedOnce = useRef(false);
+  const sess = (roundNo: number): StylistSession | undefined =>
+    sessionId.current
+      ? { id: sessionId.current, round: roundNo, ms: now() - started.current, version: "alpha" }
+      : undefined;
+  const roundRef = useRef(0);
+  const abandon = () => {
+    const current = sess(roundRef.current);
+    // Always ends the session — a saved one too, or the next brief would
+    // reuse its id and never be counted.
+    sessionId.current = null;
+    if (!current || savedOnce.current) return;
+    const body = JSON.stringify({ event: "session.abandon", session: current });
+    try {
+      if (!navigator.sendBeacon?.("/api/style/event", body)) {
+        void fetch("/api/style/event", { method: "POST", body, keepalive: true });
+      }
+    } catch {
+      // Measurement only: never in her way.
+    }
+    sessionId.current = null;
+  };
+  const abandonRef = useRef(abandon);
+  useEffect(() => {
+    roundRef.current = round;
+    abandonRef.current = abandon;
+  });
+  useEffect(() => {
+    const onHide = () => abandonRef.current();
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      abandonRef.current();
+    };
+  }, []);
 
   const request = [feeling.trim(), ...today].filter(Boolean).join(". ");
 
@@ -108,6 +153,10 @@ export default function AlphaStylist({
   async function askSpread(further: boolean, mem: MemoryEntry[] = memory) {
     if (!request.trim() || busy) return;
     if (!started.current) started.current = now();
+    if (!sessionId.current) {
+      sessionId.current = newStylistSessionId();
+      savedOnce.current = false;
+    }
     setBusy("spread");
     setNotice(null);
     try {
@@ -118,7 +167,9 @@ export default function AlphaStylist({
         memory: mem,
         shown: shown.current,
         further,
+        session: sess(round + 1),
       });
+      setWearGaps(answer.wearGaps ?? []);
       setLastMs((m) => ({ ...m, spread: Math.ceil(answer.ms / 1000) }));
       shown.current = [...shown.current, ...answer.looks.map((l) => lookSignature(l.pieces))];
       setShortfall(answer.shortfall);
@@ -153,7 +204,9 @@ export default function AlphaStylist({
         memory: mem,
         shown: shown.current,
         base: look.pieces.map((p) => p.itemId).filter((id) => !rejected.has(id)),
+        session: sess(round + 1),
       });
+      setWearGaps(answer.wearGaps ?? []);
       setLastMs((m) => ({ ...m, round: Math.ceil(answer.ms / 1000) }));
       setShortfall(answer.shortfall);
       const next = answer.looks[0];
@@ -189,7 +242,9 @@ export default function AlphaStylist({
         ours: look.pieces.filter((p) => !yours.includes(p.itemId)).length,
         rounds: Math.max(1, round),
         seconds,
+        session: sess(Math.max(1, round)),
       });
+      savedOnce.current = true;
       setSaved({ id: outfit.id, seconds });
       setStage("saved");
     } catch (err) {
@@ -200,6 +255,8 @@ export default function AlphaStylist({
   }
 
   function startOver() {
+    abandon();
+    setWearGaps([]);
     setStage("ask");
     setMemory([]);
     setSpread([]);
@@ -286,11 +343,10 @@ export default function AlphaStylist({
         </div>
 
         {/*
-          The hard filter, on the first screen. Only once Builder 2's wear type
-          exists — before that there is nothing to filter on, and a chip that
-          filters nothing is a lie.
+          The hard filter, on the first screen (stylist-05's rule, imported).
+          It holds for every look, swap and nudge this session, and it is the
+          first chip in "So far" so it is never out of sight.
         */}
-        {boot.wearCounts && (
           <div>
             <p className="label">For</p>
             <div className="flex flex-wrap gap-2" data-testid="alpha-wear">
@@ -302,12 +358,11 @@ export default function AlphaStylist({
                   className={`chip active:opacity-70 ${wear === w ? "chip-on" : ""}`}
                   onClick={() => setWear(w)}
                 >
-                  {WEAR_CHOICE_LABELS[w]} · {boot.wearCounts![w]}
+                  {WEAR_CHOICE_LABELS[w]} · {boot.wearCounts[w]}
                 </button>
               ))}
             </div>
           </div>
-        )}
 
         <button className="btn-block" type="submit" disabled={Boolean(busy) || !request.trim()}>
           {busy ? "Picking three…" : `Show me three · ~${lastMs.spread}s`}
@@ -340,6 +395,7 @@ export default function AlphaStylist({
         {memoryRow}
         {shortfall && <Shortfall text={shortfall} />}
         {notice && <Notice text={notice} />}
+        {wear !== "any" && wearGaps.length > 0 && <WearGaps wear={wear} gaps={wearGaps} />}
         {busy ? (
           <Waiting seconds={lastMs.spread} what="Moving further away from those three." />
         ) : (
@@ -412,6 +468,7 @@ export default function AlphaStylist({
         {memoryRow}
         {shortfall && <Shortfall text={shortfall} />}
         {notice && <Notice text={notice} />}
+        {wear !== "any" && wearGaps.length > 0 && <WearGaps wear={wear} gaps={wearGaps} />}
         <div className="flex flex-wrap items-center gap-1.5">
           {look.level && <LevelTag level={look.level} />}
           {look.newPairing && <NewPairing />}
@@ -660,6 +717,32 @@ function Shortfall({ text }: { text: string }) {
     <div className="card border-l-4 border-l-attention px-3 py-2">
       <p className="text-[13px] font-semibold">Nothing quite right for that</p>
       <p className="mt-0.5 text-[12px] leading-snug">{text}</p>
+    </div>
+  );
+}
+
+/**
+ * THE FILTER LEFT A SLOT EMPTY — said, and linked to the fix (the closet's
+ * Select mode), rather than letting the model invent around it. Same wording
+ * and link as classic's card.
+ */
+function WearGaps({ wear, gaps }: { wear: WearChoice; gaps: OutfitSlot[] }) {
+  const label = WEAR_CHOICE_LABELS[wear];
+  const list = gaps.length === 1 ? gaps[0] : `${gaps.slice(0, -1).join(", ")} or ${gaps.at(-1)}`;
+  return (
+    <div className="card border-l-4 border-l-attention px-3 py-2.5" data-testid="alpha-wear-gaps">
+      <p className="text-[13px] font-semibold leading-snug">
+        No {label.toLowerCase()} {list} tagged yet
+      </p>
+      <p className="mt-0.5 text-[12px] leading-snug text-muted">
+        Looks can only use what you have tagged {label} or Anytime.
+      </p>
+      <Link
+        href={`/closet?select=1${gaps.length === 1 ? `&category=${gaps[0]}` : ""}`}
+        className="tap inline-flex items-center text-[13px] font-medium text-accent"
+      >
+        Tag some in the closet
+      </Link>
     </div>
   );
 }

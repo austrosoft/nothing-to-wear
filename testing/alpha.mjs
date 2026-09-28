@@ -26,7 +26,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { rmSync } from "node:fs";
+import { rmSync, openSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { chromium } from "playwright";
 import { signIn, TEST_INVITE } from "./session.mjs";
@@ -78,10 +78,12 @@ function catalogueOf(text) {
   return items;
 }
 let alphaCall = 0;
+let lastCatalogue = [];
 function answer(body) {
   const system = body.system?.[0]?.text ?? "";
   const user = body.messages[0].content[0].text;
   const cat = catalogueOf(user);
+  lastCatalogue = cat;
   const tops = cat.filter((i) => i.category === "top");
   const bottoms = cat.filter((i) => i.category === "bottom");
   const shoes = cat.filter((i) => i.category === "shoes");
@@ -103,6 +105,7 @@ function answer(body) {
       pc(shoes[(n + alphaCall) % shoes.length]),
     ],
   });
+  if (!tops.length || !bottoms.length || !shoes.length) return { shortfall: null, looks: [] };
   if (/Give a spread of three/.test(user)) {
     return { shortfall: null, looks: [look(0, "wild"), look(1, "familiar"), look(2, "stretch")] };
   }
@@ -151,7 +154,7 @@ async function start(env = {}) {
   server = spawn("npx", ["next", "dev", "-p", String(PORT)], {
     env: { ...process.env, CLOTHER_DATA_DIR: DIR, CLOTHER_INVITE_CODE: TEST_INVITE, CLOTHER_VERSION: stamp,
       ANTHROPIC_API_KEY: "stub-key", ANTHROPIC_BASE_URL: `http://127.0.0.1:${STUB_PORT}`, ...env },
-    stdio: "ignore", detached: true,
+    stdio: ["ignore", process.env.ALPHA_LOG ? openSync(process.env.ALPHA_LOG, "a") : "ignore", process.env.ALPHA_LOG ? openSync(process.env.ALPHA_LOG, "a") : "ignore"], detached: true,
   });
   for (let i = 0; i < 120; i++) {
     try { if ((await (await fetch(`${BASE}/api/version`)).json())?.data?.version === stamp) return; } catch {}
@@ -279,7 +282,7 @@ await sw.click();
 await owner.getByText("How do you want to feel?").waitFor({ timeout: 20000 }).catch(() => {});
 check("switching on shows the alpha's first screen", await owner.getByText("How do you want to feel?").isVisible());
 check("…and stays on (stored)", (await acct(ownerId)).stylist_version === "alpha");
-check("no wear chips before the wear filter exists", (await owner.getByTestId("alpha-wear").count()) === 0);
+check("the Any · Work · Non-work chips are on the first screen", /Any · 7/.test(await owner.getByTestId("alpha-wear").innerText().catch(() => "")));
 
 await owner.getByRole("button", { name: "Cute", exact: true }).click();
 if (process.env.SHOTS) await owner.screenshot({ path: `${process.env.SHOTS}/1-ask.png` });
@@ -334,11 +337,78 @@ await shot("8-saved");
 check("the saved screen says rounds and time", /3 rounds/.test(await owner.getByTestId("alpha-saved").innerText()));
 
 /* ---------------------------------------------------------------- *
+ * 6. Work / Non-work holds for EVERYTHING the alpha shows
+ * ---------------------------------------------------------------- */
+
+const idByName = async (name) =>
+  (await db.execute({ sql: "select id from items where account_id = ? and name = ?", args: [ownerId, name] })).rows[0].id;
+const WORK = ["Navy tee", "White shirt", "Grey jeans"];
+const ANYTIME = ["White sneakers"];
+const workIds = await Promise.all(WORK.map(idByName));
+const anyIds = await Promise.all(ANYTIME.map(idByName));
+await api(owner, "/api/items/wear-type", { ids: workIds, wearType: "work" });
+await api(owner, "/api/items/wear-type", { ids: anyIds, wearType: "anytime" });
+const admitted = new Set([...workIds, ...anyIds]);
+
+await owner.getByRole("button", { name: "Done" }).click();
+await owner.reload({ waitUntil: "networkidle" });
+const chips = await owner.getByTestId("alpha-wear").innerText();
+check("wear chips count Work as work + anytime", /Work · 4/.test(chips) && /Non-work · 1/.test(chips), chips.replace(/\n/g, " "));
+await owner.getByRole("button", { name: /^Work ·/ }).click();
+await owner.getByRole("button", { name: "Sharp", exact: true }).click();
+await owner.getByRole("button", { name: /Show me three/ }).click();
+await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 }).catch(() => {});
+check("Work: the model is shown only work + anytime garments", lastCatalogue.length > 0 && lastCatalogue.every((i) => admitted.has(i.id)), `${lastCatalogue.length} lines`);
+const workLastReq = JSON.parse(upstream.at(-1));
+check("Work: the prompt says so", /This is for WORK/.test(workLastReq.messages[0].content[0].text));
+const memTxt = await owner.getByTestId("alpha-memory").innerText().catch(() => "");
+check("Work: the memory row's first chip is the filter", /^SO FAR\s*Work/i.test(memTxt.trim()), memTxt.replace(/\n/g, " "));
+const lookCount = await owner.getByTestId("alpha-spread-look").count();
+check("Work: a spread came back", lookCount > 0, `${lookCount}`);
+await owner.getByTestId("alpha-spread-look").first().click();
+await owner.getByRole("button", { name: /Warmer:/ }).click();
+await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+const swapRes = JSON.parse(
+  (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "work", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
+);
+check("Work: swap candidates are work + anytime only", swapRes.ok && swapRes.data.every((p) => admitted.has(p.itemId)), JSON.stringify(swapRes.data?.map((p) => p.name)));
+const anySwaps = JSON.parse(
+  (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "any", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
+);
+check("…while Any offers the untagged top too (negative control)", anySwaps.data.some((p) => !admitted.has(p.itemId)));
+const nudgeText = await owner.locator("body").innerText();
+check("Work: no nudge a filtered-out piece would need (only one other shoe is untagged → no Swap the shoes)", !/Swap the shoes/.test(nudgeText));
+
+await owner.getByRole("button", { name: "Start over" }).click();
+await owner.getByRole("button", { name: /^Non-work ·/ }).click();
+await owner.getByRole("button", { name: "Cosy", exact: true }).click();
+await owner.getByRole("button", { name: /Show me three/ }).click();
+await owner.getByTestId("alpha-wear-gaps").waitFor({ timeout: 30000 }).catch(() => {});
+const gaps = await owner.getByTestId("alpha-wear-gaps").innerText().catch(() => "");
+check("Non-work with no tops or bottoms tagged: it says so and links to Select", /No non-work top or bottom tagged yet/i.test(gaps) && (await owner.locator('[data-testid="alpha-wear-gaps"] a[href^="/closet?select=1"]').count()) === 1, gaps.replace(/\n/g, " "));
+
+// Abandonment arrives by sendBeacon, which the browser delivers when it likes.
+let events = {};
+for (let i = 0; i < 20 && !events["session.abandon"]; i++) {
+  events = (
+    await db.execute({ sql: "select event, count(*) n from stylist_events where account_id = ? and version = 'alpha' group by event", args: [ownerId] })
+  ).rows.reduce((m, r) => ({ ...m, [r.event]: Number(r.n) }), {});
+  if (!events["session.abandon"]) await sleep(500);
+}
+check(
+  "stylist_events records the alpha, tagged alpha",
+  events["session.start"] >= 1 && events["round.shown"] >= 2 && events["round.reaction"] >= 1 && events["look.saved"] === 1 && events["session.abandon"] >= 1,
+  JSON.stringify(events),
+);
+const classicEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and version = 'alpha'", args: [bId] })).rows[0].n);
+check("…and none of B's classic calls were tagged alpha", classicEvents === 0);
+
+/* ---------------------------------------------------------------- *
  * 5. It falls back
  * ---------------------------------------------------------------- */
 
 broken = true;
-await owner.getByRole("button", { name: "Done" }).click();
+await owner.getByRole("button", { name: "Start over" }).click();
 await owner.getByRole("button", { name: "Sharp", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
 await owner.getByTestId("alpha-fallback").waitFor({ timeout: 30000 }).catch(() => {});

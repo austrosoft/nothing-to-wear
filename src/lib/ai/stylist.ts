@@ -6,6 +6,7 @@ import { listItems, type Item } from "@/lib/items/repo";
 import { recentWearNotes, type WearNote } from "@/lib/outfits/repo";
 import { wearNotesEnabled } from "@/lib/accounts";
 import { styleProfile, type StyleProfile } from "@/lib/profile";
+import { applyHerRules, logCritique, serialiseCritique, serialiseWear } from "./stylist-rules";
 import type { BoardItem } from "@/lib/render/types";
 import {
   CATEGORIES,
@@ -15,9 +16,12 @@ import {
   OUTFIT_SLOTS,
   SEASONS,
   warmthForPrompt,
+  WEAR_TYPE_LABELS,
   type Category,
   type OutfitSlot,
   type Season,
+  type WearFilter,
+  type WearType,
 } from "@/lib/taxonomy";
 
 /**
@@ -39,7 +43,7 @@ import {
  * rationale quality is the untested half, and Sonnet holds the slot until
  * somebody measures it with the current schema.
  */
-export const QUICK_MODEL = "claude-sonnet-5";
+export const QUICK_MODEL = "claude-sonnet-5-5";
 
 /**
  * What each depth actually asks for.
@@ -323,6 +327,14 @@ export interface StylistResult {
    * does nothing is the failure mode here.
    */
   exhausted: boolean;
+  /** The Work / Non-work filter this answer was dressed under. */
+  wear: WearFilter;
+  /**
+   * Slots the filter left EMPTY — "no work shoes tagged". The screen says so
+   * and links to the closet's Select mode, rather than letting the model
+   * invent around a gap it cannot fill. Empty under `any`.
+   */
+  wearGaps: OutfitSlot[];
 }
 
 /* ------------------------------------------------------------------ *
@@ -810,12 +822,35 @@ export function validateOutfits(
   suggestion: StylistSuggestion,
   catalogue: Item[],
   max = 3,
-): { outfits: StylistOutfit[]; warnings: string[] } {
+  rules: {
+    /**
+     * Garments she has ruled out for this request: outside the Work/Non-work
+     * filter, or marked "Not this". ONE of these rejects the whole outfit —
+     * a work look with a non-work piece in it is wrong, not surprising, and
+     * dropping just the piece would hand her a look she did not get to judge.
+     */
+    forbidden?: Set<string>;
+    /** Garments she kept: every look must contain all of them, or it is rejected. */
+    required?: string[];
+  } = {},
+): { outfits: StylistOutfit[]; warnings: string[]; rejected: number } {
   const byId = new Map(catalogue.map((item) => [item.id, item]));
   const warnings: string[] = [];
   const outfits: StylistOutfit[] = [];
+  let rejected = 0;
 
   for (const proposal of suggestion.outfits.slice(0, max)) {
+    if (rules.forbidden && proposal.pieces.some((p) => rules.forbidden!.has(p.itemId))) {
+      rejected += 1;
+      continue;
+    }
+    if (
+      rules.required?.length &&
+      !rules.required.every((id) => proposal.pieces.some((p) => p.itemId === id))
+    ) {
+      rejected += 1;
+      continue;
+    }
     const pieces: StylistPiece[] = [];
     const usedItems = new Set<string>();
     const usedSlots = new Set<OutfitSlot>();
@@ -893,7 +928,7 @@ export function validateOutfits(
     });
   }
 
-  return { outfits, warnings };
+  return { outfits, warnings, rejected };
 }
 
 /* ------------------------------------------------------------------ *
@@ -923,6 +958,28 @@ export interface SuggestOptions {
    * would give one parameter two meanings.
    */
   exclude?: string[];
+  /**
+   * Work / Non-work / Any — a HARD filter, the first the stylist has.
+   *
+   * It does not contradict "weights, never filters" in `selectCandidates`:
+   * that rule is about what the app INFERS from a request. This is a rule she
+   * STATES — "use Zadig and Voltaire only, that is my work clothes" — and a
+   * work outfit with a non-work piece in it is wrong. Work admits work +
+   * anytime, Non-work admits non_work + anytime, and untagged garments appear
+   * only under Any. Applied BEFORE selectCandidates, so its wildcard reserve
+   * cannot bring an excluded piece back, and checked again on the answer.
+   */
+  wear?: WearFilter;
+  /**
+   * Her verdict on earlier looks for THIS request, accumulated by the screen
+   * across every rerun until the brief changes:
+   *   keep   — must appear in every look from now on.
+   *   reject — removed from the catalogue for the rest of the request.
+   *   note   — "What was off?", said to the model as her critique.
+   */
+  keep?: string[];
+  reject?: string[];
+  note?: string;
 }
 
 /**
@@ -966,11 +1023,21 @@ export async function suggestOutfits(
    */
   const profile = await styleProfile();
   const hints = deriveHints(trimmed);
-  const catalogue = selectCandidates(
-    owned,
-    hints,
-    options.limit ?? CATALOGUE_LIMIT,
-  );
+
+  /*
+   * HER RULES, BEFORE ANYTHING ELSE SEES THE CLOSET — see stylist-rules.ts,
+   * which the alpha stylist imports too, so there is one Work filter and one
+   * keep/reject implementation, not two.
+   */
+  const { wear, admitted, pool, forbidden, wearGaps, kept, rejectIds, critiqued } =
+    applyHerRules(owned, options);
+  // Kept pieces are always in the catalogue, whatever the ranking thinks.
+  const ranked = selectCandidates(pool, hints, options.limit ?? CATALOGUE_LIMIT);
+  const catalogue = [
+    ...kept,
+    ...ranked.filter((i) => !kept.some((k) => k.id === i.id)),
+  ];
+  if (critiqued) logCritique(kept.length, rejectIds.size, options.note);
   const descriptionChars = descriptionAllowance(catalogue.length);
 
   if (!catalogue.length) {
@@ -978,7 +1045,9 @@ export async function suggestOutfits(
       request: trimmed,
       outfits: [],
       warnings: [
-        owned.length
+        admitted && owned.length
+          ? `Nothing is tagged ${WEAR_TYPE_LABELS[wear as WearType]} yet.`
+          : owned.length
           ? "Nothing in your closet can be worn as part of an outfit yet."
           : "Your closet is empty — add a few pieces and the stylist can dress you from them.",
       ],
@@ -990,6 +1059,8 @@ export async function suggestOutfits(
       shortfall: null,
       usedFeedback: 0,
       exhausted: false,
+      wear,
+      wearGaps,
     };
   }
 
@@ -1009,13 +1080,16 @@ export async function suggestOutfits(
    */
   const excluded = new Set(options.exclude ?? []);
   const askedFor = excluded.size;
+  // A rerun with her feedback is checked as strictly as one with exclusions:
+  // a look missing a kept piece, or holding a rejected one, is asked again.
+  const retries = askedFor || critiqued || admitted ? EXCLUDE_RETRIES : 0;
   let outfits: StylistOutfit[] = [];
   let warnings: string[] = [];
   let shortfall: string | null = null;
 
   for (
     let attempt = 0;
-    attempt <= (askedFor ? EXCLUDE_RETRIES : 0);
+    attempt <= retries;
     attempt++
   ) {
     const response = await ask(excluded);
@@ -1030,7 +1104,11 @@ export async function suggestOutfits(
       response.parsed_output,
       catalogue,
       DEPTH_FACTS[depth].outfits,
+      { forbidden, required: kept.map((k) => k.id) },
     );
+    if (round.rejected) {
+      console.log(`[style] rejected=${round.rejected} reason=rules attempt=${attempt + 1}`);
+    }
     shortfall = response.parsed_output.shortfall?.trim() || null;
     warnings = round.warnings;
 
@@ -1048,7 +1126,14 @@ export async function suggestOutfits(
    * Only when he asked for another and there was none. A first ask that comes
    * back empty is a closet problem, and the warnings below already say so.
    */
-  const exhausted = askedFor > 0 && outfits.length === 0;
+  const exhausted = askedFor > 0 && outfits.length === 0 && !critiqued;
+
+  // Said, not silent: her rules can leave nothing that satisfies all of them.
+  if (!outfits.length && critiqued) {
+    warnings = [
+      "No look fitted everything you kept and ruled out. Un-keep a piece, or change the brief.",
+    ];
+  }
 
   /*
    * Only when the model had nothing to say for itself. A shortfall IS the
@@ -1066,11 +1151,13 @@ export async function suggestOutfits(
     outfits,
     warnings,
     consideredCount: catalogue.length,
-    closetSize: owned.length,
+    closetSize: pool.length,
     depth,
     shortfall,
     usedFeedback: notes.length,
     exhausted,
+    wear,
+    wearGaps,
   };
 
   function ask(skip: Set<string>) {
@@ -1101,11 +1188,11 @@ export async function suggestOutfits(
               // Volatile content, after the cache breakpoint: the closet changes
               // as pieces are added, and the request changes every time.
               type: "text" as const,
-              text: `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments they own):\n\n${catalogue
+              text: `${serialiseProfile(profile)}${serialiseWear(wear)}Their closet (${catalogue.length} of ${pool.length} garments they own${admitted ? " for this" : ""}):\n\n${catalogue
                 .map((item) => serialiseItem(item, descriptionChars))
                 .join(
                   "\n",
-                )}${serialiseWearNotes(notes)}${serialiseExclusions(skip)}\n\nWhat they asked for: "${trimmed}"\n\nDress them.`,
+                )}${serialiseWearNotes(notes)}${serialiseExclusions(skip)}\n\nWhat they asked for: "${trimmed}"${serialiseCritique(kept, options.note)}\n\nDress them.`,
             },
           ],
         },

@@ -237,6 +237,11 @@ export const items = sqliteTable(
      */
     labelAttempts: integer("label_attempts").notNull().default(0),
     labelTriedAt: integer("label_tried_at"),
+    /**
+     * "work" | "non_work" | "anytime" | null — what she wears it FOR. Null is
+     * "she hasn't said", never a default. Hers only; see migration 015.
+     */
+    wearType: text("wear_type"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**
@@ -402,3 +407,29 @@ export const labelAlerts = sqliteTable("label_alerts", {
   open: integer("open").notNull().default(1),
   detail: text("detail"),
 });
+
+/**
+ * What happens in the stylist, per version — see migration 017 and
+ * lib/stylist-events.ts. Counts and times only; no garment names, no text.
+ */
+export const stylistEvents = sqliteTable(
+  "stylist_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    accountId: text("account_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    version: text("version").notNull(),
+    event: text("event").notNull(),
+    round: integer("round").notNull().default(0),
+    looks: integer("looks").notNull().default(0),
+    keep: integer("keep").notNull().default(0),
+    reject: integer("reject").notNull().default(0),
+    ms: integer("ms").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("stylist_events_session_idx").on(t.sessionId, t.event),
+    index("stylist_events_version_idx").on(t.version, t.event, t.createdAt),
+  ],
+);
+

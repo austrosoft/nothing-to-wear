@@ -8,7 +8,7 @@ import {
   REASONS,
   WEAR_CHOICES,
 } from "@/lib/ai/stylist-alpha-types";
-import { WEAR_FILTER_READY } from "@/lib/ai/stylist-alpha-wear";
+import { recordStylistEvent, StylistSessionSchema } from "@/lib/stylist-events";
 import { stylistChoice } from "@/lib/stylist-version";
 import { createOutfit } from "@/lib/outfits/repo";
 import { getItem } from "@/lib/items/repo";
@@ -43,6 +43,7 @@ const Ask = {
   shown: z.array(z.string().max(400)).max(60).default([]),
   base: z.array(Id).max(12).optional(),
   further: z.boolean().default(false),
+  session: StylistSessionSchema.optional(),
 };
 
 const Body = z.discriminatedUnion("action", [
@@ -69,6 +70,7 @@ const Body = z.discriminatedUnion("action", [
     ours: z.number().int().min(0).max(12),
     rounds: z.number().int().min(1).max(200),
     seconds: z.number().int().min(0).max(24 * 3600),
+    session: StylistSessionSchema.optional(),
   }),
   z.object({
     action: z.literal("delight"),
@@ -91,14 +93,23 @@ export async function POST(request: Request) {
     if ((await stylistChoice()).version !== "alpha") throw new NotFoundError("Not found");
     const body = Body.parse(await request.json());
 
-    if ("wear" in body && body.wear !== "any" && !WEAR_FILTER_READY) {
-      return fail("The work/non-work filter is not available yet.", 422);
-    }
-
     if (body.action === "spread" || body.action === "round") {
-      spendModelCall(await currentAccountId(), "stylist");
-      return ok(
-        await alphaSuggest({
+      const accountId = await currentAccountId();
+      spendModelCall(accountId, "stylist");
+      /*
+       * Measured in Builder 2's stylist_events, tagged "alpha" by the client,
+       * so /admin compares the two stylists on one table. Counts only.
+       */
+      const session = body.session ? { ...body.session, version: "alpha" as const } : undefined;
+      if (body.action === "spread" && !body.further) {
+        await recordStylistEvent(accountId, session, "session.start");
+      } else {
+        await recordStylistEvent(accountId, session, "round.reaction", {
+          keep: body.memory.filter((m) => m.kind === "keep").length,
+          reject: body.memory.filter((m) => m.kind === "reject").length,
+        });
+      }
+      const answer = await alphaSuggest({
           kind: body.action,
           request: body.request,
           wear: body.wear,
@@ -106,8 +117,9 @@ export async function POST(request: Request) {
           shown: body.shown,
           base: body.base,
           further: body.further,
-        }),
-      );
+      });
+      await recordStylistEvent(accountId, session, "round.shown", { looks: answer.looks.length });
+      return ok(answer);
     }
 
     if (body.action === "swaps") {
@@ -129,6 +141,12 @@ export async function POST(request: Request) {
       source: "ai",
       pieces: pieces.map((p) => ({ itemId: p.itemId, slot: p.slot, styleNote: p.styleNote ?? null })),
     });
+    await recordStylistEvent(
+      await currentAccountId(),
+      body.session ? { ...body.session, version: "alpha" } : undefined,
+      "look.saved",
+      { looks: 1 },
+    );
     console.warn(
       `[alpha] saved ours=${Math.min(body.ours, pieces.length)}/${pieces.length} rounds=${body.rounds} secs=${body.seconds}`,
     );

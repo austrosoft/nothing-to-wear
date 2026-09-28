@@ -7,7 +7,7 @@ import { linkAnalysesToItem } from "./analyses";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
 import { fitForCategory } from "@/lib/taxonomy";
-import type { Category, ItemStatus, Season } from "@/lib/taxonomy";
+import type { Category, ItemStatus, Season, WearType } from "@/lib/taxonomy";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
 
 export interface ItemColor {
@@ -89,6 +89,12 @@ async function imageIdsFor(itemIds: string[]): Promise<Map<string, string[]>> {
 
 export interface ListFilters {
   category?: Category;
+  /**
+   * Garment types to admit, or "untagged" for the ones she has not said. The
+   * stylist passes the admitted list for a Work/Non-work request.
+   */
+  wearTypes?: readonly WearType[];
+  untaggedOnly?: boolean;
   status?: ItemStatus;
   /** Free-text query. Falsy means no text filter. */
   q?: string;
@@ -129,6 +135,8 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
     filters.status ? eq(t.items.status, filters.status) : undefined,
     matchedIds ? inArray(t.items.id, matchedIds) : undefined,
     filters.labelledOnly ? eq(t.items.labelState, "done") : undefined,
+    filters.wearTypes ? inArray(t.items.wearType, [...filters.wearTypes]) : undefined,
+    filters.untaggedOnly ? isNull(t.items.wearType) : undefined,
   ].filter((c) => c !== undefined);
 
   const rows = await db
@@ -260,6 +268,8 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
       notes: input.notes ?? null,
       care: input.care ?? null,
       styleDescription: input.styleDescription ?? null,
+      // Hers alone. Capture never passes it, so a new garment is "not said".
+      wearType: input.wearType ?? null,
       primaryImageId: input.primaryImageId ?? imageIds[0] ?? null,
       aiGenerated: input.aiGenerated ?? 0,
       labelState: input.labelState ?? "done",
@@ -392,6 +402,46 @@ export async function categoryCounts(): Promise<Record<string, number>> {
     .where(eq(t.items.accountId, accountId))
     .groupBy(t.items.category);
   return Object.fromEntries(rows.map((r) => [r.category, Number(r.n)]));
+}
+
+/**
+ * Sets (or clears) the wear type on many garments at once — the closet's
+ * Select mode. "Zadig" → select all → Work, in one request.
+ *
+ * NOT a review. It says nothing about whether the labels are right, so
+ * `reviewed_at`/`reviewed_via` are left alone: tagging forty garments as work
+ * must not silently mark forty sets of AI labels as endorsed.
+ *
+ * Scoped to her closet in the WHERE, so an id from somebody else's closet
+ * simply matches nothing.
+ */
+export async function setWearType(ids: string[], wearType: WearType | null): Promise<number> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const rows = await db
+    .update(t.items)
+    .set({ wearType, updatedAt: Math.floor(Date.now() / 1000) })
+    .where(and(eq(t.items.accountId, accountId), inArray(t.items.id, ids)))
+    .returning({ id: t.items.id });
+  console.log(`[items] wear-type account=${accountId} set=${wearType ?? "none"} count=${rows.length}`);
+  return rows.length;
+}
+
+/** How many garments carry each wear type, and how many she has not tagged. */
+export async function wearTypeCounts(): Promise<Record<WearType | "untagged", number>> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const rows = await db
+    .select({ wearType: t.items.wearType, n: sql<number>`count(*)` })
+    .from(t.items)
+    .where(eq(t.items.accountId, accountId))
+    .groupBy(t.items.wearType);
+  const out = { work: 0, non_work: 0, anytime: 0, untagged: 0 };
+  for (const r of rows) {
+    const key = (r.wearType ?? "untagged") as keyof typeof out;
+    if (key in out) out[key] += Number(r.n);
+  }
+  return out;
 }
 
 /** Turns a vision-pass result into a stored item awaiting user confirmation. */

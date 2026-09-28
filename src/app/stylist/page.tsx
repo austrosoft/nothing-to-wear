@@ -7,7 +7,6 @@ import { stylistChoice, type StylistChoice } from "@/lib/stylist-version";
 import VersionSwitch from "@/components/stylist-alpha/VersionSwitch";
 import AlphaHost from "@/components/stylist-alpha/AlphaHost";
 import { estimateSeconds } from "@/lib/ai/stylist-alpha";
-import { wearCounts } from "@/lib/ai/stylist-alpha-wear";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +27,13 @@ export default async function StylistPage() {
    * reading the choice fails for any reason, the answer is classic — the
    * alpha must never be the reason this page does not load.
    */
+  const wearCounts = {
+    any: owned.length,
+    // The same rule the stylist applies: Anytime counts for both.
+    work: owned.filter((i) => i.wearType === "work" || i.wearType === "anytime").length,
+    non_work: owned.filter((i) => i.wearType === "non_work" || i.wearType === "anytime").length,
+  };
+
   const choice: StylistChoice = await stylistChoice().catch(() => ({
     access: false,
     version: "classic" as const,
@@ -46,14 +52,19 @@ export default async function StylistPage() {
             <AlphaHost
               aiConfigured={isAIConfigured()}
               closetSize={owned.length}
+              wearCounts={wearCounts}
               boot={{
                 spreadSeconds: estimateSeconds("spread"),
                 roundSeconds: estimateSeconds("round"),
-                wearCounts: wearCounts(),
+                wearCounts,
               }}
             />
           ) : (
-            <StylistWorkbench aiConfigured={isAIConfigured()} closetSize={owned.length} />
+            <StylistWorkbench
+              aiConfigured={isAIConfigured()}
+              closetSize={owned.length}
+              wearCounts={wearCounts}
+            />
           )
         ) : (
           <EmptyCloset />

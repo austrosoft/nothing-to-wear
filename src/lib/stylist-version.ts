@@ -13,8 +13,9 @@ import { NotFoundError } from "@/lib/errors";
  * while the owner's grant stands. Revoking access therefore puts an account
  * back on classic without anyone having to remember a second column.
  */
-export const STYLIST_VERSIONS = ["classic", "alpha"] as const;
-export type StylistVersion = (typeof STYLIST_VERSIONS)[number];
+// One vocabulary with the measurement (stylist_events is tagged by version).
+export { STYLIST_VERSIONS, type StylistVersion } from "@/lib/stylist-events-shared";
+import type { StylistVersion } from "@/lib/stylist-events-shared";
 
 export interface StylistChoice {
   /** The owner has let this account see the switch. */

@@ -5,6 +5,7 @@
  * in the whole server.
  */
 import type { BoardItem } from "@/lib/render/types";
+import { WEAR_FILTERS, WEAR_TYPE_LABELS, type OutfitSlot, type WearFilter } from "@/lib/taxonomy";
 
 /** Round 1's spread, from close to what she wears to a real risk. */
 export const ALPHA_LEVELS = ["familiar", "stretch", "wild"] as const;
@@ -16,15 +17,16 @@ export const LEVEL_LABELS: Record<AlphaLevel, string> = {
 };
 
 /**
- * The work/non-work hard filter (stylist-05). The implementation is Builder
- * 2's and is imported, never copied — see `stylist-alpha-wear.ts`.
+ * The Work / Non-work hard filter (stylist-05). The vocabulary is taxonomy's
+ * and the rule is `applyHerRules` in stylist-rules.ts — one implementation,
+ * shared with classic.
  */
-export const WEAR_CHOICES = ["any", "work", "non_work"] as const;
-export type WearChoice = (typeof WEAR_CHOICES)[number];
+export const WEAR_CHOICES = WEAR_FILTERS;
+export type WearChoice = WearFilter;
 export const WEAR_CHOICE_LABELS: Record<WearChoice, string> = {
   any: "Any",
-  work: "Work",
-  non_work: "Non-work",
+  work: WEAR_TYPE_LABELS.work,
+  non_work: WEAR_TYPE_LABELS.non_work,
 };
 
 /**
@@ -119,6 +121,8 @@ export interface AlphaAnswer {
   ms: number;
   /** Nothing new was left to show. */
   exhausted: boolean;
+  /** Slots the wear filter left empty — said to her, never invented around. */
+  wearGaps: OutfitSlot[];
 }
 
 /** What the page hands the alpha on load. */
@@ -126,8 +130,8 @@ export interface AlphaBoot {
   /** Measured on this server, rounded UP. */
   spreadSeconds: number;
   roundSeconds: number;
-  /** Null until Builder 2's wear-type filter is live. */
-  wearCounts: Record<WearChoice, number> | null;
+  /** What each wear chip admits, for its count. */
+  wearCounts: Record<WearChoice, number>;
 }
 
 /** The same set of garments is the same look, whatever order they came in. */

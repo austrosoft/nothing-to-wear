@@ -13,7 +13,7 @@ import {
   serialiseWearNotes,
   validateOutfits,
 } from "./stylist";
-import { applyWearFilter } from "./stylist-alpha-wear";
+import { applyHerRules, serialiseWear } from "./stylist-rules";
 import {
   ALPHA_LEVELS,
   NUDGE_LABELS,
@@ -97,6 +97,8 @@ interface Pool {
   /** After the wear filter and every hard "no" — what may be proposed. */
   allowed: Item[];
   keeps: Item[];
+  /** Slots the wear filter left empty. */
+  wearGaps: OutfitSlot[];
 }
 
 function hardRules(memory: MemoryEntry[]) {
@@ -131,20 +133,23 @@ function itemNoun(item: Item): string {
  */
 async function pool(wear: WearChoice, memory: MemoryEntry[]): Promise<Pool> {
   const owned = await listItems({ status: "owned", limit: 2000, labelledOnly: true });
-  const inFilter = applyWearFilter(owned, wear).filter(
-    (item) => CATEGORY_TO_SLOT[item.category as Category],
-  );
   const rules = hardRules(memory);
-  const keeps = inFilter.filter((item) => rules.keep.has(item.id));
-  const allowed = inFilter.filter((item) => {
-    if (rules.keep.has(item.id)) return true; // a keep outranks a colour/category no
-    if (rules.reject.has(item.id)) return false;
+  /*
+   * The wear filter and keep / not-this are Builder 2's `applyHerRules`, the
+   * same implementation classic uses. The alpha adds only what classic has no
+   * words for: "no black today" and "no skirts today".
+   */
+  const her = applyHerRules(owned, { wear, keep: [...rules.keep], reject: [...rules.reject] });
+  const keepIds = new Set(her.kept.map((i) => i.id));
+  const allowed = her.pool.filter((item) => {
+    if (!CATEGORY_TO_SLOT[item.category as Category]) return false;
+    if (keepIds.has(item.id)) return true; // a keep outranks a colour/category no
     const colour = primaryColour(item);
     if (colour && rules.noColour.has(colour)) return false;
     if (rules.noCategory.has(itemNoun(item)) || rules.noCategory.has(item.category)) return false;
     return true;
   });
-  return { owned, allowed, keeps };
+  return { owned, allowed, keeps: her.kept, wearGaps: her.wearGaps };
 }
 
 /* ------------------------------------------------------------------ *
@@ -392,7 +397,7 @@ export interface AlphaAsk {
 
 export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const started = Date.now();
-  const { owned, allowed, keeps } = await pool(ask.wear, ask.memory);
+  const { owned, allowed, keeps, wearGaps } = await pool(ask.wear, ask.memory);
   const byId = new Map(owned.map((i) => [i.id, i]));
 
   const hints = deriveHints(ask.request);
@@ -403,7 +408,7 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const allowedIds = new Set(catalogue.map((i) => i.id));
 
   if (!catalogue.length) {
-    return { looks: [], shortfall: null, ms: 0, exhausted: false };
+    return { looks: [], shortfall: null, ms: 0, exhausted: false, wearGaps };
   }
 
   const [profile, notes, pairs] = await Promise.all([
@@ -473,7 +478,7 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   console.warn(
     `[alpha] ${ask.kind} looks=${looks.length} memory=${ask.memory.length} further=${ask.further ? "yes" : "no"} ms=${ms}`,
   );
-  return { looks, shortfall, ms, exhausted: looks.length === 0 && ask.shown.length > 0 };
+  return { looks, shortfall, ms, exhausted: looks.length === 0 && ask.shown.length > 0, wearGaps };
 
   function userText() {
     const base = ask.base?.length
@@ -494,7 +499,7 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
           ? "\n\nNone of the last three worked. Move FURTHER away from them than they were from each other — a cold round should jump, not creep. Give a spread of three."
           : "\n\nGive a spread of three: familiar, stretch, wild."
         : "\n\nThey liked this look. Stay close: change what they asked to change and not much else. Give one look.";
-    return `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments):\n\n${catalogue
+    return `${serialiseProfile(profile)}${serialiseWear(ask.wear)}Their closet (${catalogue.length} of ${owned.length} garments):\n\n${catalogue
       .map((i) => serialiseItem(i, chars))
       .join("\n")}${serialiseWearNotes(notes)}${serialiseMemory(ask.memory, byId)}${base}${avoid}\n\nHow they want to feel: "${ask.request}"${direction}`;
   }

@@ -4,6 +4,7 @@ import { Component, useState, type ReactNode } from "react";
 import StylistWorkbench from "@/components/StylistWorkbench";
 import AlphaStylist from "./AlphaStylist";
 import type { AlphaBoot } from "@/lib/ai/stylist-alpha-types";
+import type { WearFilter } from "@/lib/taxonomy";
 
 /**
  * The alpha, with classic underneath it.
@@ -21,10 +22,12 @@ import type { AlphaBoot } from "@/lib/ai/stylist-alpha-types";
 export default function AlphaHost({
   aiConfigured,
   closetSize,
+  wearCounts,
   boot,
 }: {
   aiConfigured: boolean;
   closetSize: number;
+  wearCounts: Record<WearFilter, number>;
   boot: AlphaBoot;
 }) {
   const [failed, setFailed] = useState(false);
@@ -38,13 +41,13 @@ export default function AlphaHost({
       >
         The alpha hit a problem. Showing the usual stylist.
       </p>
-      <StylistWorkbench aiConfigured={aiConfigured} closetSize={closetSize} />
+      <StylistWorkbench aiConfigured={aiConfigured} closetSize={closetSize} wearCounts={wearCounts} />
     </>
   );
 
   // No key: classic already explains that, and the fallback line would blame
   // the alpha for something that is not its fault.
-  if (!aiConfigured) return <StylistWorkbench aiConfigured={false} closetSize={closetSize} />;
+  if (!aiConfigured) return <StylistWorkbench aiConfigured={false} closetSize={closetSize} wearCounts={wearCounts} />;
   if (failed) return classic;
   return (
     <Boundary fallback={classic}>

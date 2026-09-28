@@ -81,6 +81,8 @@ await add("saved_unnamed", {
   labelState: "done",
   aiGenerated: 1,
   category: "top",
+  // Hers, and not something the repair may ever write (wear-01).
+  wearType: "work",
   colors: JSON.stringify(["black"]),
   reviewedVia: "edited",
   reviewedAt: now,
@@ -204,6 +206,7 @@ await ok("WHAT SHE CHANGED STAYS, WHAT SHE LEFT AT DEFAULT IS FILLED", async () 
   assert(after.category === "top", `her category became ${after.category}`);
   assert(after.colors === JSON.stringify(["black"]), `her colours became ${after.colors}`);
   assert(after.reviewedVia === "edited", "her endorsement was reset");
+  assert(after.wearType === "work", `her wear type became ${after.wearType}`);
   // Not hers: still at what capture wrote.
   assert(after.material === "cotton", "material left empty");
   assert(after.pattern === "ribbed", "pattern left empty");

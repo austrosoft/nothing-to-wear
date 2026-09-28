@@ -583,41 +583,43 @@ If it does not work, the angle regression is worse than I recorded it: not
 - **Warmth: unhide it on the add screen, and reconcile the two label sets?**
   Moves a visual baseline, so it waits on him.
 
-## alpha-01 parts 1 + 3 — Builder 3 status (28 Sep) — BUILT ON claude/alpha-stylist, NOT LIVE
+## alpha-01 parts 1 + 3 — Builder 3 status (28 Sep, 20:40) — MERGED WITH B2, NOT LIVE YET
 
-Not merged into claude/epic-bell-s9yydk: waiting on wear-01/stylist-05 (the
-merge gate), and the alpha's wear chips are dark until then.
+claude/alpha-stylist now contains origin/claude/epic-bell-s9yydk at fb96acd
+(wear-01, stylist-05/06, stylist_events 017). Not yet merged into the deploy
+branch: that waits on account `main` idle >5 min.
 
 **Part 1, the switch.** Migration 016 (`accounts.alpha_access`,
 `accounts.stylist_version`). Owner grants per account on /admin (row → "Alpha
 stylist" On/Off, `/api/admin/alpha`, 404 for non-owners). Granted accounts get
 "New stylist (alpha)" in the /stylist header (`/api/stylist-version`, 404
-without a grant). Revoking resets the choice to classic. Alpha failure (render
-or request) → classic with "The alpha hit a problem. Showing the usual
-stylist."; the switch stays on.
+without a grant). Revoking resets the choice to classic. An alpha failure
+(render or request) shows classic with "The alpha hit a problem. Showing the
+usual stylist."; the switch stays on. `StylistVersion` is B2's
+`stylist-events-shared.ts` — one vocabulary.
 
 **Part 3, alpha v1**, own files: `src/lib/ai/stylist-alpha*.ts`,
 `src/components/stylist-alpha/`, `/api/stylist-alpha`. Screens 1–8: feeling +
-chips → spread of three (Familiar/Stretch/Wild, quick model, measured seconds
-on the button) → board with keep / 3 swaps / not-this + tag reasons, ≤4 nudges
-the closet can satisfy, memory row applied to every round, gaveWay line →
-Make it yours (share ours) → Saved (rounds · time, what made it, wear today).
-Keep / reject / no-colour / no-category are enforced in code; "no" is
-session-only. classic's `stylist.ts` changed only by six `export` keywords.
+chips + Any · Work · Non-work → spread of three (Familiar/Stretch/Wild, quick
+model, measured seconds on the button) → board with keep / 3 swaps / not-this
++ tag reasons, ≤4 nudges the closet can satisfy, memory row (filter first)
+applied to every round, gaveWay line → Make it yours (share ours) → Saved.
 
-**Waiting on Builder 2, deliberately not copied:**
-- Wear filter: `src/lib/ai/stylist-alpha-wear.ts` is the single seam
-  (`WEAR_FILTER_READY = false`). It becomes a re-export of stylist-05's filter;
-  every look, swap and nudge already goes through it.
-- stylist-06 keep/reject helpers: the alpha enforces its own richer memory in
-  `alphaSuggest`; swap to B2's helpers where they fit once they land.
-- stylist_events (part 2): the alpha logs counts only
-  (`[alpha] spread|round|saved|delight …`) until 017 lands.
+**B2's code, imported, not copied:** the wear filter and keep/reject are
+`applyHerRules` (stylist-rules.ts), applied before candidate selection, so
+every look, swap candidate and nudge is filtered; `serialiseWear` in the
+prompt; the wear-gap card links to `/closet?select=1` like classic's. Events go
+to `stylist_events` tagged `alpha` (start, shown, reaction, saved, abandon via
+`/api/style/event`). The alpha adds only "no <colour>/<category> today".
+classic's `stylist.ts` differs from B2's only by six `export` keywords.
 
-**Verified:** `node testing/alpha.mjs` — 44 checks: upstream request and
-response of /api/style byte-identical across no-access / granted-classic /
-switched-to-alpha; flag-off /stylist HTML identical before grant and after
-revoke; source diff check; 404s; admin toggle reads back from the row; alpha
-end to end on a stub model incl. KEEP reaching the next prompt; fallback.
-`npm run check` green. `npm run visual`: stylist light/dark unchanged (closet
-differs 36.8%, same on the base code — pre-existing, not this branch).
+**Verified on the merged tree:** `node testing/alpha.mjs` — 55 checks, passed
+twice: /api/style upstream request + response byte-identical across no access
+/ granted-classic / switched-to-alpha; flag-off /stylist HTML identical before
+grant and after revoke; 404s; admin toggle; alpha end to end on a stub model;
+Work: model shown only work+anytime, swaps only work+anytime (Any as negative
+control), no nudge that needs a filtered piece, gap card for Non-work; events
+tagged alpha and none of B's classic ones. Fallback. `npm run check` green;
+B2's `work-filter.mjs` and `stylist-events.mts` pass. `npm run visual`:
+stylist differs 5% — B2's Work chips, baseline not re-taken (not mine to
+approve); closet 37-38% is pre-existing on the base.
