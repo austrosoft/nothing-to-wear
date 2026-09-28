@@ -901,6 +901,49 @@ read is marked `failed` rather than left pending — a spinner that never
 resolves is the version of this that makes the app look broken, which is the
 thing it exists to prevent.
 
+**`ai_generated` MUST NOT BE SET BEFORE A MODEL HAS WRITTEN.** `/api/capture`
+created garments with `aiGenerated: willLabel ? 1 : 0` — claiming AI authorship
+the instant the shutter closed. `markLabelFailed` branches on that flag, on the
+premise stated one paragraph down that a 1 means a model has SUCCEEDED at least
+once. So a garment whose FIRST read failed was filed as `done` rather than
+`failed`: still called "New piece", never read by anything, and sitting in the
+review deck looking labelled.
+
+Found when the Anthropic credits ran out mid-session on 28 Sept. Twenty-one
+garments were photographed in the fourteen minutes between 09:34:13Z and
+09:48:24Z and none was read. It is `applyLabel` that sets the flag, and only
+`applyLabel`.
+
+**AND FOURTEEN MINUTES OF TOTAL FAILURE LOGGED NOTHING.** The window had to be
+reconstructed from the ABSENCE of `[items] label` between two timestamps.
+Swallowing the PROMISE is correct and stays — nobody is awaiting it and an
+unhandled rejection takes the server down — but swallowing the OUTCOME is not.
+The catch in `analysis-queue.ts` now writes `[label] failed account= item=` with
+the reason.
+
+```bash
+CLOTHER_ACCOUNT=main npm run relabel          # DRY RUN — what was never read
+CLOTHER_ACCOUNT=main npm run relabel -- --run # spends money
+```
+
+**Its predicate is the whole design, and the obvious one is wrong.**
+`label_state IN ('pending','failed')` looks right and finds NONE of those 21 —
+they are `done` with `ai_generated = 1`, flags that say the opposite of what
+happened. So it asks the EVIDENCE: is there an `item_analyses` row covering this
+garment's photos? `recordAnalysis` writes one only after a model answers, so its
+absence is the one fact a wrong flag cannot fake. Matched on photos with the
+subset rule `linkAnalysesToItem` uses, because capture-path analyses carry a
+null `item_id`.
+
+It skips `confirmed` and `edited` and re-reads `opened` and `dismissed` —
+`reviewed_via`, never `reviewed_at`, because re-reading replaces labels and a
+glance is not an endorsement. It moves a garment back to `pending` first or
+`applyLabel` refuses and the money is spent for nothing.
+
+```bash
+npx tsx testing/label-failure.mjs   # no server, no key: a state machine and two conditions
+```
+
 **A FAILED RE-READ MUST NOT UNNAME A GARMENT THAT HAS A NAME.** Attaching a
 photo puts a piece back to `pending`, so one photographed three times is read
 three times; when read two failed, the card went amber and said "Needs a name"

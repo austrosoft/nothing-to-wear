@@ -78,6 +78,21 @@ async function run(imageIds: string[], options: StartOptions): Promise<AnalysisR
      */
     const waiting = await pendingItemForImages(imageIds, options.accountId);
     if (waiting) await markLabelFailed(waiting, options.accountId);
+    /*
+     * AND IT SAYS SO. Fourteen minutes of total labelling failure — every call
+     * rejected, twenty-one garments left unnamed — produced NOT ONE LINE in
+     * production. The window had to be reconstructed from the ABSENCE of
+     * `[items] label`, by noticing a gap between two timestamps.
+     *
+     * Swallowing the PROMISE is correct and stays: nobody is listening, and an
+     * unhandled rejection would take the server down. Swallowing the OUTCOME is
+     * not. This is the one place that knows a paid call failed, so it is the
+     * place that has to write it down.
+     */
+    console.error(
+      `[label] failed account=${options.accountId} item=${waiting ?? "none"}`,
+      err instanceof Error ? err.message : String(err),
+    );
     throw err;
   }
 

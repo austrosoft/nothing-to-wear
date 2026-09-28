@@ -75,7 +75,24 @@ export async function POST(request: Request) {
          */
         name: "New piece",
         labelState: willLabel ? "pending" : "failed",
-        aiGenerated: willLabel ? 1 : 0,
+        /*
+         * ZERO UNTIL A MODEL HAS ACTUALLY WRITTEN SOMETHING. This was
+         * `willLabel ? 1 : 0` — claiming the label was AI-generated at the
+         * moment the shutter closed, before any model had seen the photo —
+         * and it broke the invariant `markLabelFailed` depends on.
+         *
+         * That function reads `case when ai_generated = 1 then 'done' else
+         * 'failed' end`, on the documented premise that a 1 means "a model has
+         * successfully named this piece at some point" (it is set by
+         * `applyLabel`). With the flag set optimistically here, a garment whose
+         * FIRST read failed was marked `done` rather than `failed`: still
+         * called "New piece", never read by anything, and sitting in the review
+         * deck as though a model had labelled it.
+         *
+         * `applyLabel` sets it to 1 on success, which is the only place that
+         * should.
+         */
+        aiGenerated: 0,
       },
       imageIds,
     );

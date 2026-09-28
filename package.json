@@ -14,7 +14,8 @@
     "visual:server": "CLOTHER_DATA_DIR=/tmp/clother-visual CLOTHER_INVITE_CODE=test-invite CLOTHER_VERSION=visual-baseline next dev -p 3400",
     "visual": "node scripts/visual.mjs",
     "recut": "CLOTHER_ACCOUNT=main tsx scripts/recut.ts",
-    "guard:cutout": "CLOTHER_ACCOUNT=main tsx scripts/cutout-isolation.mts"
+    "guard:cutout": "CLOTHER_ACCOUNT=main tsx scripts/cutout-isolation.mts",
+    "relabel": "CLOTHER_ACCOUNT=${CLOTHER_ACCOUNT:-main} tsx scripts/relabel.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.126.0",
