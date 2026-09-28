@@ -17,13 +17,21 @@ Watcher: session_011EiqvSXQexTHBVERyJ5jYT.
 | 44e0e3a | `lib/ai/stylist-rules.ts`: one Work filter and one keep/reject, for Builder 3 to import | 20:09Z |
 | 6a52c88 | MODEL default `claude-opus-5-5`, QUICK_MODEL `claude-sonnet-5-5` | 20:16Z |
 | fb96acd | stylist_events (017), `lib/stylist-events.ts` + `-shared.ts`, /admin Stylist table | 20:16Z |
-| d957c6c | cost-01: model_calls (018), `metered()` in `lib/ai/usage.ts`, PRICES in client.ts, /admin Cost | pushed 20:22Z, verifying |
+| d957c6c | cost-01: model_calls (018), `metered()` in `lib/ai/usage.ts`, PRICES in client.ts, /admin Cost | 20:24Z (018 applied) |
+| a7a9715 | wear-02 data: `wear_type_source` (019), every garment Anytime by default, her tags marked `her` | 21:39Z, deploy 6e892c01 |
+| 379003a | wear-02 UI: Worn for segmented under Name; stylist "For" segmented (`WearFor`, shared with the alpha), hidden until she tags; Select in the closet header, two-decision bar, Reset, Undo | 21:39Z, deploy 6e892c01 |
 
 **Open, and not claimed as done:**
 - **The model switch has not been proven by a real call yet.** This container
   has no API key. The first real label or stylist answer after 20:16Z is the
   proof; Quick/Deep latency (DEPTH_FACTS.seconds) gets re-read from those.
-- DEPTH_FACTS.seconds is unchanged until measured.
+- DEPTH_FACTS.seconds is unchanged until measured. Still no real label or
+  stylist call as of 21:27Z; next look 22:28Z.
+- **wear-02 rollback:** revert 379003a alone for the UI. 019 is additive and
+  safe to keep: 415a48f was run against a 019 database and every route
+  answered 200; older code writes `wear_type` NULL, which reads as Anytime.
+- Migrations 015 to 019 are applied in production. 019 is mine; the next
+  free number is 020.
 
 **For Builder 3 (claude/alpha-stylist), import rather than copy:**
 - Work filter + keep/reject/note: `applyHerRules`, `serialiseWear`,
@@ -34,7 +42,9 @@ Watcher: session_011EiqvSXQexTHBVERyJ5jYT.
   client-safe in `@/lib/stylist-events-shared`.
 - Cost: wrap each call in `metered(accountId, "style_alpha", model, () => ...)`
   from `@/lib/ai/usage`.
-- Migrations: 016 is yours; 015, 017 and 018 are applied in production.
+- Migrations: 016 is yours; 015, 017, 018 and 019 are applied in production.
+- The Work filter control is `WearFor` (`@/components/WearFor`), and its
+  counts are `WearCounts` from taxonomy — `tagged` hides it until she tags.
 
 **Deploy rule in use:** push only when the phone's last request is more than
 5 minutes old (Railway http log). Every push redeploys, docs included.
