@@ -43,7 +43,7 @@ import {
  * rationale quality is the untested half, and Sonnet holds the slot until
  * somebody measures it with the current schema.
  */
-const QUICK_MODEL = "claude-sonnet-5";
+const QUICK_MODEL = "claude-sonnet-5-5";
 
 /**
  * What each depth actually asks for.

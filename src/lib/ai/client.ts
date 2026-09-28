@@ -15,10 +15,10 @@ import Anthropic, {
  * Every Claude call in the app goes through here so model choice and key
  * resolution live in one place.
  *
- * `CLOTHER_MODEL` overrides the model — set it to `claude-sonnet-5` to cut the
+ * `CLOTHER_MODEL` overrides the model — set it to `claude-sonnet-5-5` to cut the
  * per-photo cost of bulk closet tagging.
  */
-export const MODEL = process.env.CLOTHER_MODEL ?? "claude-opus-5";
+export const MODEL = process.env.CLOTHER_MODEL ?? "claude-opus-5-5";
 
 export class AINotConfiguredError extends Error {
   constructor() {

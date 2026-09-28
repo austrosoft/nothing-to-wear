@@ -42,7 +42,7 @@ patterns and outfit slots are defined once there and imported everywhere — UI 
 AI prompts, and validation all read from it. Do not hardcode these lists anywhere else.
 
 **Claude calls go through `src/lib/ai/client.ts`.** It owns model selection
-(`CLOTHER_MODEL`, default `claude-opus-5`) and key resolution. Use
+(`CLOTHER_MODEL`, default `claude-opus-5-5`) and key resolution. Use
 `client.messages.parse()` with `zodOutputFormat` for anything structured — never
 parse JSON out of free text.
 
