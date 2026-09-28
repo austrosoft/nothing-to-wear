@@ -1267,5 +1267,7 @@ function toFormValues(a: GarmentAnalysis): ItemFormValues {
     status: "owned",
     notes: "",
     styleDescription: a.styleDescription,
+    // Never from the model: what a garment is FOR is hers to say.
+    wearType: "",
   };
 }

@@ -1,0 +1,15 @@
+-- What a garment is FOR: work, not work, or either.
+--
+-- Dominik, 28 Sep, from watching her use the app: "she has clothes for
+-- specific occasions, and when she later looks for work — there is strict
+-- restriction on what she can wear. Conversely during normal times she may not
+-- want to wear work clothes… and then there is anytime which is either time
+-- goes." She had been typing "use Zadig and Voltaire only, that is my work
+-- clothes" into the stylist prompt, because nothing else could say it.
+--
+-- NULLABLE WITH NO DEFAULT, on purpose. Null means "she has not said", and it
+-- must stay distinguishable from an answer: a default of 'anytime' would put
+-- every untagged garment into her work outfits, which is the bug this exists
+-- to stop. It is hers alone. The labeller does not guess it, capture does not
+-- set it, and the outage repair (applyToUnedited) never writes it.
+ALTER TABLE items ADD COLUMN wear_type TEXT;

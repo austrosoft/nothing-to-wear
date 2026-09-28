@@ -21,7 +21,16 @@ export default async function StylistPage() {
       <PageHeader title="Stylist" subtitle="Dressed from what you own" />
       <Screen>
         {owned.length > 0 ? (
-          <StylistWorkbench aiConfigured={isAIConfigured()} closetSize={owned.length} />
+          <StylistWorkbench
+            aiConfigured={isAIConfigured()}
+            closetSize={owned.length}
+            wearCounts={{
+              any: owned.length,
+              // The same rule the stylist applies: Anytime counts for both.
+              work: owned.filter((i) => i.wearType === "work" || i.wearType === "anytime").length,
+              non_work: owned.filter((i) => i.wearType === "non_work" || i.wearType === "anytime").length,
+            }}
+          />
         ) : (
           <EmptyCloset />
         )}

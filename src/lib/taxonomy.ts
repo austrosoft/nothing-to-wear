@@ -120,6 +120,33 @@ export const ITEM_STATUSES = ["owned", "laundry", "stored", "wishlist", "archive
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 /**
+ * What a garment is FOR. Hers alone: nothing the app writes on her behalf sets
+ * it, and null ("she hasn't said") is not the same as any of these.
+ *
+ * The stylist filter reads this as a HARD rule: Work means work + anytime,
+ * Non-work means non_work + anytime, and untagged garments appear only under
+ * Any.
+ */
+export const WEAR_TYPES = ["work", "non_work", "anytime"] as const;
+export type WearType = (typeof WEAR_TYPES)[number];
+
+export const WEAR_TYPE_LABELS: Record<WearType, string> = {
+  work: "Work",
+  non_work: "Non-work",
+  anytime: "Anytime",
+};
+
+/** Which garment types a stylist filter admits. `any` admits everything, untagged included. */
+export const WEAR_FILTERS = ["any", "work", "non_work"] as const;
+export type WearFilter = (typeof WEAR_FILTERS)[number];
+
+export function wearTypesFor(filter: WearFilter): readonly WearType[] | null {
+  if (filter === "work") return ["work", "anytime"];
+  if (filter === "non_work") return ["non_work", "anytime"];
+  return null;
+}
+
+/**
  * How far the AI has got with a garment. Not to be confused with ITEM_STATUSES,
  * which is where the piece is in her life — a garment can be `owned` and still
  * be `pending`.

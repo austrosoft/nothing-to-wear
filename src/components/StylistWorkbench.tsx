@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
+import { ShortText } from "@/components/LongText";
+import { WEAR_TYPE_LABELS, type OutfitSlot, type WearFilter } from "@/lib/taxonomy";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
 import {
   DEEPER,
@@ -32,6 +34,37 @@ const EXAMPLES = [
   "something smart, a meeting",
 ];
 
+/**
+ * "What was off?" — four taps for the four things said most, and free text
+ * for the rest. Deliberately short: a chip is a label, not a sentence.
+ */
+const OFF_CHIPS = ["Too formal", "Too casual", "Wrong colours", "Too warm"];
+
+/** Keep → Not this → neutral, one tap each. */
+type Mark = "keep" | "reject";
+
+/**
+ * Everything she has said about looks for ONE request, carried across every
+ * rerun of it — Try another, the deeper question, Surprise me — until the
+ * brief or the Work filter changes. A ref, like `shown`: nothing renders from
+ * it, and losing it on reload is fine.
+ */
+interface Critique {
+  request: string;
+  wear: WearFilter;
+  keep: Set<string>;
+  reject: Set<string>;
+  notes: string[];
+}
+
+const newCritique = (request: string, wear: WearFilter): Critique => ({
+  request,
+  wear,
+  keep: new Set(),
+  reject: new Set(),
+  notes: [],
+});
+
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 interface SaveInfo {
@@ -43,10 +76,20 @@ interface SaveInfo {
 export default function StylistWorkbench({
   aiConfigured,
   closetSize,
+  wearCounts,
 }: {
   aiConfigured: boolean;
   closetSize: number;
+  /** What each filter chip admits: Any = all, Work = work + anytime, … */
+  wearCounts: Record<WearFilter, number>;
 }) {
+  /** Stays set across Try another and every rerun; see `Critique`. */
+  const [wear, setWear] = useState<WearFilter>("any");
+  /** Her marks on the pieces of the looks on screen now. */
+  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const [offChips, setOffChips] = useState<string[]>([]);
+  const [offText, setOffText] = useState("");
+  const critique = useRef<Critique>(newCritique("", "any"));
   const [request, setRequest] = useState("");
   const [loading, setLoading] = useState<StylistDepth | null>(null);
   const [result, setResult] = useState<StylistResult | null>(null);
@@ -86,9 +129,39 @@ export default function StylistWorkbench({
     fresh = false,
     /** Ask for something other than what has already been shown. */
     another = false,
+    /**
+     * A rerun of the brief on screen (Try another, deeper, Surprise me): her
+     * marks and "What was off?" go with it, and stay for every later rerun.
+     * A submit from the composer is a new request and starts clean.
+     */
+    rerun = false,
   ) {
     const trimmed = vibe.trim();
     if (!trimmed || loading) return;
+
+    const same =
+      rerun && trimmed === critique.current.request && wear === critique.current.wear;
+    if (!same) {
+      critique.current = newCritique(trimmed, wear);
+    } else {
+      // The marks on the look being judged are the latest word on those
+      // pieces; anything she said about earlier looks still stands.
+      for (const [id, mark] of Object.entries(marks)) {
+        if (mark === "keep") {
+          critique.current.keep.add(id);
+          critique.current.reject.delete(id);
+        } else {
+          critique.current.reject.add(id);
+          critique.current.keep.delete(id);
+        }
+      }
+      for (const piece of result?.outfits.flatMap((o) => o.pieces) ?? []) {
+        if (!marks[piece.itemId]) critique.current.keep.delete(piece.itemId);
+      }
+      const said = [...offChips, offText.trim()].filter(Boolean).join(", ");
+      if (said && !critique.current.notes.includes(said)) critique.current.notes.push(said);
+    }
+    const c = critique.current;
 
     /*
      * WHAT HAS ALREADY BEEN SHOWN, FOR THIS BRIEF.
@@ -104,10 +177,10 @@ export default function StylistWorkbench({
      * afternoon and start refusing correct answers.
      */
     const seen =
-      another && trimmed === shown.current.request
+      another && same && trimmed === shown.current.request
         ? shown.current.signatures
         : [];
-    if (!another || trimmed !== shown.current.request) {
+    if (!another || !same || trimmed !== shown.current.request) {
       shown.current = { request: trimmed, signatures: [] };
     }
 
@@ -127,7 +200,20 @@ export default function StylistWorkbench({
         depth,
         fresh,
         exclude: seen,
+        wear,
+        keep: [...c.keep],
+        reject: [...c.reject],
+        note: c.notes.length ? c.notes.join("; ").slice(0, 500) : undefined,
       });
+      // The next look starts with what she kept already marked, so a Keep
+      // she made two looks ago is visible — and undoable — on this one.
+      const carried: Record<string, Mark> = {};
+      for (const o of data.outfits) {
+        for (const p of o.pieces) if (c.keep.has(p.itemId)) carried[p.itemId] = "keep";
+      }
+      setMarks(carried);
+      setOffChips([]);
+      setOffText("");
       // Deduped: a deep answer can legitimately hold two looks built from the
       // same pieces in different slots, and sending one signature three times
       // only pads the prompt it is meant to steer.
@@ -285,6 +371,34 @@ export default function StylistWorkbench({
         </button>
       )}
 
+      {/*
+        WORK OR NOT, SAID BEFORE ASKING. She had been typing "use Zadig and
+        Voltaire only, that is my work clothes" into the prompt, because nothing
+        else could say it. This is a hard filter, not a hint — see
+        `suggestOutfits` — and it stays set across every rerun. The count is on
+        the chip so a Work with 3 garments behind it is not a surprise.
+      */}
+      <div className="mt-2.5 flex flex-wrap gap-2" role="radiogroup" aria-label="Work or not">
+        {(["any", "work", "non_work"] as const).map((w) => {
+          const on = wear === w;
+          return (
+            <button
+              key={w}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-wear-filter={w}
+              disabled={Boolean(loading)}
+              onClick={() => setWear(w)}
+              className={`chip tap ${on ? "chip-on" : ""}`}
+            >
+              {w === "any" ? "Any" : WEAR_TYPE_LABELS[w]}
+              <span className="ml-1.5 tabular-nums opacity-60">{wearCounts[w]}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {notConfigured && !loading && <NeedsKey />}
 
       {!notConfigured && !loading && !result && !error && (
@@ -367,6 +481,30 @@ export default function StylistWorkbench({
             </div>
           )}
 
+          {/*
+            THE FILTER LEFT A SLOT EMPTY. Said, and linked to the fix, rather
+            than letting the model invent around a gap it cannot fill.
+          */}
+          {/* Optional-chained: an answer from a server older than this
+              screen (mid-deploy) has no wearGaps, and must not crash it. */}
+          {(result.wearGaps?.length ?? 0) > 0 && result.wear && result.wear !== "any" && (
+            <div className="card border-l-4 border-l-attention px-3.5 py-3" data-testid="wear-gaps">
+              <p className="text-[14px] font-semibold leading-snug">
+                No {WEAR_TYPE_LABELS[result.wear].toLowerCase()}{" "}
+                {listSlots(result.wearGaps)} tagged yet
+              </p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                Looks can only use what you have tagged {WEAR_TYPE_LABELS[result.wear]} or Anytime.
+              </p>
+              <Link
+                href={`/closet?select=1${result.wearGaps.length === 1 ? `&category=${result.wearGaps[0]}` : ""}`}
+                className="tap mt-1 inline-flex items-center text-[13px] font-medium text-accent"
+              >
+                Tag some in the closet
+              </Link>
+            </div>
+          )}
+
           {result.outfits.length > 0 && (
             <p className="text-[12px] leading-tight text-muted">
               {result.outfits.length}{" "}
@@ -411,7 +549,7 @@ export default function StylistWorkbench({
               */}
               <Chip
                 onClick={() =>
-                  void ask(result.request, result.depth, false, true)
+                  void ask(result.request, result.depth, false, true, true)
                 }
               >
                 Try another
@@ -427,7 +565,7 @@ export default function StylistWorkbench({
                 (option) => (
                   <Chip
                     key={option}
-                    onClick={() => void ask(result.request, option)}
+                    onClick={() => void ask(result.request, option, false, false, true)}
                   >
                     {DEPTH_FACTS[option].label} · about{" "}
                     {DEPTH_FACTS[option].seconds} seconds
@@ -442,7 +580,7 @@ export default function StylistWorkbench({
               */}
               {result.usedFeedback > 0 && (
                 <Chip
-                  onClick={() => void ask(result.request, result.depth, true)}
+                  onClick={() => void ask(result.request, result.depth, true, false, true)}
                 >
                   Surprise me
                 </Chip>
@@ -471,9 +609,69 @@ export default function StylistWorkbench({
                 outfit={outfit}
                 save={saves[key] ?? { state: "idle" }}
                 onSave={() => void save(outfit, key)}
+                marks={marks}
+                onCycle={(itemId) =>
+                  setMarks((current) => {
+                    const next = { ...current };
+                    const was = current[itemId];
+                    if (!was) next[itemId] = "keep";
+                    else if (was === "keep") next[itemId] = "reject";
+                    else delete next[itemId];
+                    return next;
+                  })
+                }
               />
             );
           })}
+
+          {/*
+            WHAT WAS OFF — optional, and only on a look. Tapping a piece above
+            says keep or not; this says why. It all goes with Try another, and
+            it stays for every rerun of this brief rather than only the next.
+            The free text opens on its own screen like every text field here.
+          */}
+          {result.outfits.length > 0 && (
+            <div className="card space-y-2.5 p-4" data-testid="what-was-off">
+              <p className="text-[13px] font-medium">What was off?</p>
+              <div className="flex flex-wrap gap-2">
+                {OFF_CHIPS.map((chip) => {
+                  const on = offChips.includes(chip);
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      aria-pressed={on}
+                      className={`chip tap ${on ? "chip-on" : ""}`}
+                      onClick={() =>
+                        setOffChips((current) =>
+                          on ? current.filter((c) => c !== chip) : [...current, chip],
+                        )
+                      }
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+              <ShortText
+                id="what-was-off"
+                label="In your words"
+                value={offText}
+                placeholder="e.g. the shoes are too much"
+                onChange={setOffText}
+              />
+              {(Object.keys(marks).length > 0 || offChips.length > 0 || offText.trim()) && (
+                <button
+                  type="button"
+                  className="btn-block"
+                  data-testid="try-with-feedback"
+                  onClick={() => void ask(result.request, result.depth, false, true, true)}
+                >
+                  Try another with this
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Deferred to the shortfall when there is one: that sentence already
               says why there is nothing here, in terms of her closet rather than
@@ -511,10 +709,14 @@ function ProposalCard({
   outfit,
   save,
   onSave,
+  marks,
+  onCycle,
 }: {
   outfit: StylistOutfit;
   save: SaveInfo;
   onSave: () => void;
+  marks: Record<string, Mark>;
+  onCycle: (itemId: string) => void;
 }) {
   return (
     <article className="card overflow-hidden">
@@ -554,24 +756,59 @@ function ProposalCard({
             the chips instead would keep the shape and break the sentences
             mid-phrase, which is worse than either. */}
         <ul className="space-y-1.5">
-          {outfit.pieces.map((piece) => (
-            <li
-              key={`${piece.itemId}-${piece.slot}`}
-              className="flex gap-2 text-[13px] leading-snug"
-            >
-              <span
-                className="mt-[7px] size-1 shrink-0 rounded-full bg-muted"
-                aria-hidden
-              />
-              <span className="min-w-0">
-                <span className="font-medium">{piece.name}</span>
-                {piece.styleNote && (
-                  <span className="text-muted"> — {piece.styleNote}</span>
-                )}
-              </span>
-            </li>
-          ))}
+          {/*
+            TAP A PIECE: Keep → Not this → neutral. A Keep gets a check and has
+            to be in every look from now on; a Not this is dimmed and never
+            comes back for this brief. The whole row is the target, so it is a
+            thumb's width, not a 20px icon.
+          */}
+          {outfit.pieces.map((piece) => {
+            const mark = marks[piece.itemId];
+            return (
+              <li key={`${piece.itemId}-${piece.slot}`}>
+                <button
+                  type="button"
+                  data-piece={piece.itemId}
+                  data-mark={mark ?? "none"}
+                  aria-label={`${piece.name}: ${
+                    mark === "keep" ? "kept" : mark === "reject" ? "not this" : "no verdict"
+                  }. Tap to change.`}
+                  onClick={() => onCycle(piece.itemId)}
+                  className="flex min-h-11 w-full items-start gap-2 rounded-lg py-1 text-left text-[13px] leading-snug active:bg-sunk"
+                >
+                  <span
+                    aria-hidden
+                    className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full ${
+                      mark === "keep"
+                        ? "bg-accent text-accent-ink"
+                        : "ring-1 ring-edge"
+                    }`}
+                  >
+                    {mark === "keep" && (
+                      <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m5 13 4 4 10-10" />
+                      </svg>
+                    )}
+                  </span>
+                  {/* The GARMENT dims, not the verdict: "Not this" is the thing
+                      that varies, so it must stay readable. */}
+                  <span className={`min-w-0 flex-1 ${mark === "reject" ? "opacity-40" : ""}`}>
+                    <span className={`font-medium ${mark === "reject" ? "line-through" : ""}`}>
+                      {piece.name}
+                    </span>
+                    {piece.styleNote && (
+                      <span className="text-muted"> — {piece.styleNote}</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[11px] font-semibold text-ink">
+                    {mark === "keep" ? "Keep" : mark === "reject" ? "Not this" : ""}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
+        <p className="text-[11px] text-muted">Tap a piece: keep it, or not this.</p>
 
         {save.state === "saved" ? (
           <Link href={`/outfits/${save.outfitId}`} className="btn-block">
@@ -805,4 +1042,12 @@ async function post<T>(body: unknown): Promise<T> {
 
 function message(err: unknown) {
   return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+/** "shoes", "tops or shoes" — how the empty slots read in a sentence. */
+function listSlots(slots: OutfitSlot[]): string {
+  const words = slots.map((slot) =>
+    slot === "top" ? "tops" : slot === "bottom" ? "bottoms" : slot === "dress" ? "dresses" : slot,
+  );
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words[0];
 }

@@ -6,7 +6,7 @@ import { suggestOutfits } from "@/lib/ai/stylist";
 import { STYLIST_DEPTHS, DEFAULT_DEPTH } from "@/lib/ai/depths";
 import { createOutfit } from "@/lib/outfits/repo";
 import { getItem } from "@/lib/items/repo";
-import { OUTFIT_SLOTS } from "@/lib/taxonomy";
+import { OUTFIT_SLOTS, WEAR_FILTERS } from "@/lib/taxonomy";
 
 export const runtime = "nodejs";
 // Reasoning over a whole closet takes longer than a vision pass on one photo.
@@ -35,6 +35,15 @@ const SuggestSchema = z.object({
    * and a closet cannot produce hundreds of distinct wearable sets anyway.
    */
   exclude: z.array(z.string().max(400)).max(40).default([]),
+  /** Any / Work / Non-work — a hard filter she states. See `suggestOutfits`. */
+  wear: z.enum(WEAR_FILTERS).default("any"),
+  /**
+   * Her verdict on the looks already shown for this brief, accumulated by the
+   * screen over every rerun: kept pieces must appear, rejected ones never do.
+   */
+  keep: z.array(z.string().min(1).max(40)).max(12).default([]),
+  reject: z.array(z.string().min(1).max(40)).max(200).default([]),
+  note: z.string().trim().max(500).optional(),
 });
 
 const SaveSchema = z.object({
@@ -78,6 +87,10 @@ export async function POST(request: Request) {
           depth: body.depth,
           fresh: body.fresh,
           exclude: body.exclude,
+          wear: body.wear,
+          keep: body.keep,
+          reject: body.reject,
+          note: body.note,
         }),
       );
     }

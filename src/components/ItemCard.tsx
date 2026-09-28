@@ -1,20 +1,64 @@
 import Link from "next/link";
 import { imageUrl } from "@/lib/images/url";
-import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
+import { CATEGORY_LABELS, WEAR_TYPE_LABELS, type Category, type WearType } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
 
 /**
  * Two of these fit across a 430px screen. The text block is two tight lines —
  * every extra line costs a whole row of the grid.
  */
-export default function ItemCard({ item }: { item: Item }) {
+export default function ItemCard({
+  item,
+  select,
+}: {
+  item: Item;
+  /**
+   * The closet's Select mode. The card becomes a toggle rather than a link —
+   * a tap that opened the garment while she was picking forty of them would
+   * throw the selection away. Only usable from a client component.
+   */
+  select?: { on: boolean; onToggle: () => void };
+}) {
   const imageId = item.primaryImageId ?? item.imageIds[0];
+  const body = <CardBody item={item} imageId={imageId} selected={select?.on} />;
+
+  if (select) {
+    return (
+      <button
+        type="button"
+        aria-pressed={select.on}
+        data-item-id={item.id}
+        onClick={select.onToggle}
+        className={`card block w-full overflow-hidden text-left active:opacity-70 ${
+          select.on ? "ring-2 ring-accent" : ""
+        }`}
+      >
+        {body}
+      </button>
+    );
+  }
 
   return (
     <Link
       href={`/closet/${item.id}`}
       className="card block overflow-hidden active:opacity-70"
     >
+      {body}
+    </Link>
+  );
+}
+
+function CardBody({
+  item,
+  imageId,
+  selected,
+}: {
+  item: Item;
+  imageId: string | undefined;
+  selected?: boolean;
+}) {
+  return (
+    <>
       <div className="relative aspect-square bg-sunk">
         {imageId ? (
           // Plain <img>: renditions are already sized and encoded by sharp, and
@@ -80,6 +124,20 @@ export default function ItemCard({ item }: { item: Item }) {
             Check
           </span>
         ) : null}
+        {selected !== undefined && (
+          <span
+            aria-hidden
+            className={`absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full ring-1 ${
+              selected ? "bg-accent text-accent-ink ring-accent" : "bg-surface/90 ring-edge"
+            }`}
+          >
+            {selected && (
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+                <path d="m5 13 4 4 10-10" />
+              </svg>
+            )}
+          </span>
+        )}
       </div>
 
       <div className="px-2.5 py-2">
@@ -101,9 +159,11 @@ export default function ItemCard({ item }: { item: Item }) {
           ))}
           <span className="truncate text-[11px] text-muted">
             {CATEGORY_LABELS[item.category as Category]}
+            {/* Said on the card so Select mode shows what is already tagged. */}
+            {item.wearType ? ` · ${WEAR_TYPE_LABELS[item.wearType as WearType]}` : ""}
           </span>
         </div>
       </div>
-    </Link>
+    </>
   );
 }

@@ -3,17 +3,41 @@ import ItemCard from "@/components/ItemCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import ClosetSwitch, { currentClosetName } from "@/components/ClosetSwitch";
 import PendingWatcher from "@/components/PendingWatcher";
-import { categoryCounts, closetProgress, listItems } from "@/lib/items/repo";
-import { CATEGORIES, CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
+import SelectGrid from "@/components/SelectGrid";
+import { categoryCounts, closetProgress, listItems, wearTypeCounts } from "@/lib/items/repo";
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  WEAR_TYPE_LABELS,
+  WEAR_TYPES,
+  type Category,
+  type WearType,
+} from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: Promise<{ q?: string; category?: string; state?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    category?: string;
+    state?: string;
+    wear?: string;
+    select?: string;
+  }>;
 }
 
 export default async function ClosetPage({ searchParams }: Props) {
-  const { q, category, state } = await searchParams;
+  const { q, category, state, wear: wearParam, select } = await searchParams;
+  /*
+   * What a garment is FOR, as a filter — and "untagged", so she can find the
+   * ones she has not said yet. Select mode rides the same URL so the stylist
+   * can link straight into it ("no work shoes tagged — tag some").
+   */
+  const wear: WearType | "untagged" | undefined =
+    wearParam === "untagged" || WEAR_TYPES.includes(wearParam as WearType)
+      ? (wearParam as WearType | "untagged")
+      : undefined;
+  const selecting = select === "1";
   /*
    * The one state view left, and it is not a duplicate of anything: labels she
    * cleared with "Dismiss all" and has never read. Reached from /review, which
@@ -29,11 +53,18 @@ export default async function ClosetPage({ searchParams }: Props) {
   const stateFilter = state === "unseen" ? state : undefined;
   const active = CATEGORIES.includes(category as Category) ? (category as Category) : undefined;
 
-  const [all, counts, progress] = await Promise.all([
-    listItems({ q, category: active }),
+  const [all, counts, progress, wearCounts] = await Promise.all([
+    listItems({
+      q,
+      category: active,
+      wearTypes: wear && wear !== "untagged" ? [wear] : undefined,
+      untaggedOnly: wear === "untagged",
+    }),
     categoryCounts(),
     closetProgress(),
+    wearTypeCounts(),
   ]);
+  const anyTagged = wearCounts.work + wearCounts.non_work + wearCounts.anytime > 0;
 
   /*
    * Filtered here rather than in SQL because these are views of the SAME list
@@ -71,6 +102,8 @@ export default async function ClosetPage({ searchParams }: Props) {
             a button here would cost a third of the row. */}
         <form action="/closet" role="search" className="relative">
           {active && <input type="hidden" name="category" value={active} />}
+          {wear && <input type="hidden" name="wear" value={wear} />}
+          {selecting && <input type="hidden" name="select" value="1" />}
           <svg
             viewBox="0 0 24 24"
             className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-muted"
@@ -99,6 +132,19 @@ export default async function ClosetPage({ searchParams }: Props) {
         {(present.length > 0 || stateFilter) && (
           <div className="scroll-row mt-2.5 py-0.5">
             {/*
+              SELECT LEADS THE ROW: it is an action, and an action at the end of
+              a scroll-row walks off the right edge. It keeps the search and
+              filters, so "Zadig" → Select → All → Work works.
+            */}
+            <Link
+              href={href({ q, category: active, wear, select: selecting ? undefined : "1" })}
+              className={`chip ${selecting ? "chip-on" : ""}`}
+              aria-pressed={selecting}
+              data-testid="select-toggle"
+            >
+              {selecting ? "Selecting" : "Select"}
+            </Link>
+            {/*
               Only while it is the view you are in. She dismissed these to stop
               being asked about them, so a permanent chip with a count on the
               screen she uses most would be the same nag wearing a quieter
@@ -114,11 +160,45 @@ export default async function ClosetPage({ searchParams }: Props) {
                 count={items.length}
               />
             )}
-            <Chip href={href({ q })} on={!active && !stateFilter} label="All" count={total} />
+            <Chip
+              href={href({ q, select: selecting ? "1" : undefined })}
+              on={!active && !stateFilter && !wear}
+              label="All"
+              count={total}
+            />
+            {WEAR_TYPES.filter((w) => wearCounts[w] > 0).map((w) => (
+              <Chip
+                key={w}
+                href={href({
+                  q,
+                  category: active,
+                  wear: wear === w ? undefined : w,
+                  select: selecting ? "1" : undefined,
+                })}
+                on={wear === w}
+                label={WEAR_TYPE_LABELS[w]}
+                count={wearCounts[w]}
+              />
+            ))}
+            {/* Only once she has tagged something: before that, "untagged" is
+                just "everything" under another name. */}
+            {anyTagged && wearCounts.untagged > 0 && (
+              <Chip
+                href={href({
+                  q,
+                  category: active,
+                  wear: wear === "untagged" ? undefined : "untagged",
+                  select: selecting ? "1" : undefined,
+                })}
+                on={wear === "untagged"}
+                label="Untagged"
+                count={wearCounts.untagged}
+              />
+            )}
             {present.map((c) => (
               <Chip
                 key={c}
-                href={href({ q, category: c })}
+                href={href({ q, category: c, wear, select: selecting ? "1" : undefined })}
                 on={active === c && !stateFilter}
                 label={CATEGORY_LABELS[c]}
                 count={counts[c]}
@@ -128,7 +208,9 @@ export default async function ClosetPage({ searchParams }: Props) {
         )}
 
         {items.length === 0 ? (
-          <Empty searching={Boolean(q)} filtered={Boolean(stateFilter)} />
+          <Empty searching={Boolean(q)} filtered={Boolean(stateFilter || wear)} />
+        ) : selecting ? (
+          <SelectGrid items={items} doneHref={href({ q, category: active, wear })} />
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {items.map((item) => (

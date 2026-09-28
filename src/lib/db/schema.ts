@@ -227,6 +227,11 @@ export const items = sqliteTable(
      */
     labelAttempts: integer("label_attempts").notNull().default(0),
     labelTriedAt: integer("label_tried_at"),
+    /**
+     * "work" | "non_work" | "anytime" | null — what she wears it FOR. Null is
+     * "she hasn't said", never a default. Hers only; see migration 015.
+     */
+    wearType: text("wear_type"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**

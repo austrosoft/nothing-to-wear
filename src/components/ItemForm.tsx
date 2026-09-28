@@ -20,6 +20,8 @@ import {
   SEASONS,
   WARMTH_LABELS,
   WARMTH_STEPS,
+  WEAR_TYPE_LABELS,
+  WEAR_TYPES,
   type Category,
   type ColorName,
   type Season,
@@ -42,6 +44,8 @@ export interface ItemFormValues {
   status: string;
   notes: string;
   styleDescription: string;
+  /** "" = she hasn't said. Never defaulted — see migration 015. */
+  wearType: string;
 }
 
 export const EMPTY_ITEM: ItemFormValues = {
@@ -60,6 +64,7 @@ export const EMPTY_ITEM: ItemFormValues = {
   status: "owned",
   notes: "",
   styleDescription: "",
+  wearType: "",
 };
 
 /**
@@ -158,6 +163,32 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
                 className={`chip tap capitalize ${on ? "chip-on" : ""}`}
               >
                 {season}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/*
+        What it is FOR. A closed vocabulary of three, so it wraps; tapping the
+        chosen one again clears it back to "not said", which is different from
+        Anytime. The stylist's Work filter reads this as a hard rule.
+      */}
+      <div>
+        <span className="label">Worn for</span>
+        <div className="flex flex-wrap gap-2 py-0.5" role="group" aria-label="Worn for">
+          {WEAR_TYPES.map((w) => {
+            const on = value.wearType === w;
+            return (
+              <button
+                key={w}
+                type="button"
+                aria-pressed={on}
+                data-wear-type={w}
+                onClick={() => set("wearType", on ? "" : w)}
+                className={`chip tap ${on ? "chip-on" : ""}`}
+              >
+                {WEAR_TYPE_LABELS[w]}
               </button>
             );
           })}
@@ -609,6 +640,7 @@ export function toApiPayload(v: ItemFormValues) {
     status: v.status,
     notes: blank(v.notes),
     styleDescription: blank(v.styleDescription),
+    wearType: (blank(v.wearType) as (typeof WEAR_TYPES)[number] | null),
   };
 }
 
@@ -630,5 +662,6 @@ export function itemToFormValues(item: Item): ItemFormValues {
     status: item.status,
     notes: item.notes ?? "",
     styleDescription: item.styleDescription ?? "",
+    wearType: item.wearType ?? "",
   };
 }
