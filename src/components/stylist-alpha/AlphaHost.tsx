@@ -4,7 +4,7 @@ import { Component, useState, type ReactNode } from "react";
 import StylistWorkbench from "@/components/StylistWorkbench";
 import AlphaStylist from "./AlphaStylist";
 import type { AlphaBoot } from "@/lib/ai/stylist-alpha-types";
-import type { WearFilter } from "@/lib/taxonomy";
+import type { WearCounts } from "@/lib/taxonomy";
 
 /**
  * The alpha, with classic underneath it.
@@ -27,7 +27,7 @@ export default function AlphaHost({
 }: {
   aiConfigured: boolean;
   closetSize: number;
-  wearCounts: Record<WearFilter, number>;
+  wearCounts: WearCounts;
   boot: AlphaBoot;
 }) {
   const [failed, setFailed] = useState(false);

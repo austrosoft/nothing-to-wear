@@ -15,11 +15,18 @@ import { VERSION } from "@/lib/version";
 export function PageHeader({
   title,
   subtitle,
+  subtitleHref,
   back,
   action,
 }: {
   title: string;
-  subtitle?: string;
+  /** A string, or a live node (the closet's "3 selected"). */
+  subtitle?: React.ReactNode;
+  /**
+   * Makes the title block a link. The closet uses it for /account, which
+   * frees the action slot for Select — one action per header still holds.
+   */
+  subtitleHref?: string;
   /** Renders a back chevron instead of nothing on the left. */
   back?: { href: string; label?: string };
   /** A single right-aligned action. Keep it to one. */
@@ -42,10 +49,24 @@ export function PageHeader({
             </svg>
           </Link>
         )}
-        <div className="min-w-0 flex-1">
-          <h1 className="page-title truncate">{title}</h1>
-          {subtitle && <p className="truncate text-[12px] leading-tight text-muted">{subtitle}</p>}
-        </div>
+        {subtitleHref ? (
+          <Link href={subtitleHref} className="tap flex min-w-0 flex-1 flex-col justify-center active:opacity-60">
+            <h1 className="page-title truncate">{title}</h1>
+            {subtitle && (
+              <p className="flex items-center gap-0.5 truncate text-[12px] leading-tight text-muted">
+                <span className="truncate">{subtitle}</span>
+                <svg viewBox="0 0 24 24" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </p>
+            )}
+          </Link>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <h1 className="page-title truncate">{title}</h1>
+            {subtitle && <p className="truncate text-[12px] leading-tight text-muted">{subtitle}</p>}
+          </div>
+        )}
         {action}
       </div>
     </header>

@@ -160,7 +160,10 @@ function CardBody({
           <span className="truncate text-[11px] text-muted">
             {CATEGORY_LABELS[item.category as Category]}
             {/* Said on the card so Select mode shows what is already tagged. */}
-            {item.wearType ? ` · ${WEAR_TYPE_LABELS[item.wearType as WearType]}` : ""}
+            {/* Exceptions only: Anytime is most of the closet and earns no ink. */}
+            {item.wearType && item.wearType !== "anytime"
+              ? ` · ${WEAR_TYPE_LABELS[item.wearType as WearType]}`
+              : ""}
           </span>
         </div>
       </div>

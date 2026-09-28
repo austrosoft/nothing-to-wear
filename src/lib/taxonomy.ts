@@ -127,13 +127,18 @@ export type ItemStatus = (typeof ITEM_STATUSES)[number];
  * The stylist filter reads this as a HARD rule: Work means work + anytime,
  * Non-work means non_work + anytime. So an untouched garment is in every look.
  */
-export const WEAR_TYPES = ["work", "non_work", "anytime"] as const;
+export const WEAR_TYPES = ["anytime", "work", "non_work"] as const;
 export type WearType = (typeof WEAR_TYPES)[number];
 
+/**
+ * Said as what the tag RESTRICTS, because restricting is the only reason to
+ * set one: "Work only", "Not for work". "Non-work" was a system word.
+ * Stored values do not change.
+ */
 export const WEAR_TYPE_LABELS: Record<WearType, string> = {
-  work: "Work",
-  non_work: "Non-work",
   anytime: "Anytime",
+  work: "Work only",
+  non_work: "Not for work",
 };
 
 /** What a new garment is, until she says otherwise. */
@@ -146,6 +151,25 @@ export type WearTypeSource = (typeof WEAR_TYPE_SOURCES)[number];
 /** Which garment types a stylist filter admits. `any` admits everything. */
 export const WEAR_FILTERS = ["any", "work", "non_work"] as const;
 export type WearFilter = (typeof WEAR_FILTERS)[number];
+
+/** The stylist's "For" dropdown. A request is FOR something; a garment is worn for it. */
+export const WEAR_FILTER_LABELS: Record<WearFilter, string> = {
+  any: "Anything",
+  work: "Work",
+  non_work: "Not work",
+};
+
+/** The stylist's "the filter left this slot empty" line: "No work shoes yet". */
+export function wearGapTitle(wear: Exclude<WearFilter, "any">, slots: string): string {
+  return wear === "work" ? `No work ${slots} yet` : `No ${slots} for outside work yet`;
+}
+
+/**
+ * What the stylist's "For" control needs: how many garments each filter
+ * admits, and how many she has tagged Work only or Not for work herself. With
+ * none tagged the control changes nothing, so it is not shown.
+ */
+export type WearCounts = Record<WearFilter, number> & { tagged: number };
 
 export function wearTypesFor(filter: WearFilter): readonly WearType[] | null {
   if (filter === "work") return ["work", "anytime"];

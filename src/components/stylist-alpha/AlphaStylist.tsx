@@ -4,15 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Sheet from "@/components/Sheet";
 import { ShortText } from "@/components/LongText";
+import WearFor from "@/components/WearFor";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
-import type { OutfitSlot } from "@/lib/taxonomy";
+import { WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
   LEVEL_LABELS,
   NUDGE_LABELS,
   REASONS,
   REASON_LABELS,
-  WEAR_CHOICES,
   WEAR_CHOICE_LABELS,
   lookSignature,
   type AlphaAnswer,
@@ -347,22 +347,9 @@ export default function AlphaStylist({
           It holds for every look, swap and nudge this session, and it is the
           first chip in "So far" so it is never out of sight.
         */}
-          <div>
-            <p className="label">For</p>
-            <div className="flex flex-wrap gap-2" data-testid="alpha-wear">
-              {WEAR_CHOICES.map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  aria-pressed={wear === w}
-                  className={`chip active:opacity-70 ${wear === w ? "chip-on" : ""}`}
-                  onClick={() => setWear(w)}
-                >
-                  {WEAR_CHOICE_LABELS[w]} · {boot.wearCounts[w]}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* The same control as classic (wear-02): a select, shown only once
+              she has tagged something, so it never reads as another chip. */}
+          <WearFor value={wear} onChange={setWear} counts={boot.wearCounts} />
 
         <button className="btn-block" type="submit" disabled={Boolean(busy) || !request.trim()}>
           {busy ? "Picking three…" : `Show me three · ~${lastMs.spread}s`}
@@ -727,15 +714,14 @@ function Shortfall({ text }: { text: string }) {
  * and link as classic's card.
  */
 function WearGaps({ wear, gaps }: { wear: WearChoice; gaps: OutfitSlot[] }) {
-  const label = WEAR_CHOICE_LABELS[wear];
   const list = gaps.length === 1 ? gaps[0] : `${gaps.slice(0, -1).join(", ")} or ${gaps.at(-1)}`;
   return (
     <div className="card border-l-4 border-l-attention px-3 py-2.5" data-testid="alpha-wear-gaps">
       <p className="text-[13px] font-semibold leading-snug">
-        No {label.toLowerCase()} {list} tagged yet
+        {wear === "any" ? null : wearGapTitle(wear, list)}
       </p>
       <p className="mt-0.5 text-[12px] leading-snug text-muted">
-        Looks can only use what you have tagged {label} or Anytime.
+        {wear === "any" ? null : `Looks for ${WEAR_CHOICE_LABELS[wear].toLowerCase()} use only pieces marked ${WEAR_TYPE_LABELS[wear]} or Anytime.`}
       </p>
       <Link
         href={`/closet?select=1${gaps.length === 1 ? `&category=${gaps[0]}` : ""}`}

@@ -6,9 +6,15 @@
  * been typing "use Zadig and Voltaire only, that is my work clothes" into the
  * stylist prompt, because nothing else could say it.
  *
- * wear-01    what a garment is FOR is hers: capture and the labeller never set
- *            it; Select mode tags many at once, driven through the SCREEN; the
- *            garment form sets and clears it; the closet filters on it.
+ * wear-01    what a garment is FOR: capture and the labeller never GUESS it;
+ *            Select mode tags many at once, driven through the SCREEN; the
+ *            garment form sets it; the closet filters on it.
+ * wear-02    every garment has one — Anytime by default — and the default stays
+ *            distinguishable from her answer (wear_type_source, migration 019);
+ *            saving the form untouched does not make it hers. The UI is three
+ *            quiet controls: a segmented control under Name, the stylist's
+ *            segmented "For" (absent until she has tagged something), and
+ *            Select as a header action with a two-decision bar, Reset and Undo.
  * stylist-05 Work is a HARD filter: the catalogue the model sees holds only
  *            work + anytime; an answer naming anything else is rejected and
  *            asked again; an empty slot is said, not invented around.
@@ -134,10 +140,35 @@ await fetch(`${BASE}/api/health`);
 const db = createClient({ url: `file:${DIR}/clother.db` });
 const wearOf = async (id) =>
   (await db.execute({ sql: "select wear_type from items where id = ?", args: [id] })).rows[0]?.wear_type ?? null;
+const sourceOf = async (id) =>
+  (await db.execute({ sql: "select wear_type_source from items where id = ?", args: [id] })).rows[0]?.wear_type_source ?? null;
+const wearIs = (id, wear, source) =>
+  until(async () => ((await wearOf(id)) === wear && (await sourceOf(id)) === source ? true : null), 10000);
+
+// ---- wear-02: the backfill, replayed FROM THE MIGRATION FILE -------------------
+{
+  const mem = createClient({ url: ":memory:" });
+  await mem.execute("create table items (id text primary key, wear_type text)");
+  await mem.execute("insert into items values ('untouched', null), ('hers', 'work'), ('hers2', 'anytime')");
+  for (const stmt of readFileSync("migrations/019_wear_type_default.sql", "utf8")
+    .split("\n").filter((l) => !l.startsWith("--")).join("\n").split(";").map((x) => x.trim()).filter(Boolean)) {
+    await mem.execute(stmt);
+  }
+  const rows = Object.fromEntries(
+    (await mem.execute("select id, wear_type, wear_type_source from items")).rows.map((r) => [r.id, `${r.wear_type}/${r.wear_type_source}`]),
+  );
+  check("019: a garment with no wear type becomes the app's Anytime", rows.untouched === "anytime/default", rows.untouched);
+  check("…and one she tagged stays hers, even when she said Anytime", rows.hers === "work/her" && rows.hers2 === "anytime/her", JSON.stringify(rows));
+}
 async function until(fn, ms = 30000) {
   const end = Date.now() + ms;
   for (;;) {
-    const v = await fn();
+    // The test reads the server's live database; a read that lands on a
+    // write in progress is "not yet", not a failure.
+    const v = await fn().catch((err) => {
+      if (err?.code === "SQLITE_BUSY") return null;
+      throw err;
+    });
     if (v) return v;
     if (Date.now() > end) return null;
     await sleep(300);
@@ -163,7 +194,7 @@ const A1 = await make("Black loafers", "shoes");
 const A2 = await make("Nude pumps", "shoes");
 const N1 = await make("Band tee", "top");
 const N2 = await make("Denim cutoffs", "bottom");
-const U1 = await make("Untagged blouse", "top");
+const U1 = await make("Untouched blouse", "top");
 const U2 = await make("Old sneakers", "shoes");
 const X = await make("Spare cardigan", "outerwear");
 
@@ -175,41 +206,106 @@ const up = await page.request.post(`${BASE}/api/images`, {
 });
 const captured = (await (await page.request.post(`${BASE}/api/capture`, { data: { imageIds: [(await up.json()).data[0].id] } })).json()).data.item.id;
 await until(async () => (await db.execute({ sql: "select label_state from items where id=?", args: [captured] })).rows[0].label_state === "done");
-check("a captured, labelled garment carries NO wear type — the model never guesses it", (await wearOf(captured)) === null);
+check(
+  "a captured, labelled garment is the app's Anytime — the model never guesses it",
+  (await wearOf(captured)) === "anytime" && (await sourceOf(captured)) === "default",
+  `${await wearOf(captured)}/${await sourceOf(captured)}`,
+);
+check("…and so is one added with no wear type", (await wearOf(U1)) === "anytime" && (await sourceOf(U1)) === "default");
 await api(`/api/items/${captured}`, null, "DELETE");
 
-// Select mode, driven through the screen: "Zadig" → All → Work.
-await page.goto(`${BASE}/closet?q=Zadig&select=1`);
+// Before she has tagged anything, the stylist has no "For" control at all.
+await page.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+// Attached, not visible: the first compile of /stylist can hold the page in
+// its loading state past the default wait, and the question here is only
+// whether the rendered page carries the control.
+await page.locator("#vibe").waitFor({ state: "attached", timeout: 60000 });
+check("the stylist shows NO For control while nothing is tagged", (await page.getByTestId("wear-for").count()) === 0);
+
+// Select mode is a HEADER action, driven through the screen: "Zadig" → Select → Select all → Work only.
+await page.goto(`${BASE}/closet?q=Zadig`);
+const toggle = page.getByTestId("select-toggle");
+check("Select is the header's action", (await toggle.innerText()).trim() === "Select" && (await page.locator("header [data-testid=select-toggle]").count()) === 1);
+check("…and the account moved to the subtitle", (await page.locator('header a[href="/account"]').count()) === 1);
+await toggle.click();
 await page.getByTestId("select-bar").waitFor();
-await page.getByRole("button", { name: /^All 4$/ }).click();
+check("selecting: the header says Done", (await page.getByTestId("select-toggle").innerText()).trim() === "Done");
+check("…the filter row has nothing pressed for select", (await page.locator(".scroll-row [aria-pressed]").count()) === 0);
+check("…and the bar's actions are off with nothing picked", await page.getByTestId("select-bar").getByRole("button", { name: "Work only" }).isDisabled());
+await page.getByRole("button", { name: /^Select all 4$/ }).click();
+check("the header counts what is picked", /4 selected/.test(await page.getByTestId("selected-count").innerText()));
 await shot("1-select-mode");
-await page.getByTestId("select-bar").getByRole("button", { name: "Work", exact: true }).click();
-const said = await until(async () => (/Set 4 to Work/.test(await page.getByTestId("select-bar").innerText()) ? true : null), 10000);
-check("Select mode: search Zadig → All → Work says what it did", Boolean(said));
+await page.getByTestId("select-bar").getByRole("button", { name: "Work only", exact: true }).click();
+const said = await until(async () => (/4 set to Work only/.test(await page.getByTestId("select-bar").innerText()) ? true : null), 10000);
+check("Select mode: search Zadig → Select all → Work only says what it did", Boolean(said));
 check(
   "…and all four are Work in the database",
   (await Promise.all([W1, W3, W2, W4].map(wearOf))).every((w) => w === "work"),
 );
-const cardsSayWork = await until(async () => (await page.locator("[data-item-id]").allInnerTexts()).every((t) => /· Work/.test(t)), 10000);
+check("…and marked hers", (await Promise.all([W1, W3, W2, W4].map(sourceOf))).every((w) => w === "her"));
+const cardsSayWork = await until(async () => (await page.locator("[data-item-id]").allInnerTexts()).every((t) => /· Work only/.test(t)), 10000);
 check("…and on the cards, without a reload", Boolean(cardsSayWork));
+
+// A mistaken tag: Not for work, then Undo puts back exactly what was there.
+await page.getByRole("button", { name: /^Select all 4$/ }).click();
+await page.getByTestId("select-bar").getByRole("button", { name: "Not for work", exact: true }).click();
+await until(async () => ((await wearOf(W1)) === "non_work" ? true : null), 10000);
+await page.getByTestId("select-bar").getByRole("button", { name: "Undo" }).click();
+check("Undo restores her previous tags", (await until(async () => ((await Promise.all([W1, W3, W2, W4].map(wearOf))).every((w) => w === "work") ? true : null), 10000)) === true);
+
+// Reset to Anytime is the app's default again, not her answer.
+await page.goto(`${BASE}/closet?q=Old+sneakers&select=1`);
+await api("/api/items/wear-type", { ids: [U2], wearType: "work" });
+await page.reload();
+await page.getByRole("button", { name: /^Select all 1$/ }).click();
+await page.getByTestId("select-bar").getByRole("button", { name: "Reset to Anytime" }).click();
+check("Reset to Anytime returns a garment to the DEFAULT", (await wearIs(U2, "anytime", "default")) === true, `${await wearOf(U2)}/${await sourceOf(U2)}`);
 
 await api("/api/items/wear-type", { ids: [A1, A2], wearType: "anytime" });
 await api("/api/items/wear-type", { ids: [N1, N2], wearType: "non_work" });
 const stranger = await api("/api/items/wear-type", { ids: ["notmygarment"], wearType: "work" });
 check("the bulk route touches nothing outside her closet", stranger.updated === 0);
 
-// The garment form: set, save, clear, save.
+// The garment form: a segmented control under Name, Anytime by default, hers only once changed.
 await page.goto(`${BASE}/closet/${X}`);
-await page.locator('[data-wear-type="work"]').click();
-await page.locator('[data-wear-type="work"]').scrollIntoViewIfNeeded();
+const wornFor = page.getByTestId("worn-for");
+await wornFor.waitFor();
+const wornValue = () => wornFor.locator('[aria-checked="true"]').getAttribute("data-value");
+const order = await page.evaluate(() => {
+  const all = [...document.querySelectorAll("label, span.label, select, button")];
+  const at = (pred) => all.findIndex(pred);
+  return {
+    name: at((e) => e.textContent?.trim() === "Name"),
+    wear: at((e) => e.closest?.('[data-testid="worn-for"]') !== null),
+    category: at((e) => e.textContent?.trim() === "Category"),
+  };
+});
+check("Worn for sits after Name and before Category", order.name < order.wear && order.wear < order.category, JSON.stringify(order));
+const wearTop = await wornFor.evaluate((e) => e.getBoundingClientRect().top);
+check("…and on screen without scrolling", wearTop > 0 && wearTop < 932 - 120, `${Math.round(wearTop)}px`);
+check("an untouched garment opens on Anytime", (await wornValue()) === "anytime");
+check(
+  "…with a spectrum of options that say what they restrict",
+  (await wornFor.getByRole("radio").allInnerTexts()).join("|") === "Work only|Anytime|Not for work",
+);
+check("…in one row, the Formality control's height", (await wornFor.evaluate((e) => e.getBoundingClientRect().height)) < 60);
+await shot("2-garment-worn-for-default");
+// Save without touching it: the default must not become hers.
+await page.getByRole("button", { name: /save changes/i }).click();
+await sleep(1500);
+check("saving WITHOUT touching it leaves the default the app's", (await wearIs(X, "anytime", "default")) === true, `${await wearOf(X)}/${await sourceOf(X)}`);
+
+await page.goto(`${BASE}/closet/${X}`);
+await wornFor.locator('[data-value="work"]').click();
 await shot("2-garment-worn-for");
 await page.getByRole("button", { name: /save changes/i }).click();
-check("the garment form sets Work", (await until(async () => ((await wearOf(X)) === "work" ? true : null), 10000)) === true);
+check("the garment form sets Work only, as hers", (await wearIs(X, "work", "her")) === true);
 await page.goto(`${BASE}/closet/${X}`);
-check("…the chip reads as chosen when reopened", (await page.locator('[data-wear-type="work"]').getAttribute("aria-pressed")) === "true");
-await page.locator('[data-wear-type="work"]').click();
+check("…and reopens on it", (await wornValue()) === "work");
+await wornFor.locator('[data-value="anytime"]').click();
+check("…tapping a chosen segment does not clear it", (await wornValue()) === "anytime");
 await page.getByRole("button", { name: /save changes/i }).click();
-check("…and tapping it again clears it to not-said", (await until(async () => ((await wearOf(X)) === null ? true : null), 10000)) === true);
+check("…and choosing Anytime is hers too, not the default", (await wearIs(X, "anytime", "her")) === true);
 
 await page.goto(`${BASE}/closet?wear=work`);
 const workCards = await page.locator('a[href^="/closet/"]').count();
@@ -223,9 +319,10 @@ const style = (body) => api("/api/style", { action: "suggest", request: "office 
 
 let r = await style({ wear: "work" });
 const sentWork = idsIn(prompts.at(-1));
-const allowed = new Set([W1, W3, W2, W4, A1, A2]);
-check("Work: the model is sent only work + anytime garments", [...sentWork].every((id) => allowed.has(id)) && sentWork.size === 6, [...sentWork].join(","));
-check("…untagged and non-work never reach it", ![N1, N2, U1, U2].some((id) => sentWork.has(id)));
+const allowed = new Set([W1, W3, W2, W4, A1, A2, U1, U2, X]);
+check("Work: the model is sent only work + anytime garments", [...sentWork].every((id) => allowed.has(id)) && sentWork.size === 9, [...sentWork].join(","));
+check("…non-work never reaches it", ![N1, N2].some((id) => sentWork.has(id)));
+check("…and the untouched ones do, as the default Anytime he chose", [U1, U2].every((id) => sentWork.has(id)));
 check("…and is told why", /This is for WORK/.test(prompts.at(-1)));
 check("…and the look it returns is all work", r.outfits[0]?.pieces.every((p) => allowed.has(p.itemId)), JSON.stringify(r.outfits[0]?.pieces));
 
@@ -237,25 +334,36 @@ check("…and asked again", calls - before === 2, `${calls - before} calls`);
 check("…and says so in the log", /\[style\] rejected=1 reason=rules/.test(logText()));
 
 r = await style({ wear: "any" });
-check("Any: untagged garments are in", [U1, U2].some((id) => idsIn(prompts.at(-1)).has(id)));
+check("Any: non-work garments are in too", [N1, N2].every((id) => idsIn(prompts.at(-1)).has(id)));
 
-await api("/api/items/wear-type", { ids: [A1, A2], wearType: "non_work" });
+await api("/api/items/wear-type", { ids: [A1, A2, U2], wearType: "non_work" });
 r = await style({ wear: "work" });
 check("a slot the filter empties is said: no work shoes", JSON.stringify(r.wearGaps) === '["shoes"]', JSON.stringify(r.wearGaps));
-await api("/api/items/wear-type", { ids: [A1, A2], wearType: "anytime" });
+await api("/api/items/wear-type", { ids: [A1, A2, U2], wearType: "anytime" });
 
 await page.goto(`${BASE}/stylist`);
-const chips = await page.locator("[data-wear-filter]").allInnerTexts();
-check("the chips carry counts: Any 11 · Work 6 · Non-work 4", chips.map((c) => c.replace(/\s+/g, "")).join("|") === "Any11|Work6|Non-work4", chips.join("|"));
+const forControl = page.getByTestId("wear-for");
+await forControl.waitFor();
+const opts = (await forControl.getByRole("radio").allInnerTexts()).join("|");
+check("once she has tagged, the For control appears: Anything | Work | Not work", opts === "Anything|Work|Not work", opts);
+check("…it defaults to Anything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
+const [forTop, exTop] = await Promise.all([
+  page.getByTestId("wear-for").evaluate((e) => e.getBoundingClientRect().top),
+  page.getByRole("button", { name: "Dress me" }).evaluate((e) => e.getBoundingClientRect().top),
+]);
+check("…and sits above Dress me, under the request", forTop < exTop);
+check("…and is not a chip", (await page.getByTestId("wear-for").locator(".chip").count()) === 0);
+await shot("0-stylist-for");
 
 // ---- stylist-06, through the screen --------------------------------------------
 
-await page.locator('[data-wear-filter="work"]').click();
+await forControl.locator('[data-value="work"]').click();
 await page.locator("#vibe").fill("office day");
 await page.getByRole("button", { name: "Dress me" }).click();
 await page.locator("[data-piece]").first().waitFor({ timeout: 30000 });
 const firstLook = await page.locator("[data-piece]").evaluateAll((els) => els.map((e) => e.getAttribute("data-piece")));
 const [keepId, rejectId] = firstLook; // the top, the bottom
+check("the collapsed request says what it is for", /office day · Work/.test(await page.getByRole("button", { name: /Change/ }).innerText()));
 await page.locator(`[data-piece="${keepId}"]`).click();
 await page.locator(`[data-piece="${rejectId}"]`).click();
 await page.locator(`[data-piece="${rejectId}"]`).click();

@@ -1,15 +1,14 @@
 import Link from "next/link";
 import ItemCard from "@/components/ItemCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import ClosetSwitch, { currentClosetName } from "@/components/ClosetSwitch";
+import { currentClosetName } from "@/components/ClosetSwitch";
 import PendingWatcher from "@/components/PendingWatcher";
-import SelectGrid from "@/components/SelectGrid";
+import SelectGrid, { SelectedCount, SelectProvider } from "@/components/SelectGrid";
 import { categoryCounts, closetProgress, listItems, wearTypeCounts } from "@/lib/items/repo";
 import {
   CATEGORIES,
   CATEGORY_LABELS,
   WEAR_TYPE_LABELS,
-  WEAR_TYPES,
   type Category,
   type WearType,
 } from "@/lib/taxonomy";
@@ -29,14 +28,13 @@ interface Props {
 export default async function ClosetPage({ searchParams }: Props) {
   const { q, category, state, wear: wearParam, select } = await searchParams;
   /*
-   * What a garment is FOR, as a filter — and "untagged", so she can find the
-   * ones she has not said yet. Select mode rides the same URL so the stylist
-   * can link straight into it ("no work shoes tagged — tag some").
+   * What a garment is FOR, as a filter. Select mode rides the same URL so the
+   * stylist can link straight into it ("no work shoes yet"). Only the
+   * exceptions are chips — Anytime is most of the closet, and since migration
+   * 019 nothing is untagged.
    */
-  const wear: WearType | "untagged" | undefined =
-    wearParam === "untagged" || WEAR_TYPES.includes(wearParam as WearType)
-      ? (wearParam as WearType | "untagged")
-      : undefined;
+  const wear: WearType | undefined =
+    wearParam === "work" || wearParam === "non_work" ? wearParam : undefined;
   const selecting = select === "1";
   /*
    * The one state view left, and it is not a duplicate of anything: labels she
@@ -57,14 +55,12 @@ export default async function ClosetPage({ searchParams }: Props) {
     listItems({
       q,
       category: active,
-      wearTypes: wear && wear !== "untagged" ? [wear] : undefined,
-      untaggedOnly: wear === "untagged",
+      wearTypes: wear ? [wear] : undefined,
     }),
     categoryCounts(),
     closetProgress(),
     wearTypeCounts(),
   ]);
-  const anyTagged = wearCounts.work + wearCounts.non_work + wearCounts.anytime > 0;
 
   /*
    * Filtered here rather than in SQL because these are views of the SAME list
@@ -81,19 +77,44 @@ export default async function ClosetPage({ searchParams }: Props) {
   const present = CATEGORIES.filter((c) => counts[c]);
 
   return (
-    <>
-      <PageHeader
-        title="Closet"
-        // Names the closet you are in as well as the count. Without it, the
-        // only way to tell a test closet from a real one is to recognise the
-        // garments — which is exactly the confusion this feature exists to end.
-        subtitle={
-          pending > 0
-            ? `${closet} · ${total} ${total === 1 ? "piece" : "pieces"} · reading ${pending}`
-            : `${closet} · ${total} ${total === 1 ? "piece" : "pieces"}`
-        }
-        action={<ClosetSwitch />}
-      />
+    <Selecting on={selecting}>
+      {selecting ? (
+        <PageHeader
+          title="Select pieces"
+          subtitle={<SelectedCount />}
+          action={
+            <Link
+              href={href({ q, category: active, wear })}
+              className="tap flex items-center px-1 text-[15px] font-semibold text-accent active:opacity-60"
+              data-testid="select-toggle"
+            >
+              Done
+            </Link>
+          }
+        />
+      ) : (
+        <PageHeader
+          title="Closet"
+          // Names the closet you are in as well as the count, and is the way to
+          // your account: that link used to be the header action, which is
+          // where Select belongs (the iOS Photos convention).
+          subtitle={
+            pending > 0
+              ? `${closet} · ${total} ${total === 1 ? "piece" : "pieces"} · reading ${pending}`
+              : `${closet} · ${total} ${total === 1 ? "piece" : "pieces"}`
+          }
+          subtitleHref="/account"
+          action={
+            <Link
+              href={href({ q, category: active, wear, select: "1" })}
+              className="tap flex items-center px-1 text-[15px] font-medium text-accent active:opacity-60"
+              data-testid="select-toggle"
+            >
+              Select
+            </Link>
+          }
+        />
+      )}
 
       <Screen>
         <PendingWatcher pending={pending} />
@@ -132,19 +153,6 @@ export default async function ClosetPage({ searchParams }: Props) {
         {(present.length > 0 || stateFilter) && (
           <div className="scroll-row mt-2.5 py-0.5">
             {/*
-              SELECT LEADS THE ROW: it is an action, and an action at the end of
-              a scroll-row walks off the right edge. It keeps the search and
-              filters, so "Zadig" → Select → All → Work works.
-            */}
-            <Link
-              href={href({ q, category: active, wear, select: selecting ? undefined : "1" })}
-              className={`chip ${selecting ? "chip-on" : ""}`}
-              aria-pressed={selecting}
-              data-testid="select-toggle"
-            >
-              {selecting ? "Selecting" : "Select"}
-            </Link>
-            {/*
               Only while it is the view you are in. She dismissed these to stop
               being asked about them, so a permanent chip with a count on the
               screen she uses most would be the same nag wearing a quieter
@@ -166,35 +174,6 @@ export default async function ClosetPage({ searchParams }: Props) {
               label="All"
               count={total}
             />
-            {WEAR_TYPES.filter((w) => wearCounts[w] > 0).map((w) => (
-              <Chip
-                key={w}
-                href={href({
-                  q,
-                  category: active,
-                  wear: wear === w ? undefined : w,
-                  select: selecting ? "1" : undefined,
-                })}
-                on={wear === w}
-                label={WEAR_TYPE_LABELS[w]}
-                count={wearCounts[w]}
-              />
-            ))}
-            {/* Only once she has tagged something: before that, "untagged" is
-                just "everything" under another name. */}
-            {anyTagged && wearCounts.untagged > 0 && (
-              <Chip
-                href={href({
-                  q,
-                  category: active,
-                  wear: wear === "untagged" ? undefined : "untagged",
-                  select: selecting ? "1" : undefined,
-                })}
-                on={wear === "untagged"}
-                label="Untagged"
-                count={wearCounts.untagged}
-              />
-            )}
             {present.map((c) => (
               <Chip
                 key={c}
@@ -204,13 +183,31 @@ export default async function ClosetPage({ searchParams }: Props) {
                 count={counts[c]}
               />
             ))}
+            {/* The exceptions, after the categories, each only while it has
+                any: "Work only 3", "Not for work 5". */}
+            {(["work", "non_work"] as const)
+              .filter((w) => wearCounts[w] > 0)
+              .map((w) => (
+                <Chip
+                  key={w}
+                  href={href({
+                    q,
+                    category: active,
+                    wear: wear === w ? undefined : w,
+                    select: selecting ? "1" : undefined,
+                  })}
+                  on={wear === w}
+                  label={WEAR_TYPE_LABELS[w]}
+                  count={wearCounts[w]}
+                />
+              ))}
           </div>
         )}
 
         {items.length === 0 ? (
           <Empty searching={Boolean(q)} filtered={Boolean(stateFilter || wear)} />
         ) : selecting ? (
-          <SelectGrid items={items} doneHref={href({ q, category: active, wear })} />
+          <SelectGrid items={items} />
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {items.map((item) => (
@@ -219,8 +216,13 @@ export default async function ClosetPage({ searchParams }: Props) {
           </div>
         )}
       </Screen>
-    </>
+    </Selecting>
   );
+}
+
+/** Select mode shares its picked set with the header's "3 selected". */
+function Selecting({ on, children }: { on: boolean; children: React.ReactNode }) {
+  return on ? <SelectProvider>{children}</SelectProvider> : <>{children}</>;
 }
 
 function href(params: Record<string, string | undefined>) {

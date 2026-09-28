@@ -1,6 +1,7 @@
 "use client";
 
 import LongText, { ShortText } from "./LongText";
+import SegmentedChoice from "./SegmentedChoice";
 
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -20,11 +21,12 @@ import {
   SEASONS,
   WARMTH_LABELS,
   WARMTH_STEPS,
+  DEFAULT_WEAR_TYPE,
   WEAR_TYPE_LABELS,
-  WEAR_TYPES,
   type Category,
   type ColorName,
   type Season,
+  type WearType,
 } from "@/lib/taxonomy";
 import type { Item, ItemColor } from "@/lib/items/repo";
 
@@ -44,8 +46,13 @@ export interface ItemFormValues {
   status: string;
   notes: string;
   styleDescription: string;
-  /** "" = she hasn't said. Never defaulted — see migration 015. */
-  wearType: string;
+  /** What it is FOR. Anytime unless she changed it — see migration 019. */
+  wearType: WearType;
+  /**
+   * Whether SHE chose `wearType`, or it is still the app's default. Only a
+   * chosen value is sent, which is what lets the server mark it hers.
+   */
+  wearTypeChosen: boolean;
 }
 
 export const EMPTY_ITEM: ItemFormValues = {
@@ -64,7 +71,8 @@ export const EMPTY_ITEM: ItemFormValues = {
   status: "owned",
   notes: "",
   styleDescription: "",
-  wearType: "",
+  wearType: DEFAULT_WEAR_TYPE,
+  wearTypeChosen: false,
 };
 
 /**
@@ -73,6 +81,8 @@ export const EMPTY_ITEM: ItemFormValues = {
  * these are the short forms that fit a fifth of a 430px screen.
  */
 const FORMALITY_STEPS = ["Lounge", "Casual", "Smart", "Dressy", "Formal"];
+/** A spectrum, so Anytime — "both" — sits between the two restrictions. */
+const WORN_FOR_ORDER = ["work", "anytime", "non_work"] as const satisfies readonly WearType[];
 // WARMTH_STEPS is imported, not written here. A second hand-written list in a
 // component is exactly how the warmth labels diverged from the taxonomy's.
 
@@ -127,6 +137,31 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         onChange={(v) => set("name", v)}
       />
 
+      {/*
+        What it is FOR, under Name and above Category — it was below Seasons,
+        1.3 screens down: "I found it much lower in the selection". The
+        Formality control's style, because three options are shown rather than
+        hidden in a menu, and chips there were the bug: a fourth wall of pills
+        on a form with 13 + 20 + 4. Ordered as a spectrum, so "both" sits in
+        the middle. Anytime is preselected and there is no tap-to-clear: every
+        garment has one (019).
+      */}
+      <div>
+        <span className="label">
+          Worn for
+          {value.wearType !== "anytime" && (
+            <span className="normal-case tracking-normal opacity-70"> — the stylist&apos;s For reads this</span>
+          )}
+        </span>
+        <SegmentedChoice
+          label="Worn for"
+          testId="worn-for"
+          options={WORN_FOR_ORDER.map((w) => ({ value: w, label: WEAR_TYPE_LABELS[w] }))}
+          value={value.wearType}
+          onChange={(w) => onChange({ ...value, wearType: w, wearTypeChosen: true })}
+        />
+      </div>
+
       <div>
         <span className="label">Category</span>
         {/*
@@ -163,32 +198,6 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
                 className={`chip tap capitalize ${on ? "chip-on" : ""}`}
               >
                 {season}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/*
-        What it is FOR. A closed vocabulary of three, so it wraps; tapping the
-        chosen one again clears it back to "not said", which is different from
-        Anytime. The stylist's Work filter reads this as a hard rule.
-      */}
-      <div>
-        <span className="label">Worn for</span>
-        <div className="flex flex-wrap gap-2 py-0.5" role="group" aria-label="Worn for">
-          {WEAR_TYPES.map((w) => {
-            const on = value.wearType === w;
-            return (
-              <button
-                key={w}
-                type="button"
-                aria-pressed={on}
-                data-wear-type={w}
-                onClick={() => set("wearType", on ? "" : w)}
-                className={`chip tap ${on ? "chip-on" : ""}`}
-              >
-                {WEAR_TYPE_LABELS[w]}
               </button>
             );
           })}
@@ -575,24 +584,29 @@ function Select({
   value,
   options,
   labels,
+  hint,
   onChange,
 }: {
   id: string;
   label: string;
   value: string;
   options: readonly string[];
-  /** Display-only overrides. The stored value never changes. */
+  /** Display-only overrides. The stored value never changes. When given they
+   *  are written as they should read, so nothing re-capitalises them. */
   labels?: Partial<Record<string, string>>;
+  /** Beside the label, in the Formality/Warmth pattern. */
+  hint?: string;
   onChange: (v: string) => void;
 }) {
   return (
     <div>
       <label className="label" htmlFor={id}>
         {label}
+        {hint && <span className="normal-case tracking-normal opacity-70"> — {hint}</span>}
       </label>
       <select
         id={id}
-        className="field capitalize"
+        className={`field ${labels ? "" : "capitalize"}`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
@@ -640,7 +654,8 @@ export function toApiPayload(v: ItemFormValues) {
     status: v.status,
     notes: blank(v.notes),
     styleDescription: blank(v.styleDescription),
-    wearType: (blank(v.wearType) as (typeof WEAR_TYPES)[number] | null),
+    // Omitted until she changes it: its presence is what marks it hers.
+    wearType: v.wearTypeChosen ? v.wearType : undefined,
   };
 }
 
@@ -662,6 +677,7 @@ export function itemToFormValues(item: Item): ItemFormValues {
     status: item.status,
     notes: item.notes ?? "",
     styleDescription: item.styleDescription ?? "",
-    wearType: item.wearType ?? "",
+    wearType: (item.wearType ?? DEFAULT_WEAR_TYPE) as WearType,
+    wearTypeChosen: item.wearTypeSource === "her",
   };
 }

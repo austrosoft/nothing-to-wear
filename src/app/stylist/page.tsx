@@ -32,6 +32,9 @@ export default async function StylistPage() {
     // The same rule the stylist applies: Anytime counts for both.
     work: owned.filter((i) => (i.wearType ?? "anytime") !== "non_work").length,
     non_work: owned.filter((i) => (i.wearType ?? "anytime") !== "work").length,
+    // Only work and non_work are ever hers alone (Anytime is also the default),
+    // so these are the garments she has actually tagged.
+    tagged: owned.filter((i) => i.wearType === "work" || i.wearType === "non_work").length,
   };
 
   const choice: StylistChoice = await stylistChoice().catch(() => ({

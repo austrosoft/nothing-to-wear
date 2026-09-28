@@ -731,21 +731,50 @@ and when she later looks for work — there is strict restriction on what she ca
 wear."* She had been typing "use Zadig and Voltaire only, that is my work
 clothes" into the prompt, because nothing else could say it.
 
-- **`items.wear_type`, nullable, NO default** (migration 015, `WEAR_TYPES` in
-  taxonomy). Null is "she hasn't said", never Anytime: a default would put every
-  untagged garment into her work looks. The labeller, capture and
-  `applyToUnedited` never write it — a value the app writes on her behalf must
-  stay distinguishable from hers (see the endorsement rule above).
-- **Tagging one at a time is the feature failing.** The closet has a Select
-  mode (`?select=1`, the chip that LEADS the row): search "Zadig" → All → Work,
-  one request (`POST /api/items/wear-type`). It is NOT a review — it leaves
-  `reviewed_via` alone. The garment form has a "Worn for" row; tapping the
-  chosen chip clears it. The closet filters on it, with "Untagged" once
-  anything is tagged.
+- **Every garment has a wear type — Anytime by default — and
+  `wear_type_source` says who chose it** (015, then 019). It was nullable with
+  no default so that "she hasn't said" stayed distinguishable from an answer.
+  He overruled the default: *"default should be anytime, you can't have no
+  default"* — told first that this puts every untouched garment into her Work
+  looks, since Work = work + anytime. The distinguishability rule survived by
+  moving into its own column: `'default'` is the app's Anytime, `'her'` is the
+  form or Select mode. Migration 019 marked every existing tag `her` BEFORE
+  filling the nulls as `anytime`/`default`. The labeller, capture and
+  `applyToUnedited` never touch either column. A null (only code older than
+  019 can write one) reads as Anytime everywhere, which is what makes 019 safe
+  to leave in place if the UI is ever reverted.
+- **The form sends `wearType` only once she changes it**, and its presence is
+  what makes it hers — so saving a garment without touching the control
+  leaves the default the app's. Null in a PATCH or in Select mode means
+  "Reset to Anytime": back to the default, not her answer.
+- **Three quiet controls, because every knob loses her** (wear-02, after a UX
+  review of wear-01, which he called sloppy: *"why a bubble for everything…
+  the more we lose them in knobs and switches the more we lose"*).
+  Labels say what the tag RESTRICTS: Anytime / Work only / Not for work.
+  - Garment form: a SEGMENTED control (the Formality style) under Name,
+    above Category, ordered as a spectrum — Work only | Anytime | Not for
+    work. It was below Seasons, 1.3 screens down. Three options are shown,
+    not hidden in a menu; chips there were a fourth wall of pills and signal
+    "pick several". No tap-to-clear, no "not set".
+  - Stylist: ONE segmented control, `For [ Anything | Work | Not work ]`,
+    under the request and above the examples (`WearFor`, shared by classic
+    and the alpha; `SegmentedChoice` is the track both controls use). The
+    three chips it replaced sat under "Dress me" in the example prompts'
+    shape and read as more prompts. **It is not rendered until she has tagged
+    something Work only or Not for work** — before that it changes nothing.
+    Not persisted across reloads; kept across reruns; the collapsed request
+    says "· Work". Why segmented and not a dropdown or chips:
+    `coordination/ux/knowledge-base.md` §4 on the watcher branch.
+  - Closet: Select is the HEADER action (the account link moved into the
+    subtitle), "Select pieces / 3 selected / Done", and the bar is two
+    decisions — Work only, Not for work — plus a quiet "Reset to Anytime" and a
+    six-second Undo that puts back exactly what was there. Chips: only the
+    exceptions, after the categories. No Anytime chip, no Untagged chip.
+    Cards say "· Work only" / "· Not for work" and nothing for Anytime.
 - **The stylist's Any · Work · Non-work is the FIRST HARD FILTER, and that does
   not contradict "weights, never filters".** That rule is about what the app
   INFERS from a request; this is a rule she STATES. Work = work + anytime,
-  Non-work = non_work + anytime, untagged only under Any. Applied BEFORE
+  Not work = non_work + anytime. Applied BEFORE
   `selectCandidates` so the wildcard reserve cannot bring a piece back, and an
   answer naming anything outside it is REJECTED WHOLE and asked again — not
   trimmed, because a look missing a piece is not the look she judged. A slot the
@@ -759,7 +788,7 @@ clothes" into the prompt, because nothing else could say it.
   only: `[style] rerun keep=N reject=M note=yes|no`.
 
 ```bash
-node testing/work-filter.mjs   # the prompt the model is sent, per filter; Select mode on screen; every rerun keeps her word
+node testing/work-filter.mjs   # 019 replayed from the file; the three controls on screen; the prompt per filter; every rerun keeps her word
 ```
 
 **The stylist is measured per version, and the table cannot hold a word of

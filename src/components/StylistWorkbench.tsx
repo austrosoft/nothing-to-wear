@@ -4,7 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
 import { ShortText } from "@/components/LongText";
-import { WEAR_TYPE_LABELS, type OutfitSlot, type WearFilter } from "@/lib/taxonomy";
+import {
+  WEAR_FILTER_LABELS,
+  WEAR_TYPE_LABELS,
+  wearGapTitle,
+  type OutfitSlot,
+  type WearCounts,
+  type WearFilter,
+} from "@/lib/taxonomy";
+import WearFor from "./WearFor";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
 import {
@@ -82,7 +90,7 @@ export default function StylistWorkbench({
   aiConfigured: boolean;
   closetSize: number;
   /** What each filter chip admits: Any = all, Work = work + anytime, … */
-  wearCounts: Record<WearFilter, number>;
+  wearCounts: WearCounts;
 }) {
   /** Stays set across Try another and every rerun; see `Critique`. */
   const [wear, setWear] = useState<WearFilter>("any");
@@ -363,6 +371,11 @@ export default function StylistWorkbench({
             disabled={Boolean(loading)}
           />
 
+          {/* A hard filter she states, not a hint — see `suggestOutfits` — and
+              it stays set across every rerun of the brief. See WearFor for why
+              it is a select and why it is often absent. */}
+          <WearFor value={wear} onChange={setWear} counts={wearCounts} disabled={Boolean(loading)} />
+
           {/* Wrapped, not a scroll-row. These examples are how someone who has
               never used the app learns what they are allowed to type, which
               makes them a closed vocabulary rather than a filter — and at 430px
@@ -413,40 +426,15 @@ export default function StylistWorkbench({
           >
             <path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z" />
           </svg>
-          <span className="min-w-0 flex-1 truncate text-[14px]">{request}</span>
+          <span className="min-w-0 flex-1 truncate text-[14px]">
+            {request}
+            {wear !== "any" && <span className="text-muted"> · {WEAR_FILTER_LABELS[wear]}</span>}
+          </span>
           <span className="shrink-0 text-[13px] font-medium text-accent">
             Change
           </span>
         </button>
       )}
-
-      {/*
-        WORK OR NOT, SAID BEFORE ASKING. She had been typing "use Zadig and
-        Voltaire only, that is my work clothes" into the prompt, because nothing
-        else could say it. This is a hard filter, not a hint — see
-        `suggestOutfits` — and it stays set across every rerun. The count is on
-        the chip so a Work with 3 garments behind it is not a surprise.
-      */}
-      <div className="mt-2.5 flex flex-wrap gap-2" role="radiogroup" aria-label="Work or not">
-        {(["any", "work", "non_work"] as const).map((w) => {
-          const on = wear === w;
-          return (
-            <button
-              key={w}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              data-wear-filter={w}
-              disabled={Boolean(loading)}
-              onClick={() => setWear(w)}
-              className={`chip tap ${on ? "chip-on" : ""}`}
-            >
-              {w === "any" ? "Any" : WEAR_TYPE_LABELS[w]}
-              <span className="ml-1.5 tabular-nums opacity-60">{wearCounts[w]}</span>
-            </button>
-          );
-        })}
-      </div>
 
       {notConfigured && !loading && <NeedsKey />}
 
@@ -539,11 +527,11 @@ export default function StylistWorkbench({
           {(result.wearGaps?.length ?? 0) > 0 && result.wear && result.wear !== "any" && (
             <div className="card border-l-4 border-l-attention px-3.5 py-3" data-testid="wear-gaps">
               <p className="text-[14px] font-semibold leading-snug">
-                No {WEAR_TYPE_LABELS[result.wear].toLowerCase()}{" "}
-                {listSlots(result.wearGaps)} tagged yet
+                {wearGapTitle(result.wear, listSlots(result.wearGaps))}
               </p>
               <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                Looks can only use what you have tagged {WEAR_TYPE_LABELS[result.wear]} or Anytime.
+                Looks for {WEAR_FILTER_LABELS[result.wear].toLowerCase()} use only pieces marked{" "}
+                {WEAR_TYPE_LABELS[result.wear]} or Anytime.
               </p>
               <Link
                 href={`/closet?select=1${result.wearGaps.length === 1 ? `&category=${result.wearGaps[0]}` : ""}`}
