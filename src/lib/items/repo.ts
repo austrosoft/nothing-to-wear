@@ -509,12 +509,20 @@ export async function applyToUnedited(
     .from(t.items)
     .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)))
     .limit(1);
-  if (!cur || cur.name !== PLACEHOLDER_NAME) return false;
+  if (!cur) return false;
+  /*
+   * The name is fair game while it is the placeholder OR exactly what the
+   * model called it: bf9072f wrote model names onto ten outage garments
+   * before this function filled anything else, and a name we wrote is not a
+   * name she chose. Any other name is hers, and so is the row's say on it.
+   */
+  const modelName = analysis.name?.trim() || PLACEHOLDER_NAME;
+  if (cur.name !== PLACEHOLDER_NAME && cur.name !== modelName) return false;
 
   const unset = (v: unknown) => v === null || v === "" || v === "[]";
   const category = cur.category === "other" ? analysis.category : (cur.category as Category);
   const patch: Record<string, unknown> = {
-    name: analysis.name?.trim() || PLACEHOLDER_NAME,
+    name: modelName,
     category,
     aiGenerated: 1,
     updatedAt: Math.floor(Date.now() / 1000),
@@ -539,7 +547,7 @@ export async function applyToUnedited(
       and(
         eq(t.items.id, itemId),
         eq(t.items.accountId, accountId),
-        eq(t.items.name, PLACEHOLDER_NAME),
+        eq(t.items.name, cur.name),
         // Untouched since we read it, or she wins.
         eq(t.items.updatedAt, cur.updatedAt),
       ),

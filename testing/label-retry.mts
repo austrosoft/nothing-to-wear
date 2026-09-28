@@ -27,7 +27,9 @@ process.env.CLOTHER_ACCOUNT = "main";
 const { getDb } = await import("@/lib/db");
 const t = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
-const { eligibleForRetry, eligibleForNaming, MAX_ATTEMPTS } = await import("@/lib/ai/retry-labels");
+const { eligibleForRetry, eligibleForNaming, backfillNamedOnly, MAX_ATTEMPTS } = await import(
+  "@/lib/ai/retry-labels"
+);
 const { applyToUnedited } = await import("@/lib/items/repo");
 
 let failures = 0;
@@ -216,6 +218,72 @@ await ok("a late answer never overwrites a name she typed in the meantime", asyn
 await ok("and once named it leaves the naming queue", async () => {
   const again = (await eligibleForNaming("main" as never, 50)).map((r) => r.id);
   assert(!again.includes("saved_unnamed"), "would be named again, and billed again");
+});
+
+/* ------------------------------------------- named, but nothing else ---- */
+/*
+ * bf9072f named ten outage garments and filled nothing else. With a model name
+ * on them they fell out of every queue, stuck on 'other' for ever. They are
+ * filled from the answer already in item_analyses, with no model call.
+ */
+async function answer(photo: string, body: object, at: number) {
+  await db.insert(t.itemAnalyses).values({
+    id: `an_${photo}`,
+    itemId: null,
+    accountId: "main",
+    model: "stub",
+    variant: "full",
+    imageIds: JSON.stringify([photo]),
+    hint: null,
+    analysis: JSON.stringify(body),
+    createdAt: at,
+  } as never);
+}
+async function photo(itemId: string, imageId: string) {
+  await db.insert(t.images).values({
+    id: imageId, accountId: "main", sha256: imageId, mimeType: "image/jpeg", filename: `${imageId}.jpg`, bytes: 1,
+    width: 1, height: 1, createdAt: now,
+  } as never);
+  await db.insert(t.itemImages).values({ itemId, imageId, sortOrder: 0 });
+}
+const named = { ...(reading as object), name: "Grey cable knit", category: "top" };
+// Saved as "New piece" at now-600, named by the model at now-60, nothing else.
+await add("named_only", {
+  labelState: "done", aiGenerated: 1, name: "Grey cable knit",
+  reviewedVia: "edited", reviewedAt: now - 600,
+});
+await photo("named_only", "img_named_only");
+await answer("img_named_only", named, now - 60);
+// Same, but she changed the category to 'other' AFTER the model read it.
+await add("chose_other", {
+  labelState: "done", aiGenerated: 1, name: "Grey cable knit",
+  reviewedVia: "edited", reviewedAt: now - 30,
+});
+await photo("chose_other", "img_chose_other");
+await answer("img_chose_other", named, now - 60);
+// Same, but she renamed it.
+await add("renamed", {
+  labelState: "done", aiGenerated: 1, name: "Mum's jumper",
+  reviewedVia: "edited", reviewedAt: now - 600,
+});
+await photo("renamed", "img_renamed");
+await answer("img_renamed", named, now - 60);
+
+await backfillNamedOnly("main" as never, 50);
+
+await ok("A GARMENT THAT GOT ONLY ITS NAME GETS THE REST, from the stored answer", async () => {
+  const r = await state("named_only");
+  assert(r.category === "top", `category still ${r.category}`);
+  assert(r.material === "cotton" && r.warmth === 2, "fields left at capture defaults");
+  assert(r.name === "Grey cable knit" && r.reviewedVia === "edited", "name or endorsement moved");
+});
+
+await ok("a category she chose AFTER the model answered is hers", async () =>
+  assert((await state("chose_other")).category === "other", "her later choice was overwritten"));
+
+await ok("a name she typed means the row is not ours to fill", async () => {
+  const r = await state("renamed");
+  assert(r.name === "Mum's jumper" && r.category === "other", "her renamed garment was rewritten");
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall good");
