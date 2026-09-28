@@ -34,13 +34,26 @@ export function createJobRunner<T>(keepMs = 10 * 60 * 1000): JobRunner<T> {
       const existing = jobs.get(key);
       if (existing) return existing;
 
-      const promise = work().finally(() => {
-        const timer = setTimeout(() => {
-          if (jobs.get(key) === promise) jobs.delete(key);
-        }, keepMs);
-        // Never hold the process open for bookkeeping.
-        timer.unref?.();
-      });
+      const forget = () => {
+        if (jobs.get(key) === promise) jobs.delete(key);
+      };
+      const promise = work();
+      promise.then(
+        () => {
+          const timer = setTimeout(forget, keepMs);
+          // Never hold the process open for bookkeeping.
+          timer.unref?.();
+        },
+        /*
+         * A FAILURE IS FORGOTTEN AT ONCE. Keeping an answer lets a returning
+         * phone collect it without paying twice; keeping a rejection only
+         * replays it. With the failure held for ten minutes, a retry of a read
+         * that died on spent credits joined the dead promise, made no call,
+         * and left the garment `pending` with nothing running — the exact
+         * state the label retry exists to end.
+         */
+        forget,
+      );
 
       /*
        * A promise nobody awaits, that rejects, takes the process down as an

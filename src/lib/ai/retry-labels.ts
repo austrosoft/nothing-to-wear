@@ -228,6 +228,76 @@ export async function backfillNamedOnly(accountId: AccountId, limit = 5): Promis
   return filled;
 }
 
+type Candidate = { id: string; attempts: number };
+
+/**
+ * One full re-read of an unendorsed garment. Returns the job, or null when it
+ * was not started — and says why, because a sweep that goes quiet is the
+ * defect this module exists to remove.
+ */
+async function startRetry(row: Candidate, accountId: AccountId, via: string) {
+  const imageIds = await photosOf(row.id);
+  if (!imageIds.length) {
+    // Counted, so the backoff and the cap move it on instead of re-picking it.
+    await markLabelAttempt(row.id, accountId);
+    console.log(`[label] skip account=${accountId} item=${row.id} reason=no-photos`);
+    return null;
+  }
+  // Already in flight — joining would be harmless but bumping the counter
+  // for somebody else's call would not.
+  if (analysisRunning(imageIds)) return null;
+
+  /*
+   * Back to `pending` BEFORE the call, or `applyLabel` refuses to write and
+   * the money is spent for nothing — the same trap the re-read button has.
+   * `reviewed_via` is not an endorsement here, so nothing of hers is reset.
+   */
+  const db = await getDb();
+  await db
+    .update(t.items)
+    .set({ labelState: "pending" })
+    .where(and(eq(t.items.id, row.id), eq(t.items.accountId, accountId)));
+  await markLabelAttempt(row.id, accountId);
+
+  console.log(`[label] retry account=${accountId} item=${row.id} attempt=${row.attempts + 1} via=${via}`);
+  /*
+   * Wrapped, not returned bare: an async function returning a promise hands
+   * back that promise's RESULT, so a caller awaiting this would wait for the
+   * whole read and could not tell "started" from "nothing to do". The boot
+   * drain did exactly that and stopped after one garment.
+   */
+  const job = ensureAnalysis(imageIds, { accountId }).then(
+    () => undefined,
+    // The failure is logged by the job itself; the attempt is counted.
+    () => undefined,
+  );
+  return { job };
+}
+
+/** One read of a garment she saved unread; fills only fields she left alone. */
+async function startNaming(row: Candidate, accountId: AccountId, via: string) {
+  const imageIds = await photosOf(row.id);
+  if (!imageIds.length) {
+    // Counted, so the backoff and the cap move it on instead of re-picking it.
+    await markLabelAttempt(row.id, accountId);
+    console.log(`[label] skip account=${accountId} item=${row.id} reason=no-photos`);
+    return null;
+  }
+  if (analysisRunning(imageIds)) return null;
+
+  await markLabelAttempt(row.id, accountId);
+  console.log(`[label] unread-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1} via=${via}`);
+  const job = ensureAnalysis(imageIds, { accountId }).then(
+    async (result) => {
+      const done = await applyToUnedited(row.id, accountId, result.analysis);
+      // Refused means she changed the row mid-read, and hers won. Said aloud.
+      if (!done) console.log(`[label] unread-retry account=${accountId} item=${row.id} refused=hers`);
+    },
+    () => undefined,
+  );
+  return { job };
+}
+
 /**
  * Picks up a few unread garments and re-reads them. Never throws, never waits.
  *
@@ -243,59 +313,116 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
   }
   if (!isAIConfigured()) return 0;
   try {
-    const rows = await eligibleForRetry(accountId, PER_SWEEP);
     let started = 0;
-    for (const row of rows) {
+    for (const row of await eligibleForRetry(accountId, PER_SWEEP)) {
       // The budget is a ceiling on what she can spend, and a background retry
       // is the last thing that should eat into it.
-      if (!withinBudget(accountId, "label")) break;
-
-      const imageIds = await photosOf(row.id);
-      if (!imageIds.length) continue;
-      // Already in flight — joining would be harmless but bumping the counter
-      // for somebody else's call would not.
-      if (analysisRunning(imageIds)) continue;
-
-      /*
-       * Back to `pending` BEFORE the call, or `applyLabel` refuses to write and
-       * the money is spent for nothing — the same trap the re-read button has.
-       * `reviewed_via` is already null here, so nothing of hers is reset.
-       */
-      const db = await getDb();
-      await db
-        .update(t.items)
-        .set({ labelState: "pending" })
-        .where(and(eq(t.items.id, row.id), eq(t.items.accountId, accountId)));
-      await markLabelAttempt(row.id, accountId);
-
-      console.log(`[label] retry account=${accountId} item=${row.id} attempt=${row.attempts + 1}`);
-      void ensureAnalysis(imageIds, { accountId });
-      started += 1;
+      if (!withinBudget(accountId, "label")) {
+        console.log(`[label] skip account=${accountId} item=${row.id} reason=budget`);
+        break;
+      }
+      if (await startRetry(row, accountId, "sweep")) started += 1;
     }
-
     /*
      * Then the ones she saved unread, in whatever room is left. Nothing goes
      * back to `pending`; the answer fills only the fields she did not change.
      */
     const naming = started < PER_SWEEP ? await eligibleForNaming(accountId, PER_SWEEP - started) : [];
     for (const row of naming) {
-      if (!withinBudget(accountId, "label")) break;
-      const imageIds = await photosOf(row.id);
-      if (!imageIds.length) continue;
-      if (analysisRunning(imageIds)) continue;
-
-      await markLabelAttempt(row.id, accountId);
-      console.log(`[label] unread-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1}`);
-      void ensureAnalysis(imageIds, { accountId })
-        .then((result) => applyToUnedited(row.id, accountId, result.analysis))
-        // The failure is already logged by the job itself; the attempt is counted.
-        .catch(() => {});
-      started += 1;
+      if (!withinBudget(accountId, "label")) {
+        console.log(`[label] skip account=${accountId} item=${row.id} reason=budget`);
+        break;
+      }
+      if (await startNaming(row, accountId, "sweep")) started += 1;
     }
     return started;
   } catch (err) {
     // Bookkeeping must never break the request it is riding on.
     console.warn("[label] sweep failed:", err instanceof Error ? err.message : err);
     return 0;
+  }
+}
+
+/** Garments in each closet still waiting for a label, by the only honest tests. */
+export async function labelCensus(): Promise<
+  Map<string, { unread: string[]; placeholder: string[] }>
+> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      accountId: t.items.accountId,
+      id: t.items.id,
+      labelState: t.items.labelState,
+      name: t.items.name,
+    })
+    .from(t.items)
+    .where(or(inArray(t.items.labelState, ["pending", "failed"]), eq(t.items.name, PLACEHOLDER_NAME)))
+    .orderBy(asc(t.items.createdAt));
+  const out = new Map<string, { unread: string[]; placeholder: string[] }>();
+  for (const r of rows) {
+    const entry = out.get(r.accountId) ?? { unread: [], placeholder: [] };
+    if (r.labelState !== "done") entry.unread.push(r.id);
+    if (r.name === PLACEHOLDER_NAME) entry.placeholder.push(r.id);
+    out.set(r.accountId, entry);
+  }
+  return out;
+}
+
+function logCensus(when: string, census: Awaited<ReturnType<typeof labelCensus>>) {
+  if (!census.size) {
+    console.log(`[label] census ${when}: every garment in every closet is labelled`);
+    return;
+  }
+  for (const [accountId, c] of census) {
+    const ids = [...new Set([...c.unread, ...c.placeholder])];
+    console.log(
+      `[label] census ${when} account=${accountId} unread=${c.unread.length} placeholder=${c.placeholder.length} ids=${ids.join(",")}`,
+    );
+  }
+}
+
+/**
+ * Once per server start: audit every closet, then drain the backlog, one
+ * garment at a time, WITHOUT waiting for anybody.
+ *
+ * The opportunistic sweep takes two per capture, which is right while she is
+ * shooting and means a repair stalls the moment she stops — and a repair that
+ * waits for a human is not a repair. Serial, so a backlog of twenty never
+ * reaches the API as twenty simultaneous calls or competes with her capture.
+ *
+ * Safe on every boot, including a deploy loop, for one reason: every read
+ * counts an attempt and the cap is five with backoff, so no garment is read
+ * more than five times however often the service restarts. Not charged to
+ * her budget, which is a ceiling on what SHE spends.
+ *
+ * The census lines are the audit Dominik asked for: every garment on the
+ * placeholder name or not yet read, per closet, before and after.
+ */
+export async function drainAfterBoot(): Promise<void> {
+  try {
+    const before = await labelCensus();
+    logCensus("boot", before);
+    for (const accountId of before.keys()) {
+      await backfillNamedOnly(accountId as AccountId, 100);
+    }
+    if (!isAIConfigured()) return;
+
+    for (const accountId of before.keys()) {
+      const id = accountId as AccountId;
+      for (let guard = 0; guard < 500; guard++) {
+        const [retry] = await eligibleForRetry(id, 1);
+        const [naming] = retry ? [] : await eligibleForNaming(id, 1);
+        if (!retry && !naming) break; // nothing eligible
+        const started = retry
+          ? await startRetry(retry, id, "boot")
+          : await startNaming(naming, id, "boot");
+        if (started) await started.job;
+        // null: in flight elsewhere or no photos — the stamp or skip moves on.
+        else await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    logCensus("after-drain", await labelCensus());
+  } catch (err) {
+    console.warn("[label] boot drain failed:", err instanceof Error ? err.message : err);
   }
 }

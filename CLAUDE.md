@@ -1122,6 +1122,46 @@ never `reviewed_at`. A glance at a garment she corrected last week must not
 downgrade it — that is what upgrade-only means, and it is done in SQL so two
 taps racing cannot land the weaker one last.
 
+**AN ENDORSEMENT COVERS THE FIELDS SHE AUTHORED, NEVER THE ONES SHE PASSED
+OVER.** Dominik, twice, about the 28 Sep outage garments she had saved while
+they were still "New piece": *"If someone physically, manually changed
+something from the default, we honor it... But if they didn't, especially now
+in an outage situation, then just rerun the labeler and have it correct.
+Otherwise, you leave them in a worse state... They don't know there was an
+outage going on."*
+
+`reviewed_via` records which GESTURE ended a review. It does not record what
+she meant by each FIELD, and those were being read as one fact. A value still
+identical to what the app itself wrote is a default, not an answer, whatever
+the row says. A value that differs is hers and cannot be touched. This
+sharpens the ladder rather than weakening it: what `confirmed` and `edited`
+stop protecting is the app's own placeholder wearing her signature.
+
+- **The absolutes stay.** Anything she typed is hers for ever. A rename
+  mid-read wins (`applyToUnedited` writes only if `updated_at` is unchanged).
+  `item_analyses` stays append-only, with a repair recorded at its real
+  timestamp and never backdated. `reviewed_via` is never moved DOWN to make a
+  garment eligible.
+- **The general form outlives this bug: a value the app writes on her behalf
+  (placeholder, default, fallback) must stay distinguishable from one she
+  gave.** Once the two are stored identically, a later repair has to choose
+  between overwriting her work and abandoning its own. `PLACEHOLDER_NAME` is
+  the only reason this one was recoverable. `formality 2` and `warmth 3` are
+  NOT distinguishable — a garment she deliberately set to 3 reads as untouched
+  — and that is a known weak spot. The next field that gets a silent default
+  needs a marker.
+- **The backlog drains at boot, without her.** Two per capture is right while
+  she is shooting and stalls the moment she stops. `drainAfterBoot` reads
+  every eligible garment serially after each start, bounded by the same
+  five-attempt cap, so a deploy loop cannot multiply it. Its `[label] census
+  boot` / `after-drain` lines are the audit: every garment on the placeholder
+  name or unread, per closet.
+
+```bash
+npx tsx testing/label-retry.mts   # eligibility, the per-field fill, and her fields surviving it
+node testing/label-drain.mjs      # the boot drain, with a stub Anthropic and nobody using the app
+```
+
 Two rules around the bulk button, both easy to get wrong:
 
 - **It does not touch `failed` reads.** They have no label to decline and no
