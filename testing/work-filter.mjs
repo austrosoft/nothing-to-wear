@@ -343,7 +343,7 @@ await api("/api/items/wear-type", { ids: [A1, A2, U2], wearType: "anytime" });
 
 await page.goto(`${BASE}/stylist`);
 const forControl = page.getByTestId("wear-for");
-await forControl.waitFor();
+await forControl.waitFor({ timeout: 60000 }); // a cold /stylist compile can exceed the default
 const opts = (await forControl.getByRole("radio").allInnerTexts()).join("|");
 check("once she has tagged, the For control appears: Anything | Work | Not work", opts === "Anything|Work|Not work", opts);
 check("…it defaults to Anything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
