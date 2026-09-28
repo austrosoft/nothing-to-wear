@@ -49,9 +49,13 @@ export default async function OutfitPage({
           board, which is the entire point of this screen, below the fold. */}
       <PageHeader
         title={outfit.name}
-        subtitle={
-          outfit.occasion ?? `Saved ${formatOutfitDate(outfit.createdAt)}`
-        }
+        /*
+          Always the date. This used to be her request, cut off by the
+          header's one-line truncate — "prompt user used is cut off no way to
+          see which is useless". The request now reads in full in the card
+          below, and the header keeps its one 52px row.
+        */
+        subtitle={`Saved ${formatOutfitDate(outfit.createdAt)}`}
         back={{ href: "/outfits", label: "Back to outfits" }}
       />
 
@@ -63,19 +67,31 @@ export default async function OutfitPage({
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted">
           <OutfitSourceTag source={outfit.source} />
-          <span>Saved {formatOutfitDate(outfit.createdAt)}</span>
-          {worn && (
-            <>
-              <span aria-hidden>·</span>
-              <span>{worn}</span>
-            </>
-          )}
+          {/* The saved date is the header's subtitle now; one copy is enough. */}
+          {worn && <span>{worn}</span>}
         </div>
 
-        {outfit.rationale && (
-          <div className="card mt-3 space-y-1 p-3.5">
-            <p className="label mb-0">Why this works</p>
-            <p className="text-[13px] leading-relaxed">{outfit.rationale}</p>
+        {/*
+          HER REQUEST, IN FULL, wrapped and never clamped: it is the brief the
+          look was built for, and half a sentence of it is no use. Above the
+          rationale, because the rationale answers it.
+        */}
+        {(outfit.occasion || outfit.rationale) && (
+          <div className="card mt-3 space-y-3 p-3.5" data-testid="outfit-brief">
+            {outfit.occasion && (
+              <div className="space-y-1">
+                <p className="label mb-0">You asked</p>
+                <p className="whitespace-pre-line break-words text-[13px] leading-relaxed">
+                  {outfit.occasion}
+                </p>
+              </div>
+            )}
+            {outfit.rationale && (
+              <div className="space-y-1">
+                <p className="label mb-0">Why this works</p>
+                <p className="text-[13px] leading-relaxed">{outfit.rationale}</p>
+              </div>
+            )}
           </div>
         )}
 
