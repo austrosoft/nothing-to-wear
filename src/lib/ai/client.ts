@@ -20,6 +20,44 @@ import Anthropic, {
  */
 export const MODEL = process.env.CLOTHER_MODEL ?? "claude-opus-5-5";
 
+/**
+ * $ per 1M tokens, by model id — the ONLY place a price lives (cost-01).
+ *
+ * Read by the /admin Cost section when it prices `model_calls` rows; nothing
+ * stores a dollar amount, so fixing a price here fixes every past row too.
+ * Cache writes are the 5-minute TTL rate (1.25x input), which is the only TTL
+ * this app asks for. A model missing from this table prices as unknown ("?"),
+ * never as $0 — a silent zero is how a bill stops matching its report.
+ *
+ * Checked against the published rates on 28 Sep 2026. If the /admin total
+ * and the Anthropic bill disagree by more than ~15%, suspect this table first.
+ */
+export const PRICES: Record<
+  string,
+  { input: number; output: number; cacheRead: number; cacheWrite: number }
+> = {
+  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+};
+
+/** Dollars for one call's tokens, or null when the model has no price. */
+export function priceOf(
+  model: string,
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number },
+): number | null {
+  const p = PRICES[model];
+  if (!p) return null;
+  return (
+    (tokens.input * p.input +
+      tokens.output * p.output +
+      tokens.cacheRead * p.cacheRead +
+      tokens.cacheWrite * p.cacheWrite) /
+    1_000_000
+  );
+}
+
 export class AINotConfiguredError extends Error {
   constructor() {
     super(

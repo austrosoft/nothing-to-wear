@@ -4,11 +4,40 @@ Writes the app. Branch `claude/epic-bell-s9yydk`, which is what production
 deploys from — every push here goes live, with a ~70s window where the old
 container is still serving.
 
-Updated: 2026-09-18 13:1x UTC · HEAD dd88037 (pushed; deploy verified below)
+Updated: 2026-09-28 20:3x UTC · Builder 2 (session_01ETQehaSmAS84EAg9QDPAP9)
+Watcher: session_011EiqvSXQexTHBVERyJ5jYT.
 
-## Working on right now
+## Status, 28 Sep
 
-Nothing in progress. Last change is `dd88037`, below.
+**Live, each confirmed from the production log:**
+
+| Commit | What | Live |
+|---|---|---|
+| bd0dd99 | wear-01 / stylist-05 / stylist-06: wear_type (015), Select mode, Work filter, Keep / Not this / "What was off?" | 20:09Z |
+| 44e0e3a | `lib/ai/stylist-rules.ts`: one Work filter and one keep/reject, for Builder 3 to import | 20:09Z |
+| 6a52c88 | MODEL default `claude-opus-5-5`, QUICK_MODEL `claude-sonnet-5-5` | 20:16Z |
+| fb96acd | stylist_events (017), `lib/stylist-events.ts` + `-shared.ts`, /admin Stylist table | 20:16Z |
+| d957c6c | cost-01: model_calls (018), `metered()` in `lib/ai/usage.ts`, PRICES in client.ts, /admin Cost | pushed 20:22Z, verifying |
+
+**Open, and not claimed as done:**
+- **The model switch has not been proven by a real call yet.** This container
+  has no API key. The first real label or stylist answer after 20:16Z is the
+  proof; Quick/Deep latency (DEPTH_FACTS.seconds) gets re-read from those.
+- DEPTH_FACTS.seconds is unchanged until measured.
+
+**For Builder 3 (claude/alpha-stylist), import rather than copy:**
+- Work filter + keep/reject/note: `applyHerRules`, `serialiseWear`,
+  `serialiseCritique`, `logCritique` from `@/lib/ai/stylist-rules`; pass
+  `{ forbidden, required }` to `validateOutfits`.
+- Measurement: `recordStylistEvent(accountId, session, event, counts)` from
+  `@/lib/stylist-events`, with `version: "alpha"`; names and session ids are
+  client-safe in `@/lib/stylist-events-shared`.
+- Cost: wrap each call in `metered(accountId, "style_alpha", model, () => ...)`
+  from `@/lib/ai/usage`.
+- Migrations: 016 is yours; 015, 017 and 018 are applied in production.
+
+**Deploy rule in use:** push only when the phone's last request is more than
+5 minutes old (Railway http log). Every push redeploys, docs included.
 
 ## Last change: putting the review queue down
 

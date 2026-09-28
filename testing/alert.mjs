@@ -205,6 +205,8 @@ await until("post", () => posts.length >= 1, 15000);
 check("the first billing failure posts ONE alert", posts.length === 1, JSON.stringify(posts));
 check("…saying what happened", /out of Anthropic credit/.test(posts[0] ?? ""), posts[0]);
 check("…and how many wait", /\d+ garments? waiting/.test(posts[0] ?? ""), posts[0]);
+const failedRows = (await db.execute("select feature, ok from model_calls where ok = 0")).rows;
+check("a FAILED label call is a cost row too (ok 0)", failedRows.some((r) => r.feature === "label"), JSON.stringify(failedRows));
 check("…and nothing from her wardrobe", !/New piece|@example\.com/.test(posts.join("\n")), posts.join(" | "));
 
 for (let i = 0; i < 5; i++) await settled(await capture());
@@ -241,8 +243,13 @@ check("/admin says working again", /Working/.test(after) && !/Failing/.test(afte
 
 // Unset: a log line, and capture is not slowed by anything alert-shaped.
 await start({ CLOTHER_ALERT_URL: "" });
-await db.execute("delete from label_alerts");
 mode = "broke";
+// Warm the route: under `next dev` the first request after a restart pays for
+// compiling it, which measures the dev server, not capture. The timed capture
+// below is the second, after the alert state and the log are reset.
+await settled(await capture());
+await db.execute("delete from label_alerts");
+log.length = 0;
 const unsent = await capture();
 const took = lastCaptureMs;
 await settled(unsent);

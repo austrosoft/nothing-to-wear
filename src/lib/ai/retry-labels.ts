@@ -315,7 +315,7 @@ async function startRetry(row: Candidate, accountId: AccountId, via: string) {
    * whole read and could not tell "started" from "nothing to do". The boot
    * drain did exactly that and stopped after one garment.
    */
-  const job: Promise<DrainResult> = ensureAnalysis(imageIds, { accountId }).then(
+  const job: Promise<DrainResult> = ensureAnalysis(imageIds, { accountId, feature: "label_retry" }).then(
     () => "filled",
     // The failure is logged by the job itself; the attempt is counted.
     () => "failed",
@@ -341,7 +341,7 @@ async function startNaming(
 
   await markLabelAttempt(row.id, accountId);
   console.log(`[label] unread-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1} via=${via}`);
-  const job: Promise<DrainResult> = ensureAnalysis(imageIds, { accountId }).then(
+  const job: Promise<DrainResult> = ensureAnalysis(imageIds, { accountId, feature: "label_retry" }).then(
     async (result) => {
       const done = await applyToUnedited(row.id, accountId, result.analysis);
       // Refused means she changed the row mid-read, and hers won. Said aloud.

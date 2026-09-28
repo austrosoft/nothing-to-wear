@@ -781,6 +781,30 @@ module (`stylist-events-shared.ts` is client-safe).
 npx tsx testing/stylist-events.mts   # the /admin numbers, from hand-built events
 ```
 
+**Every Claude call is a cost row, priced when read.** *"Let's for now track
+cost per feature... once we get that then it starts making sense to understand
+how to best optimize."* And the standing rule: *"getting good labels is better
+than 0.02$ savings"* — this is measurement, not a reason to downgrade a model.
+
+- `metered()` in `lib/ai/usage.ts` wraps each call where it is made and writes
+  `model_calls` (migration 018): feature (`label | label_retry | style_quick |
+  style_deep | style_alpha`), model, the four token counts from
+  `response.usage`, ms, ok. FAILED calls are rows too, with zero tokens. No
+  prompt, no answer, no garment — the test asserts the column list.
+- **No dollar amount is stored.** `PRICES` in `lib/ai/client.ts` is the only
+  place a price lives, so fixing a rate fixes every past row. A model missing
+  from it reads "?" on `/admin`, never $0, and so does any total containing it.
+  Add a row there the day a model changes.
+- `/admin` → Cost: today (UTC), 7 and 30 days, per feature and per account.
+  The watcher compares it with the Anthropic bill; more than ~15% apart means
+  the price table or the logging is wrong.
+- A call made outside a request (the boot drain) is metered with the account
+  the job already carries — never a guessed one, and never skipped.
+
+```bash
+npx tsx testing/cost.mts   # priced when read, "?" not $0, failures counted, windows
+```
+
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 

@@ -326,6 +326,15 @@ check(
 );
 check("…and nothing she typed reached it", !JSON.stringify(events).match(/office|dinner|formal/i));
 
+// ---- cost-01: every call is a row, and the rows hold no words -----------------
+const calls_ = (await db.execute("select feature, model, ok, input_tokens, output_tokens from model_calls")).rows;
+const byFeature = (f) => calls_.filter((r) => r.feature === f);
+check("every stylist call is a cost row, on the quick model", byFeature("style_quick").length === prompts.length && byFeature("style_quick").every((r) => r.model === "claude-sonnet-5-5"), `${byFeature("style_quick").length} rows, ${prompts.length} calls`);
+check("the capture's label is a cost row, on the label model", byFeature("label").length >= 1 && byFeature("label").every((r) => r.model === "claude-opus-5-5"));
+check("…with the tokens the API reported", byFeature("style_quick").every((r) => Number(r.input_tokens) === 1 && Number(r.output_tokens) === 1));
+const costCols = (await db.execute("pragma table_info(model_calls)")).rows.map((r) => r.name).join(",");
+check("the cost table has no room for a prompt or an answer", costCols === "id,account_id,feature,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,ms,ok,created_at", costCols);
+
 await browser.close();
 if (fails.length) console.log(logText().split("\n").filter((l) => /\[style\]|rror/.test(l)).slice(-20).join("\n"));
 console.log(fails.length ? `\n${fails.length} FAILED` : "\nall passed");

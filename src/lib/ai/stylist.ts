@@ -6,6 +6,8 @@ import { listItems, type Item } from "@/lib/items/repo";
 import { recentWearNotes, type WearNote } from "@/lib/outfits/repo";
 import { wearNotesEnabled } from "@/lib/accounts";
 import { styleProfile, type StyleProfile } from "@/lib/profile";
+import { metered } from "./usage";
+import { currentAccountId } from "@/lib/accounts";
 import { applyHerRules, logCritique, serialiseCritique, serialiseWear } from "./stylist-rules";
 import type { BoardItem } from "@/lib/render/types";
 import {
@@ -1065,6 +1067,9 @@ export async function suggestOutfits(
   }
 
   const client = getClient();
+  // Captured here, inside the request: ask() is hoisted, and a const declared
+  // after the return below would never initialise.
+  const accountForCost = await currentAccountId();
 
   /*
    * ASK, CHECK, ASK AGAIN — up to a small cap.
@@ -1161,7 +1166,9 @@ export async function suggestOutfits(
   };
 
   function ask(skip: Set<string>) {
-    return client.messages.parse({
+    // One cost row per call — every retry is a call, and is billed as one.
+    return metered(accountForCost, depth === "quick" ? "style_quick" : "style_deep", config.model, () =>
+      client.messages.parse({
       model: config.model,
       // Thinking is left at the model's default rather than pinned, so overriding
       // CLOTHER_MODEL doesn't hand an older model a config it rejects.
@@ -1197,6 +1204,6 @@ export async function suggestOutfits(
           ],
         },
       ],
-    });
+    }));
   }
 }

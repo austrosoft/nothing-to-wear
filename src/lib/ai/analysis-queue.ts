@@ -6,6 +6,7 @@ import { applyLabel, markLabelFailed, pendingItemForImages } from "@/lib/items/r
 import { createJobRunner } from "@/lib/jobs";
 import { noteLabelFailure, noteLabelSuccess } from "@/lib/alerts";
 import type { AccountId } from "@/lib/accounts";
+import type { ModelFeature } from "./usage";
 
 /**
  * Labelling that outlives the phone that asked for it.
@@ -49,6 +50,8 @@ export interface StartOptions {
    * silent, filing the answer under the wrong closet or not at all.
    */
   accountId: AccountId;
+  /** Which feature this read is for, in the cost record. Default: `label`. */
+  feature?: ModelFeature;
 }
 
 /**
@@ -69,7 +72,11 @@ export function analysisRunning(imageIds: string[]): boolean {
 async function run(imageIds: string[], options: StartOptions): Promise<AnalysisResult> {
   let result;
   try {
-    result = await analyzeGarment(imageIds, { hint: options.hint });
+    result = await analyzeGarment(imageIds, {
+      hint: options.hint,
+      accountId: options.accountId,
+      feature: options.feature,
+    });
   } catch (err) {
     /*
      * The garment is already in her closet, marked as still being read. If the

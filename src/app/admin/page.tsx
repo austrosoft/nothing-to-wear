@@ -7,6 +7,7 @@ import { currentOwner } from "@/lib/owner";
 import { AccountRow } from "./AccountRow";
 import { labelsStatus } from "@/lib/alerts";
 import { stylistSummary } from "@/lib/stylist-events";
+import { costSummary, type CostLine } from "@/lib/ai/usage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,6 +79,12 @@ export default async function AdminPage() {
    */
   const stylist = await stylistSummary();
   const secs = (ms: number | null) => (ms === null ? "—" : `${Math.round(ms / 1000)}s`);
+  /*
+   * "Cost" — per feature and per account, priced from PRICES when read. A
+   * model with no price reads "?" rather than $0; checked against the real
+   * Anthropic bill, so a gap means the price table or the logging is wrong.
+   */
+  const cost = await costSummary();
   const hhmm = (s: number) =>
     new Date(s * 1000).toLocaleTimeString("en-GB", {
       hour: "2-digit",
@@ -137,6 +144,26 @@ export default async function AdminPage() {
             Saved: sessions ending in a saved look. Rounds and time: median to the first save.
           </p>
         </div>
+        <div className="card mt-3 space-y-3 px-3.5 py-3" data-testid="cost-summary">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Cost</p>
+          {cost.map((w) => (
+            <div key={w.label} data-window={w.label}>
+              <p className="text-[13px] font-semibold">
+                {w.label} · {money(w.total.dollars)}{" "}
+                <span className="font-normal text-muted">
+                  {w.total.calls} {w.total.calls === 1 ? "call" : "calls"}
+                  {w.total.failed ? `, ${w.total.failed} failed` : ""}
+                </span>
+              </p>
+              {w.total.calls > 0 && (
+                <>
+                  <CostTable lines={w.byFeature} head="Feature" />
+                  <CostTable lines={w.byAccount} head="Account" />
+                </>
+              )}
+            </div>
+          ))}
+        </div>
         <ul className="mt-3 space-y-2">
           {rows.map((row) => (
             <li key={row.id}>
@@ -165,3 +192,37 @@ export default async function AdminPage() {
     </>
   );
 }
+
+/** "$0.42", or "?" when a model in the sum has no price — never a fake $0. */
+function money(dollars: number | null): string {
+  if (dollars === null) return "?";
+  return dollars < 0.01 && dollars > 0 ? "<$0.01" : `$${dollars.toFixed(2)}`;
+}
+
+function CostTable({ lines, head }: { lines: CostLine[]; head: string }) {
+  return (
+    <table className="mt-1 w-full text-left text-[12px] tabular-nums">
+      <thead className="text-[11px] text-muted">
+        <tr>
+          <th className="font-medium">{head}</th>
+          <th className="font-medium">Calls</th>
+          <th className="font-medium">Total</th>
+          <th className="font-medium">Per call</th>
+          <th className="font-medium">Median</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((l) => (
+          <tr key={l.key} data-cost-key={l.key}>
+            <td className="max-w-[7rem] truncate">{l.key}</td>
+            <td>{l.calls}</td>
+            <td>{money(l.dollars)}</td>
+            <td>{l.dollars === null ? "?" : money(l.dollars / Math.max(1, l.calls))}</td>
+            <td>{l.medianMs === null ? "—" : `${(l.medianMs / 1000).toFixed(1)}s`}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
