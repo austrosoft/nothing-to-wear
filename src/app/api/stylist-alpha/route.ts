@@ -1,0 +1,139 @@
+import { z } from "zod";
+import { ok, fail, handleError } from "@/lib/api";
+import { currentAccountId } from "@/lib/accounts";
+import { spendModelCall } from "@/lib/ai/budget";
+import { alphaSuggest, swapCandidates } from "@/lib/ai/stylist-alpha";
+import {
+  NUDGES,
+  REASONS,
+  WEAR_CHOICES,
+} from "@/lib/ai/stylist-alpha-types";
+import { WEAR_FILTER_READY } from "@/lib/ai/stylist-alpha-wear";
+import { stylistChoice } from "@/lib/stylist-version";
+import { createOutfit } from "@/lib/outfits/repo";
+import { getItem } from "@/lib/items/repo";
+import { NotFoundError } from "@/lib/errors";
+import { OUTFIT_SLOTS } from "@/lib/taxonomy";
+
+export const runtime = "nodejs";
+export const maxDuration = 120;
+
+const Id = z.string().min(1).max(64);
+const Label = z.string().trim().min(1).max(80);
+const Memory = z
+  .array(
+    z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("keep"), value: Id, label: Label }),
+      z.object({ kind: z.literal("reject"), value: Id, label: Label }),
+      z.object({ kind: z.literal("no_colour"), value: z.string().trim().min(1).max(40), label: Label }),
+      z.object({ kind: z.literal("no_category"), value: z.string().trim().min(1).max(40), label: Label }),
+      z.object({ kind: z.literal("reason"), value: z.enum(REASONS), label: Label }),
+      z.object({ kind: z.literal("nudge"), value: z.enum(NUDGES), label: Label }),
+      z.object({ kind: z.literal("note"), value: z.string().trim().min(1).max(200), label: Label }),
+    ]),
+  )
+  .max(40)
+  .default([]);
+const Wear = z.enum(WEAR_CHOICES).default("any");
+
+const Ask = {
+  request: z.string().trim().min(2).max(500),
+  wear: Wear,
+  memory: Memory,
+  shown: z.array(z.string().max(400)).max(60).default([]),
+  base: z.array(Id).max(12).optional(),
+  further: z.boolean().default(false),
+};
+
+const Body = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("spread"), ...Ask }),
+  z.object({ action: z.literal("round"), ...Ask }),
+  z.object({
+    action: z.literal("swaps"),
+    wear: Wear,
+    memory: Memory,
+    itemId: Id,
+    look: z.array(Id).max(12),
+    limit: z.number().int().min(1).max(40).default(3),
+  }),
+  z.object({
+    action: z.literal("save"),
+    name: z.string().trim().min(1).max(120),
+    request: z.string().trim().max(500),
+    rationale: z.string().trim().max(2000).optional(),
+    pieces: z
+      .array(z.object({ itemId: Id, slot: z.enum([...OUTFIT_SLOTS]), styleNote: z.string().max(200).nullable().optional() }))
+      .min(1)
+      .max(12),
+    /** How many of the saved pieces were the stylist's, not her swaps. */
+    ours: z.number().int().min(0).max(12),
+    rounds: z.number().int().min(1).max(200),
+    seconds: z.number().int().min(0).max(24 * 3600),
+  }),
+  z.object({
+    action: z.literal("delight"),
+    what: z.enum(["combination", "forgotten", "today"]),
+  }),
+]);
+
+/**
+ * The alpha stylist's own endpoint. Classic's `/api/style` is not touched.
+ *
+ * Every action is refused with a 404 for an account whose switch is not on:
+ * an alpha that anybody can call directly is not behind a switch.
+ *
+ * Logs COUNTS only — no garment names, no request text, no notes. Measurement
+ * by version is alpha-01 part 2 (`stylist_events`, Builder 2); until that
+ * lands these lines are the record.
+ */
+export async function POST(request: Request) {
+  try {
+    if ((await stylistChoice()).version !== "alpha") throw new NotFoundError("Not found");
+    const body = Body.parse(await request.json());
+
+    if ("wear" in body && body.wear !== "any" && !WEAR_FILTER_READY) {
+      return fail("The work/non-work filter is not available yet.", 422);
+    }
+
+    if (body.action === "spread" || body.action === "round") {
+      spendModelCall(await currentAccountId(), "stylist");
+      return ok(
+        await alphaSuggest({
+          kind: body.action,
+          request: body.request,
+          wear: body.wear,
+          memory: body.memory,
+          shown: body.shown,
+          base: body.base,
+          further: body.further,
+        }),
+      );
+    }
+
+    if (body.action === "swaps") {
+      return ok(await swapCandidates(body));
+    }
+
+    if (body.action === "delight") {
+      console.warn(`[alpha] delight what=${body.what}`);
+      return ok({ logged: true });
+    }
+
+    const resolved = await Promise.all(body.pieces.map(async (p) => ((await getItem(p.itemId)) ? p : null)));
+    const pieces = resolved.filter((p) => p !== null);
+    if (!pieces.length) return fail("None of those pieces are in your closet any more.", 422);
+    const outfit = await createOutfit({
+      name: body.name,
+      occasion: body.request || null,
+      rationale: body.rationale ?? null,
+      source: "ai",
+      pieces: pieces.map((p) => ({ itemId: p.itemId, slot: p.slot, styleNote: p.styleNote ?? null })),
+    });
+    console.warn(
+      `[alpha] saved ours=${Math.min(body.ours, pieces.length)}/${pieces.length} rounds=${body.rounds} secs=${body.seconds}`,
+    );
+    return ok(outfit, { status: 201 });
+  } catch (err) {
+    return handleError(err);
+  }
+}

@@ -144,6 +144,16 @@ export const accounts = sqliteTable("accounts", {
   /** A HINT, not a rule: "I like preppy things, kind of like a system prompt." */
   aboutMe: text("about_me"),
   createdAt: integer("created_at").notNull(),
+  /**
+   * 0 | 1 — whether this account may see the alpha stylist. Granted by the
+   * owner on /admin, never by the account. See migration 016.
+   */
+  alphaAccess: integer("alpha_access").notNull().default(0),
+  /**
+   * "classic" | "alpha" — which stylist this account chose. Honoured only
+   * while `alphaAccess` is 1; read it through `stylistVersion()`, never raw.
+   */
+  stylistVersion: text("stylist_version").notNull().default("classic"),
 });
 
 /**

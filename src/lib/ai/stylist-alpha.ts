@@ -1,0 +1,501 @@
+import { z } from "zod";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { getClient } from "./client";
+import {
+  CATALOGUE_LIMIT,
+  QUICK_MODEL,
+  WEAR_NOTE_WINDOW,
+  deriveHints,
+  descriptionAllowance,
+  selectCandidates,
+  serialiseItem,
+  serialiseProfile,
+  serialiseWearNotes,
+  validateOutfits,
+} from "./stylist";
+import { applyWearFilter } from "./stylist-alpha-wear";
+import {
+  ALPHA_LEVELS,
+  NUDGE_LABELS,
+  REASON_LABELS,
+  lookSignature,
+  type AlphaAnswer,
+  type AlphaLevel,
+  type AlphaLook,
+  type AlphaPiece,
+  type MemoryEntry,
+  type NudgeId,
+  type WearChoice,
+} from "./stylist-alpha-types";
+import { listItems, type Item } from "@/lib/items/repo";
+import { listOutfits, recentWearNotes } from "@/lib/outfits/repo";
+import { wearNotesEnabled } from "@/lib/accounts";
+import { styleProfile } from "@/lib/profile";
+import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
+
+/**
+ * THE ALPHA STYLIST — "a delightful outfit, every time" (product-02, alpha-01).
+ *
+ * Its own file on purpose: classic must not change while this is tried, so
+ * everything classic already does well (the catalogue line, candidate
+ * selection, id validation, the profile and wear-note blocks) is IMPORTED from
+ * `stylist.ts`, and nothing here is imported back.
+ *
+ * The division of labour is the sketch's: the model composes and explains; the
+ * app remembers what she said, checks every look against it and decides what
+ * counts as new. Those rules live in code so they cannot drift between rounds.
+ */
+
+/** The quick model, low effort — round 1 is three looks and must stay fast. */
+const EFFORT = "low" as const;
+const MAX_TOKENS = { spread: 3500, round: 2000 } as const;
+
+/** One re-ask when a look breaks a rule the code enforces. */
+const RETRIES = 1;
+
+/** Main pieces, for "New pairing". A new bag is not a new outfit. */
+const CORE_SLOTS: ReadonlySet<OutfitSlot> = new Set(["top", "bottom", "dress", "outerwear"]);
+
+/** Colours that do not make a look bolder, however much of them there is. */
+const NEUTRALS = new Set([
+  "black", "white", "grey", "gray", "charcoal", "navy", "beige", "cream", "ivory",
+  "tan", "camel", "brown", "khaki", "taupe", "denim", "off-white", "stone", "nude",
+]);
+
+/* ------------------------------------------------------------------ *
+ * Measured latency — "measure the time and show the real number"
+ * ------------------------------------------------------------------ */
+
+type Kind = "spread" | "round";
+const timings: Record<Kind, number[]> = { spread: [], round: [] };
+
+function recordTiming(kind: Kind, ms: number) {
+  const list = timings[kind];
+  list.push(ms);
+  if (list.length > 20) list.shift();
+}
+
+/**
+ * What the button promises, ROUNDED UP: the 75th percentile of what this
+ * server actually measured, or a pessimistic guess before it has measured
+ * anything. "An optimistic number is the one that makes the app feel slow."
+ * In-process on purpose — it resets on deploy, which is when it should.
+ */
+export function estimateSeconds(kind: Kind): number {
+  const list = [...timings[kind]].sort((a, b) => a - b);
+  if (!list.length) return kind === "spread" ? 12 : 6;
+  const p75 = list[Math.min(list.length - 1, Math.floor(list.length * 0.75))];
+  return Math.max(1, Math.ceil(p75 / 1000));
+}
+
+/* ------------------------------------------------------------------ *
+ * The closet she is allowed to be dressed from, this round
+ * ------------------------------------------------------------------ */
+
+interface Pool {
+  owned: Item[];
+  /** After the wear filter and every hard "no" — what may be proposed. */
+  allowed: Item[];
+  keeps: Item[];
+}
+
+function hardRules(memory: MemoryEntry[]) {
+  const keep = new Set<string>();
+  const reject = new Set<string>();
+  const noColour = new Set<string>();
+  const noCategory = new Set<string>();
+  for (const m of memory) {
+    if (m.kind === "keep") keep.add(m.value);
+    if (m.kind === "reject") reject.add(m.value);
+    if (m.kind === "no_colour") noColour.add(m.value.toLowerCase());
+    if (m.kind === "no_category") noCategory.add(m.value.toLowerCase());
+  }
+  // Keep beats reject for the same piece: the later tap is the answer, and
+  // the client removes the older entry — this is only belt and braces.
+  for (const id of keep) reject.delete(id);
+  return { keep, reject, noColour, noCategory };
+}
+
+function primaryColour(item: Item): string | null {
+  return item.colors[0]?.name?.toLowerCase() ?? null;
+}
+
+function itemNoun(item: Item): string {
+  return (item.subcategory || item.category).toLowerCase();
+}
+
+/**
+ * The whole closet, narrowed by what she has said. The wear filter is the
+ * FIRST thing applied, before candidate selection, so no later step — the
+ * wildcard reserve, a swap, a nudge — can bring a filtered-out piece back.
+ */
+async function pool(wear: WearChoice, memory: MemoryEntry[]): Promise<Pool> {
+  const owned = await listItems({ status: "owned", limit: 2000, labelledOnly: true });
+  const inFilter = applyWearFilter(owned, wear).filter(
+    (item) => CATEGORY_TO_SLOT[item.category as Category],
+  );
+  const rules = hardRules(memory);
+  const keeps = inFilter.filter((item) => rules.keep.has(item.id));
+  const allowed = inFilter.filter((item) => {
+    if (rules.keep.has(item.id)) return true; // a keep outranks a colour/category no
+    if (rules.reject.has(item.id)) return false;
+    const colour = primaryColour(item);
+    if (colour && rules.noColour.has(colour)) return false;
+    if (rules.noCategory.has(itemNoun(item)) || rules.noCategory.has(item.category)) return false;
+    return true;
+  });
+  return { owned, allowed, keeps };
+}
+
+/* ------------------------------------------------------------------ *
+ * What is new to her
+ * ------------------------------------------------------------------ */
+
+/** Every pair of main pieces that has ever been saved together. */
+async function savedPairs(): Promise<Set<string>> {
+  const pairs = new Set<string>();
+  for (const outfit of await listOutfits(500)) {
+    const core = outfit.pieces.filter((p) => CORE_SLOTS.has(p.slot)).map((p) => p.itemId).sort();
+    for (let i = 0; i < core.length; i++)
+      for (let j = i + 1; j < core.length; j++) pairs.add(`${core[i]}+${core[j]}`);
+  }
+  return pairs;
+}
+
+function isNewPairing(pieces: AlphaPiece[], pairs: Set<string>): boolean {
+  const core = pieces.filter((p) => CORE_SLOTS.has(p.slot)).map((p) => p.itemId).sort();
+  for (let i = 0; i < core.length; i++)
+    for (let j = i + 1; j < core.length; j++) if (!pairs.has(`${core[i]}+${core[j]}`)) return true;
+  return false;
+}
+
+/* ------------------------------------------------------------------ *
+ * Nudges and swaps — rules, not the model
+ * ------------------------------------------------------------------ */
+
+/**
+ * Up to four nudges, each one this closet can actually deliver for THIS look.
+ * Computed against `allowed`, so a nudge only a filtered-out or rejected piece
+ * could satisfy is never offered.
+ */
+export function nudgesFor(look: AlphaPiece[], allowed: Item[]): NudgeId[] {
+  const inLook = new Set(look.map((p) => p.itemId));
+  const others = allowed.filter((i) => !inLook.has(i.id));
+  const slotOf = (i: Item) => CATEGORY_TO_SLOT[i.category as Category];
+  const slots = new Set(look.map((p) => p.slot));
+  const bySlot = (slot: OutfitSlot) => look.find((p) => p.slot === slot);
+  const clothing = look.filter((p) => ["top", "bottom", "dress", "outerwear"].includes(p.slot));
+  const maxWarmth = Math.max(0, ...clothing.map((p) => p.warmth));
+  const minWarmth = Math.min(6, ...clothing.map((p) => p.warmth));
+
+  const can: Record<NudgeId, boolean> = {
+    bolder: others.some((i) => {
+      const c = primaryColour(i);
+      return Boolean(c && !NEUTRALS.has(c)) && slots.has(slotOf(i) as OutfitSlot);
+    }),
+    less_formal: others.some((i) => {
+      const cur = bySlot(slotOf(i) as OutfitSlot);
+      return cur ? i.formality < cur.formality : false;
+    }),
+    more_formal: others.some((i) => {
+      const cur = bySlot(slotOf(i) as OutfitSlot);
+      return cur ? i.formality > cur.formality : false;
+    }),
+    swap_shoes: slots.has("shoes") && others.some((i) => slotOf(i) === "shoes"),
+    add_layer: !slots.has("outerwear") && others.some((i) => slotOf(i) === "outerwear"),
+    warmer: others.some(
+      (i) => ["top", "outerwear", "dress"].includes(slotOf(i) ?? "") && i.warmth > maxWarmth,
+    ),
+    lighter: others.some(
+      (i) => ["top", "outerwear", "dress"].includes(slotOf(i) ?? "") && i.warmth < minWarmth,
+    ),
+  };
+  return (Object.keys(can) as NudgeId[]).filter((n) => can[n]).slice(0, 4);
+}
+
+/**
+ * Swap candidates for one piece: same slot, from what she may wear, closest in
+ * formality and warmth first — a swap should change the piece, not the look.
+ * `limit` 3 for the sheet (screen 5); more for Make it yours (screen 7).
+ */
+export async function swapCandidates(input: {
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  itemId: string;
+  look: string[];
+  limit: number;
+}): Promise<AlphaPiece[]> {
+  const { owned, allowed } = await pool(input.wear, input.memory);
+  const current = owned.find((i) => i.id === input.itemId);
+  if (!current) return [];
+  const slot = CATEGORY_TO_SLOT[current.category as Category];
+  const inLook = new Set(input.look);
+  return allowed
+    .filter((i) => CATEGORY_TO_SLOT[i.category as Category] === slot && !inLook.has(i.id))
+    .map((i) => ({
+      item: i,
+      score:
+        -Math.abs(i.formality - current.formality) -
+        0.5 * Math.abs(i.warmth - current.warmth) +
+        (primaryColour(i) !== primaryColour(current) ? 0.3 : 0),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, input.limit)
+    .map(({ item }) => toPiece(item, slot as OutfitSlot, null));
+}
+
+function toPiece(item: Item, slot: OutfitSlot, styleNote: string | null): AlphaPiece {
+  return {
+    itemId: item.id,
+    imageId: item.primaryImageId ?? item.imageIds[0] ?? null,
+    slot,
+    name: item.name,
+    styleNote,
+    category: item.category,
+    subcategory: item.subcategory ?? null,
+    colour: primaryColour(item),
+    formality: item.formality,
+    warmth: item.warmth,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * The model
+ * ------------------------------------------------------------------ */
+
+const PieceSchema = z.object({
+  itemId: z.string().describe("The id of a garment, copied exactly from the catalogue."),
+  slot: z.enum([...OUTFIT_SLOTS]).describe("Where this piece sits. Must match the garment's category."),
+  styleNote: z
+    .string()
+    .nullable()
+    .describe("Optional short instruction for wearing it — 'sleeves rolled', 'tucked in'. Null when none."),
+});
+
+function lookSchema(withLevel: boolean) {
+  return z.object({
+    ...(withLevel
+      ? { level: z.enum(ALPHA_LEVELS).describe("familiar, stretch or wild — one look of each.") }
+      : {}),
+    // The same field description classic's quick path was fixed with — see
+    // `suggestionSchema` in stylist.ts. Flat names are a description problem.
+    name: z
+      .string()
+      .describe(
+        "Short evocative name for the look, max 5 words. Name it for what the look is MADE of — " +
+          "the materials, colours and textures OF THE PIECES IN THIS OUTFIT. Never name a garment the " +
+          'look does not contain. Never [garment] + [occasion], never a stock phrase. Good: "Burgundy ' +
+          'on Green". Bad: "Easy Elegance", "Wrap Dress Dinner".',
+      ),
+    pieces: z.array(PieceSchema).describe("Head to toe. A top and a bottom, or a dress, is required."),
+    why: z
+      .string()
+      .describe(
+        "ONE short sentence to the wearer on what is interesting about this look — the pairing, not a " +
+          "list of the items.",
+      ),
+    gaveWay: z
+      .string()
+      .nullable()
+      .describe(
+        "When two of the things they said this session pulled against each other, ONE sentence naming " +
+          'which one gave way and how far: "Less formal gave way a little: the skirt is midi." Null when ' +
+          "nothing gave way. Never use this to apologise for the closet.",
+      ),
+  });
+}
+
+function answerSchema(kind: Kind) {
+  return z.object({
+    shortfall: z
+      .string()
+      .nullable()
+      .describe(
+        "ONE sentence naming ONLY what they do not own that this request needs. STOP THERE — do not " +
+          'describe a substitute and never use the word "instead". Null when the closet serves it.',
+      ),
+    looks: z
+      .array(lookSchema(kind === "spread"))
+      .describe(
+        kind === "spread"
+          ? "Exactly three looks: one familiar, one stretch, one wild. Three different SETS of garments."
+          : "Exactly one look.",
+      ),
+  });
+}
+
+const SYSTEM = `You are the stylist in a personal wardrobe app, and your job is a DELIGHTFUL outfit — not a perfect one. Delightful means something from their own closet they would not have put together themselves. Handing back the black trousers and black top they wear every day adds nothing.
+
+You are given their catalogue, one garment per line:
+
+id | name | category | fit | colours | formality | warmth | seasons | how it styles
+
+Rules:
+- Every itemId must be copied character for character from a catalogue line. Only the clothes in the catalogue exist; never suggest buying anything.
+- A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when they earn their place. Outerwear is for warmth, weather, or a formality the request asked for — never just to make a look feel finished.
+- One piece per slot, except accessory and jewelry. A piece's slot follows its category. Each garment at most once in a look.
+- When the request is about temperature, sort on the warmth numbers.
+
+A SPREAD is three looks at three distances from what they usually wear:
+- familiar: close to what they wear already — pairings that have been saved before are a fair guide. Safe, but still good.
+- stretch: one real move — a pairing they have never saved, a piece they rarely reach for, a colour combination that is new to them. Still obviously them.
+- wild: a real risk that still answers the request. The piece they forgot they own, the unexpected proportion, the colour that should not work and does.
+The three must be three different SETS of garments, and the wild one should not be the stretch one with a single swap.
+
+A ROUND after the first works on ONE look they reacted to. Stay close to it unless told to move further: change what they asked to change and not much else.
+
+What they said this session is given as a list. Every item applies to every look, not just the next one. Kept pieces must be in every look. Pieces they said no to are already gone from the catalogue. "Too formal", "less formal", "warmer", a note in their words — these are asks you weigh. When two asks pull against each other, satisfy the stronger and say in gaveWay which gave way; never silently ignore one.
+
+The person is described in three possible blocks. "Steer towards" is taste to lean into. "Never do these" are constraints — an outfit that breaks one is wrong however good it is. Recent wear feedback, if present, is a standing note on pieces and pairings; never mention it back to them.
+
+shortfall is only for when the closet genuinely lacks what the request needs — never because the answer is not ideal. A small closet is not a shortfall.`;
+
+function serialiseMemory(memory: MemoryEntry[], byId: Map<string, Item>): string {
+  if (!memory.length) return "";
+  const lines = memory.map((m) => {
+    switch (m.kind) {
+      case "keep":
+        return `- KEEP ${byId.get(m.value)?.name ?? m.value} (${m.value}) — it must be in every look`;
+      case "reject":
+        return `- Not ${byId.get(m.value)?.name ?? "that piece"}`;
+      case "no_colour":
+        return `- No ${m.value} today`;
+      case "no_category":
+        return `- No ${m.value} today`;
+      case "reason":
+        return `- ${REASON_LABELS[m.value]}`;
+      case "nudge":
+        return `- ${NUDGE_LABELS[m.value]}`;
+      case "note":
+        return `- In their words: "${m.value}"`;
+    }
+  });
+  return `\n\nWhat they have said this session (every line still applies):\n${lines.join("\n")}`;
+}
+
+/* ------------------------------------------------------------------ *
+ * The call
+ * ------------------------------------------------------------------ */
+
+export interface AlphaAsk {
+  kind: Kind;
+  request: string;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  /** Signatures already shown this session — never shown again. */
+  shown: string[];
+  /** Round 2+: the look being worked on, with any swaps she made. */
+  base?: string[];
+  /** "None of these": move further away than the last spread did. */
+  further?: boolean;
+}
+
+export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
+  const started = Date.now();
+  const { owned, allowed, keeps } = await pool(ask.wear, ask.memory);
+  const byId = new Map(owned.map((i) => [i.id, i]));
+
+  const hints = deriveHints(ask.request);
+  // Kept pieces are guaranteed a line: the candidate budget must not be what
+  // decides whether she can keep a piece.
+  const selected = selectCandidates(allowed, hints, CATALOGUE_LIMIT);
+  const catalogue = [...keeps.filter((k) => !selected.some((s) => s.id === k.id)), ...selected];
+  const allowedIds = new Set(catalogue.map((i) => i.id));
+
+  if (!catalogue.length) {
+    return { looks: [], shortfall: null, ms: 0, exhausted: false };
+  }
+
+  const [profile, notes, pairs] = await Promise.all([
+    styleProfile(),
+    (await wearNotesEnabled()) ? recentWearNotes(WEAR_NOTE_WINDOW) : Promise.resolve([]),
+    savedPairs(),
+  ]);
+  const shown = new Set(ask.shown);
+  const keepIds = keeps.map((k) => k.id);
+  const want = ask.kind === "spread" ? 3 : 1;
+  const chars = descriptionAllowance(catalogue.length);
+  const client = getClient();
+
+  const looks: AlphaLook[] = [];
+  let shortfall: string | null = null;
+  for (let attempt = 0; attempt <= RETRIES && looks.length < want; attempt++) {
+    const response = await client.messages.parse({
+      model: QUICK_MODEL,
+      max_tokens: MAX_TOKENS[ask.kind],
+      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+      output_config: { effort: EFFORT, format: zodOutputFormat(answerSchema(ask.kind)) },
+      messages: [{ role: "user", content: [{ type: "text", text: userText() }] }],
+    });
+    const parsed = response.parsed_output;
+    if (!parsed) throw new Error("The stylist returned nothing usable");
+    shortfall = parsed.shortfall?.trim() || shortfall;
+
+    for (const proposal of parsed.looks) {
+      if (looks.length >= want) break;
+      // A piece outside what she may wear rejects the WHOLE look — the same
+      // path as an invented id. Dropping just the piece would leave a work
+      // outfit that was only ever one garment away from breaking the filter.
+      if (proposal.pieces.some((p) => !allowedIds.has(p.itemId))) continue;
+      const { outfits } = validateOutfits(
+        { shortfall: null, outfits: [{ name: proposal.name, rationale: proposal.why, pieces: proposal.pieces }] },
+        catalogue,
+        1,
+      );
+      const outfit = outfits[0];
+      if (!outfit) continue;
+      const ids = new Set(outfit.pieces.map((p) => p.itemId));
+      if (keepIds.some((k) => !ids.has(k))) continue; // a keep that went missing
+      const sig = lookSignature(outfit.pieces);
+      if (shown.has(sig)) continue; // never the same set twice in a session
+      shown.add(sig);
+      const pieces = outfit.pieces.map((p) => toPiece(byId.get(p.itemId)!, p.slot, p.styleNote ?? null));
+      const level = "level" in proposal ? (proposal.level as AlphaLevel) : null;
+      if (level && looks.some((l) => l.level === level)) continue;
+      looks.push({
+        level,
+        name: outfit.name,
+        why: proposal.why,
+        gaveWay: proposal.gaveWay?.trim() || null,
+        pieces,
+        newPairing: isNewPairing(pieces, pairs),
+        nudges: nudgesFor(pieces, allowed),
+      });
+    }
+  }
+
+  // Familiar, stretch, wild — in that order on screen, whatever order came back.
+  looks.sort(
+    (a, b) => ALPHA_LEVELS.indexOf(a.level ?? "familiar") - ALPHA_LEVELS.indexOf(b.level ?? "familiar"),
+  );
+  const ms = Date.now() - started;
+  recordTiming(ask.kind, ms);
+  console.warn(
+    `[alpha] ${ask.kind} looks=${looks.length} memory=${ask.memory.length} further=${ask.further ? "yes" : "no"} ms=${ms}`,
+  );
+  return { looks, shortfall, ms, exhausted: looks.length === 0 && ask.shown.length > 0 };
+
+  function userText() {
+    const base = ask.base?.length
+      ? `\n\nThe look they are working on:\n${ask.base
+          .map((id) => byId.get(id))
+          .filter((i): i is Item => Boolean(i))
+          .map((i) => `- ${i.id} ${i.name}`)
+          .join("\n")}`
+      : "";
+    const avoid = shown.size
+      ? `\n\nAlready shown this session — propose different SETS of garments:\n${[...shown]
+          .map((s) => `- ${s.split("+").join(", ")}`)
+          .join("\n")}`
+      : "";
+    const direction =
+      ask.kind === "spread"
+        ? ask.further
+          ? "\n\nNone of the last three worked. Move FURTHER away from them than they were from each other — a cold round should jump, not creep. Give a spread of three."
+          : "\n\nGive a spread of three: familiar, stretch, wild."
+        : "\n\nThey liked this look. Stay close: change what they asked to change and not much else. Give one look.";
+    return `${serialiseProfile(profile)}Their closet (${catalogue.length} of ${owned.length} garments):\n\n${catalogue
+      .map((i) => serialiseItem(i, chars))
+      .join("\n")}${serialiseWearNotes(notes)}${serialiseMemory(ask.memory, byId)}${base}${avoid}\n\nHow they want to feel: "${ask.request}"${direction}`;
+  }
+}

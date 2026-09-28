@@ -582,3 +582,42 @@ If it does not work, the angle regression is worse than I recorded it: not
   about it is decided and the work is small.
 - **Warmth: unhide it on the add screen, and reconcile the two label sets?**
   Moves a visual baseline, so it waits on him.
+
+## alpha-01 parts 1 + 3 — Builder 3 status (28 Sep) — BUILT ON claude/alpha-stylist, NOT LIVE
+
+Not merged into claude/epic-bell-s9yydk: waiting on wear-01/stylist-05 (the
+merge gate), and the alpha's wear chips are dark until then.
+
+**Part 1, the switch.** Migration 016 (`accounts.alpha_access`,
+`accounts.stylist_version`). Owner grants per account on /admin (row → "Alpha
+stylist" On/Off, `/api/admin/alpha`, 404 for non-owners). Granted accounts get
+"New stylist (alpha)" in the /stylist header (`/api/stylist-version`, 404
+without a grant). Revoking resets the choice to classic. Alpha failure (render
+or request) → classic with "The alpha hit a problem. Showing the usual
+stylist."; the switch stays on.
+
+**Part 3, alpha v1**, own files: `src/lib/ai/stylist-alpha*.ts`,
+`src/components/stylist-alpha/`, `/api/stylist-alpha`. Screens 1–8: feeling +
+chips → spread of three (Familiar/Stretch/Wild, quick model, measured seconds
+on the button) → board with keep / 3 swaps / not-this + tag reasons, ≤4 nudges
+the closet can satisfy, memory row applied to every round, gaveWay line →
+Make it yours (share ours) → Saved (rounds · time, what made it, wear today).
+Keep / reject / no-colour / no-category are enforced in code; "no" is
+session-only. classic's `stylist.ts` changed only by six `export` keywords.
+
+**Waiting on Builder 2, deliberately not copied:**
+- Wear filter: `src/lib/ai/stylist-alpha-wear.ts` is the single seam
+  (`WEAR_FILTER_READY = false`). It becomes a re-export of stylist-05's filter;
+  every look, swap and nudge already goes through it.
+- stylist-06 keep/reject helpers: the alpha enforces its own richer memory in
+  `alphaSuggest`; swap to B2's helpers where they fit once they land.
+- stylist_events (part 2): the alpha logs counts only
+  (`[alpha] spread|round|saved|delight …`) until 017 lands.
+
+**Verified:** `node testing/alpha.mjs` — 44 checks: upstream request and
+response of /api/style byte-identical across no-access / granted-classic /
+switched-to-alpha; flag-off /stylist HTML identical before grant and after
+revoke; source diff check; 404s; admin toggle reads back from the row; alpha
+end to end on a stub model incl. KEEP reaching the next prompt; fallback.
+`npm run check` green. `npm run visual`: stylist light/dark unchanged (closet
+differs 36.8%, same on the base code — pre-existing, not this branch).

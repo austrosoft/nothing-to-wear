@@ -3,6 +3,11 @@ import StylistWorkbench from "@/components/StylistWorkbench";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { isAIConfigured } from "@/lib/ai/client";
 import { listItems } from "@/lib/items/repo";
+import { stylistChoice, type StylistChoice } from "@/lib/stylist-version";
+import VersionSwitch from "@/components/stylist-alpha/VersionSwitch";
+import AlphaHost from "@/components/stylist-alpha/AlphaHost";
+import { estimateSeconds } from "@/lib/ai/stylist-alpha";
+import { wearCounts } from "@/lib/ai/stylist-alpha-wear";
 
 export const dynamic = "force-dynamic";
 
@@ -16,12 +21,40 @@ export default async function StylistPage() {
   // wardrobe, not from what you archived or put on a wishlist.
   const owned = await listItems({ status: "owned", labelledOnly: true });
 
+  /*
+   * THE ALPHA SWITCH (alpha-01). Without the owner's grant this is
+   * `{ access: false, version: "classic" }` and the page below renders the
+   * tree it always has: no switch in the header, the same workbench. And if
+   * reading the choice fails for any reason, the answer is classic — the
+   * alpha must never be the reason this page does not load.
+   */
+  const choice: StylistChoice = await stylistChoice().catch(() => ({
+    access: false,
+    version: "classic" as const,
+  }));
+
   return (
     <>
-      <PageHeader title="Stylist" subtitle="Dressed from what you own" />
+      <PageHeader
+        title="Stylist"
+        subtitle="Dressed from what you own"
+        action={choice.access ? <VersionSwitch version={choice.version} /> : undefined}
+      />
       <Screen>
         {owned.length > 0 ? (
-          <StylistWorkbench aiConfigured={isAIConfigured()} closetSize={owned.length} />
+          choice.version === "alpha" ? (
+            <AlphaHost
+              aiConfigured={isAIConfigured()}
+              closetSize={owned.length}
+              boot={{
+                spreadSeconds: estimateSeconds("spread"),
+                roundSeconds: estimateSeconds("round"),
+                wearCounts: wearCounts(),
+              }}
+            />
+          ) : (
+            <StylistWorkbench aiConfigured={isAIConfigured()} closetSize={owned.length} />
+          )
         ) : (
           <EmptyCloset />
         )}

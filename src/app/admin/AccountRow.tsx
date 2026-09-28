@@ -24,6 +24,7 @@ export function AccountRow({
   createdAt,
   items,
   sessions,
+  alphaAccess,
 }: {
   id: string;
   name: string;
@@ -31,6 +32,7 @@ export function AccountRow({
   createdAt: number;
   items: number;
   sessions: number;
+  alphaAccess: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -169,6 +171,31 @@ export function AccountRow({
             }
           >
             Set password
+          </button>
+
+          {/*
+            The alpha stylist, per account. A grant only puts a switch on
+            their /stylist; they still choose whether to use it.
+          */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={alphaAccess}
+            data-testid={`alpha-${id}`}
+            className="tap flex w-full items-center justify-between gap-3 rounded-xl border border-edge px-3 text-left active:opacity-70"
+            disabled={busy}
+            onClick={() =>
+              send(
+                "/api/admin/alpha",
+                { access: !alphaAccess },
+                alphaAccess ? "Alpha stylist turned off." : "Alpha stylist turned on.",
+              )
+            }
+          >
+            <span className="text-[14px]">Alpha stylist</span>
+            <span className={`text-[13px] font-medium ${alphaAccess ? "text-accent" : "text-muted"}`}>
+              {alphaAccess ? "On" : "Off"}
+            </span>
           </button>
 
           {/*

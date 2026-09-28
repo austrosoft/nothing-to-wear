@@ -58,6 +58,7 @@ export default async function AdminPage() {
       name: t.accounts.name,
       email: t.accounts.email,
       createdAt: t.accounts.createdAt,
+      alphaAccess: t.accounts.alphaAccess,
       items: sql<number>`(select count(*) from ${t.items} where ${t.items.accountId} = ${t.accounts.id})`,
       signedIn: sql<number>`(select count(*) from ${t.sessions} where ${t.sessions.accountId} = ${t.accounts.id})`,
     })
@@ -109,6 +110,7 @@ export default async function AdminPage() {
                 createdAt={row.createdAt}
                 items={Number(row.items)}
                 sessions={Number(row.signedIn)}
+                alphaAccess={row.alphaAccess === 1}
               />
             </li>
           ))}

@@ -39,7 +39,7 @@ import {
  * rationale quality is the untested half, and Sonnet holds the slot until
  * somebody measures it with the current schema.
  */
-const QUICK_MODEL = "claude-sonnet-5";
+export const QUICK_MODEL = "claude-sonnet-5";
 
 /**
  * What each depth actually asks for.
@@ -101,7 +101,7 @@ const DESCRIPTION_BUDGET_CHARS = 30_000;
 /** Never squeeze a description below what a full catalogue would have given it. */
 const MIN_DESCRIPTION_CHARS = 260;
 
-function descriptionAllowance(catalogueSize: number) {
+export function descriptionAllowance(catalogueSize: number) {
   if (catalogueSize <= 0) return MIN_DESCRIPTION_CHARS;
   return Math.max(
     MIN_DESCRIPTION_CHARS,
@@ -124,7 +124,7 @@ const MAX_PIECES = 12;
  * It is also a cost ceiling: the notes sit after the cache breakpoint with the
  * catalogue, so they are paid for in full on every call.
  */
-const WEAR_NOTE_WINDOW = 10;
+export const WEAR_NOTE_WINDOW = 10;
 
 /* ------------------------------------------------------------------ *
  * Structured result
@@ -572,7 +572,7 @@ function clip(text: string, max: number) {
  * catalogue, and a hundred photos would cost more than the whole closet is
  * worth to describe in words.
  */
-function serialiseItem(item: Item, descriptionChars: number): string {
+export function serialiseItem(item: Item, descriptionChars: number): string {
   const colors = item.colors.map((c) => c.name).join("/") || "unspecified";
   const seasons = item.seasons.length ? item.seasons.join("/") : "any";
   return [
@@ -668,7 +668,7 @@ function serialiseExclusions(excluded: Set<string>): string {
  * "green and blue never together" have exactly one home, which is here, and a
  * rule naming a single garment is answered by deleting the garment.
  */
-function serialiseProfile(profile: StyleProfile): string {
+export function serialiseProfile(profile: StyleProfile): string {
   const parts: string[] = [];
 
   if (profile.styleFor) {
@@ -707,7 +707,7 @@ function serialiseProfile(profile: StyleProfile): string {
  * actually arrives most days, so a line built only from notes would throw away
  * most of the feedback.
  */
-function serialiseWearNotes(notes: WearNote[]): string {
+export function serialiseWearNotes(notes: WearNote[]): string {
   if (!notes.length) return "";
   const lines = notes
     .map((n) => {

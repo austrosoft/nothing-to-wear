@@ -1,0 +1,1053 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Sheet from "@/components/Sheet";
+import { ShortText } from "@/components/LongText";
+import { imageUrl } from "@/lib/images/url";
+import {
+  LEVEL_LABELS,
+  NUDGE_LABELS,
+  REASONS,
+  REASON_LABELS,
+  WEAR_CHOICES,
+  WEAR_CHOICE_LABELS,
+  lookSignature,
+  type AlphaAnswer,
+  type AlphaBoot,
+  type AlphaLook,
+  type AlphaPiece,
+  type MemoryEntry,
+  type ReasonId,
+  type WearChoice,
+} from "@/lib/ai/stylist-alpha-types";
+
+/**
+ * The alpha stylist — the sketch's screens 1–8.
+ *
+ *   ask → spread (three looks) → board (one look, rounds 2+) → make it yours → saved
+ *
+ * Everything she says lives in `memory` and is sent with EVERY round, not just
+ * the next; the server enforces the hard parts (keep, not this, no colour, no
+ * category, the wear filter) in code. Nothing here is persisted except a saved
+ * look: "no" lasts this session only.
+ *
+ * Any failed request hands control back to the host, which shows classic with
+ * one line — the alpha never draws its own error screen.
+ */
+
+type Stage = "ask" | "spread" | "board" | "yours" | "saved";
+
+const FEELINGS = ["Cute", "Sharp", "Cosy", "Interesting", "Off-duty", "Formal, not stuffy"];
+const TODAY = ["Walking a lot", "Cold out", "Warm out", "Rain"];
+
+class AlphaError extends Error {}
+
+/** Called from handlers only; module-level so the purity lint sees no render call. */
+const now = () => Date.now();
+
+export default function AlphaStylist({
+  aiConfigured,
+  boot,
+  onFail,
+}: {
+  aiConfigured: boolean;
+  boot: AlphaBoot;
+  onFail: (why: string) => void;
+}) {
+  const [stage, setStage] = useState<Stage>("ask");
+  const [feeling, setFeeling] = useState("");
+  const [today, setToday] = useState<string[]>([]);
+  const [wear, setWear] = useState<WearChoice>("any");
+  const [memory, setMemory] = useState<MemoryEntry[]>([]);
+  const [busy, setBusy] = useState<"spread" | "round" | "save" | null>(null);
+  const [spread, setSpread] = useState<AlphaLook[]>([]);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [look, setLook] = useState<AlphaLook | null>(null);
+  /** Pieces SHE put in on "Make it yours" — the rest of the saved look is ours. */
+  const [yours, setYours] = useState<string[]>([]);
+  const [round, setRound] = useState(0);
+  const [shortfall, setShortfall] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"none" | "cold" | { piece: AlphaPiece }>("none");
+  const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
+  const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
+    spread: boot.spreadSeconds,
+    round: boot.roundSeconds,
+  });
+  const shown = useRef<string[]>([]);
+  const started = useRef(0);
+
+  const request = [feeling.trim(), ...today].filter(Boolean).join(". ");
+
+  async function call<T>(body: Record<string, unknown>): Promise<T> {
+    const response = await fetch("/api/stylist-alpha", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!payload?.ok) throw new AlphaError(`status ${response.status}`);
+    return payload.data as T;
+  }
+
+  function fail(err: unknown) {
+    onFail(err instanceof AlphaError ? err.message : "exception");
+  }
+
+  function remember(entries: MemoryEntry[]) {
+    setMemory((current) => {
+      // A later tap about the same piece replaces the earlier one: keep then
+      // "not this" means not this.
+      const key = (m: MemoryEntry) => `${m.kind === "keep" || m.kind === "reject" ? "piece" : m.kind}:${m.value}`;
+      const incoming = new Set(entries.map(key));
+      return [...current.filter((m) => !incoming.has(key(m))), ...entries];
+    });
+  }
+
+  async function askSpread(further: boolean, mem: MemoryEntry[] = memory) {
+    if (!request.trim() || busy) return;
+    if (!started.current) started.current = now();
+    setBusy("spread");
+    setNotice(null);
+    try {
+      const answer = await call<AlphaAnswer>({
+        action: "spread",
+        request,
+        wear,
+        memory: mem,
+        shown: shown.current,
+        further,
+      });
+      setLastMs((m) => ({ ...m, spread: Math.ceil(answer.ms / 1000) }));
+      shown.current = [...shown.current, ...answer.looks.map((l) => lookSignature(l.pieces))];
+      setShortfall(answer.shortfall);
+      if (!answer.looks.length) {
+        setNotice(
+          answer.exhausted
+            ? "That is every new combination for this. Change what you asked for, or take something out of “So far”."
+            : "Nothing in your closet fits everything you’ve said. Take something out of “So far” and try again.",
+        );
+      }
+      setSpread(answer.looks);
+      setPicked(null);
+      setRound((r) => r + 1);
+      setStage("spread");
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function nextRound(mem: MemoryEntry[] = memory) {
+    if (!look || busy) return;
+    setBusy("round");
+    setNotice(null);
+    const rejected = new Set(mem.filter((m) => m.kind === "reject").map((m) => m.value));
+    try {
+      const answer = await call<AlphaAnswer>({
+        action: "round",
+        request,
+        wear,
+        memory: mem,
+        shown: shown.current,
+        base: look.pieces.map((p) => p.itemId).filter((id) => !rejected.has(id)),
+      });
+      setLastMs((m) => ({ ...m, round: Math.ceil(answer.ms / 1000) }));
+      setShortfall(answer.shortfall);
+      const next = answer.looks[0];
+      if (next) {
+        shown.current = [...shown.current, lookSignature(next.pieces)];
+        setLook({ ...next, level: look.level });
+        setRound((r) => r + 1);
+      } else {
+        setNotice(
+          answer.exhausted
+            ? "That is every new combination close to this look. Love this one, or take something out of “So far”."
+            : "Nothing in your closet fits everything you’ve said. Take something out of “So far” and try again.",
+        );
+      }
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save() {
+    if (!look || busy) return;
+    setBusy("save");
+    const seconds = Math.round((now() - started.current) / 1000);
+    try {
+      const outfit = await call<{ id: string }>({
+        action: "save",
+        name: look.name,
+        request,
+        rationale: look.why,
+        pieces: look.pieces.map((p) => ({ itemId: p.itemId, slot: p.slot, styleNote: p.styleNote ?? null })),
+        ours: look.pieces.filter((p) => !yours.includes(p.itemId)).length,
+        rounds: Math.max(1, round),
+        seconds,
+      });
+      setSaved({ id: outfit.id, seconds });
+      setStage("saved");
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function startOver() {
+    setStage("ask");
+    setMemory([]);
+    setSpread([]);
+    setLook(null);
+    setYours([]);
+    setRound(0);
+    setShortfall(null);
+    setNotice(null);
+    setSaved(null);
+    shown.current = [];
+    started.current = 0;
+  }
+
+  if (!aiConfigured) {
+    return (
+      <p className="card px-3.5 py-3 text-[13px] leading-relaxed text-muted">
+        The stylist needs an API key. Turn the alpha off to see the usual setup note.
+      </p>
+    );
+  }
+
+  /* ---------------------------- 1 · the feeling ---------------------------- */
+  if (stage === "ask") {
+    return (
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void askSpread(false);
+        }}
+      >
+        <div>
+          <label className="label" htmlFor="alpha-feeling">
+            How do you want to feel?
+          </label>
+          <textarea
+            id="alpha-feeling"
+            rows={2}
+            className="field resize-none text-[16px] leading-snug"
+            placeholder="cute but not trying too hard"
+            value={feeling}
+            enterKeyHint="go"
+            onChange={(e) => setFeeling(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void askSpread(false);
+              }
+            }}
+            disabled={Boolean(busy)}
+          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            {FEELINGS.map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={`chip active:opacity-70 ${feeling === f ? "chip-on" : ""}`}
+                onClick={() => setFeeling(feeling === f ? "" : f)}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <p className="label">Today</p>
+          <div className="flex flex-wrap gap-2">
+            {TODAY.map((t) => {
+              const on = today.includes(t);
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={on}
+                  className={`chip active:opacity-70 ${on ? "chip-on" : ""}`}
+                  onClick={() => setToday(on ? today.filter((x) => x !== t) : [...today, t])}
+                >
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/*
+          The hard filter, on the first screen. Only once Builder 2's wear type
+          exists — before that there is nothing to filter on, and a chip that
+          filters nothing is a lie.
+        */}
+        {boot.wearCounts && (
+          <div>
+            <p className="label">For</p>
+            <div className="flex flex-wrap gap-2" data-testid="alpha-wear">
+              {WEAR_CHOICES.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  aria-pressed={wear === w}
+                  className={`chip active:opacity-70 ${wear === w ? "chip-on" : ""}`}
+                  onClick={() => setWear(w)}
+                >
+                  {WEAR_CHOICE_LABELS[w]} · {boot.wearCounts![w]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <button className="btn-block" type="submit" disabled={Boolean(busy) || !request.trim()}>
+          {busy ? "Picking three…" : `Show me three · ~${lastMs.spread}s`}
+        </button>
+        {busy && <Waiting seconds={lastMs.spread} what="Three looks, from familiar to a real risk." />}
+      </form>
+    );
+  }
+
+  const top = (
+    <TopRow
+      title={stage === "spread" ? feeling.trim() || today.join(", ") : (look?.name ?? "")}
+      round={round}
+      onStartOver={startOver}
+    />
+  );
+  const memoryRow = (
+    <MemoryRow
+      wear={wear}
+      memory={memory}
+      onForget={(m) => setMemory(memory.filter((x) => x !== m))}
+    />
+  );
+
+  /* ---------------------------- 2 · the spread ---------------------------- */
+  if (stage === "spread") {
+    return (
+      <div className="space-y-2.5">
+        {top}
+        {memoryRow}
+        {shortfall && <Shortfall text={shortfall} />}
+        {notice && <Notice text={notice} />}
+        {busy ? (
+          <Waiting seconds={lastMs.spread} what="Moving further away from those three." />
+        ) : (
+          spread.map((l, i) => (
+            <button
+              key={lookSignature(l.pieces)}
+              type="button"
+              data-testid="alpha-spread-look"
+              aria-pressed={picked === i}
+              onClick={() => setPicked(i)}
+              className={`card block w-full space-y-1.5 p-2 text-left active:opacity-80 ${
+                picked === i ? "border-accent ring-1 ring-accent" : ""
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {l.level && <LevelTag level={l.level} />}
+                {l.newPairing && <NewPairing />}
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {l.pieces.slice(0, 4).map((p) => (
+                  <Tile key={p.itemId} piece={p} />
+                ))}
+              </div>
+              <p className="text-[14px] font-semibold leading-tight">{l.name}</p>
+              <p className="text-[12px] leading-snug text-muted">{l.why}</p>
+            </button>
+          ))
+        )}
+        {!busy && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn-primary flex-1"
+              disabled={picked === null}
+              onClick={() => {
+                if (picked === null) return;
+                setLook(spread[picked]);
+                setRound((r) => r + 1);
+                setStage("board");
+              }}
+            >
+              {picked === null ? "Tap the warmest" : `Warmer: ${spread[picked].level ? LEVEL_LABELS[spread[picked].level!] : "this"}`}
+            </button>
+            <button type="button" className="btn-ghost flex-1" onClick={() => setSheet("cold")}>
+              None of these
+            </button>
+          </div>
+        )}
+        <ColdSheet
+          open={sheet === "cold"}
+          onClose={() => setSheet("none")}
+          onGo={(entries) => {
+            setSheet("none");
+            const mem = [...memory, ...entries];
+            remember(entries);
+            void askSpread(true, mem);
+          }}
+        />
+      </div>
+    );
+  }
+
+  /* ------------------------- 4–6 · the board, rounds 2+ ------------------------- */
+  if (stage === "board" && look) {
+    const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
+    const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
+    return (
+      <div className="space-y-2.5">
+        {top}
+        {memoryRow}
+        {shortfall && <Shortfall text={shortfall} />}
+        {notice && <Notice text={notice} />}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {look.level && <LevelTag level={look.level} />}
+          {look.newPairing && <NewPairing />}
+        </div>
+        {/* Two across is big enough to judge; past four pieces that pushes Love it
+            off the screen, so three across. */}
+        <div
+          className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"} ${busy ? "animate-pulse opacity-60" : ""}`}
+        >
+          {look.pieces.map((p) => (
+            <button
+              key={p.itemId}
+              type="button"
+              data-testid="alpha-piece"
+              disabled={Boolean(busy)}
+              onClick={() => setSheet({ piece: p })}
+              className="text-left active:opacity-70"
+            >
+              <Tile piece={p} big kept={kept.has(p.itemId)} dropped={rejected.has(p.itemId)} />
+            </button>
+          ))}
+        </div>
+        <p className="text-[13px] leading-snug text-muted">{look.why}</p>
+        {look.gaveWay && (
+          <p className="rounded-lg bg-[color-mix(in_srgb,var(--attention)_22%,transparent)] px-2.5 py-1.5 text-[12px] leading-snug">
+            {look.gaveWay}
+          </p>
+        )}
+        <p className="text-[12px] text-muted">Tap a piece to keep, swap or drop it.</p>
+        {look.nudges.length > 0 && (
+          <div>
+            <p className="label">Or nudge the whole look</p>
+            {/* Wrapped: a closed set of at most four, every one on screen. */}
+            <div className="flex flex-wrap gap-2">
+              {look.nudges.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="chip active:opacity-70"
+                  disabled={Boolean(busy)}
+                  onClick={() => {
+                    const entry: MemoryEntry = { kind: "nudge", value: n, label: NUDGE_LABELS[n] };
+                    const mem = [...memory.filter((m) => !(m.kind === "nudge" && m.value === n)), entry];
+                    setMemory(mem);
+                    void nextRound(mem);
+                  }}
+                >
+                  {NUDGE_LABELS[n]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {busy && <Waiting seconds={lastMs.round} what="Staying close to this one." />}
+        <div className="flex gap-2 pt-1">
+          <button type="button" className="btn-primary flex-1" disabled={Boolean(busy)} onClick={() => setStage("yours")}>
+            Love it
+          </button>
+          <button type="button" className="btn-ghost flex-1" disabled={Boolean(busy)} onClick={() => void nextRound()}>
+            Next round · ~{lastMs.round}s
+          </button>
+        </div>
+        {typeof sheet === "object" && (
+          <PieceSheet
+            piece={sheet.piece}
+            wear={wear}
+            memory={memory}
+            look={look}
+            kept={kept.has(sheet.piece.itemId)}
+            onClose={() => setSheet("none")}
+            onRemember={(entries) => {
+              remember(entries);
+              setSheet("none");
+            }}
+            onUnkeep={() => {
+              setMemory(memory.filter((m) => !(m.kind === "keep" && m.value === sheet.piece.itemId)));
+              setSheet("none");
+            }}
+            onSwap={(next) => {
+              setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === sheet.piece.itemId ? next : p)) });
+              setSheet("none");
+            }}
+            onFail={fail}
+          />
+        )}
+      </div>
+    );
+  }
+
+  /* ---------------------------- 7 · make it yours ---------------------------- */
+  if (stage === "yours" && look) {
+    const ours = look.pieces.filter((p) => !yours.includes(p.itemId)).length;
+    return (
+      <MakeItYours
+        look={look}
+        yours={yours}
+        ours={ours}
+        wear={wear}
+        memory={memory}
+        busy={busy === "save"}
+        onBack={() => setStage("board")}
+        onSwap={(from, to) => {
+          setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === from ? to : p)) });
+          setYours([...yours.filter((id) => id !== from), to.itemId]);
+        }}
+        onSave={() => void save()}
+        onFail={fail}
+      />
+    );
+  }
+
+  /* ---------------------------- 8 · saved ---------------------------- */
+  if (stage === "saved" && look && saved) {
+    return <Saved look={look} saved={saved} rounds={Math.max(1, round)} onDone={startOver} />;
+  }
+
+  return null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Pieces of screen
+ * ------------------------------------------------------------------ */
+
+function TopRow({ title, round, onStartOver }: { title: string; round: number; onStartOver: () => void }) {
+  const dots = Math.max(5, round);
+  return (
+    <div className="flex min-h-11 items-center gap-2">
+      <button type="button" onClick={onStartOver} className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70">
+        Start over
+      </button>
+      <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">{title}</p>
+      {/* Round dots, no limit: progress, never a warning. */}
+      <span className="flex items-center gap-[3px]" aria-label={`Round ${round}`} data-testid="alpha-round">
+        {Array.from({ length: dots }, (_, i) => (
+          <span key={i} className={`h-1 w-3 rounded-full ${i < round ? "bg-accent" : "bg-edge"}`} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** Everything she said, on screen, first chip the filter. Tap one to take it back. */
+function MemoryRow({
+  wear,
+  memory,
+  onForget,
+}: {
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  onForget: (m: MemoryEntry) => void;
+}) {
+  if (wear === "any" && !memory.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-sunk px-2 py-1.5" data-testid="alpha-memory">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">So far</span>
+      {wear !== "any" && <span className="rounded-full bg-ink px-2.5 py-1 text-[12px] font-medium text-canvas">{WEAR_CHOICE_LABELS[wear]}</span>}
+      {memory.map((m, i) => (
+        <button
+          key={`${m.kind}-${m.value}-${i}`}
+          type="button"
+          onClick={() => onForget(m)}
+          aria-label={`Forget: ${m.label}`}
+          className={`min-h-8 rounded-full px-2.5 text-[12px] font-medium active:opacity-70 ${
+            m.kind === "keep"
+              ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent"
+              : m.kind === "reject" || m.kind === "no_colour" || m.kind === "no_category"
+                ? "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-danger"
+                : "border border-edge bg-surface text-ink"
+          }`}
+        >
+          {m.label} <span aria-hidden className="text-muted">×</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function LevelTag({ level }: { level: keyof typeof LEVEL_LABELS }) {
+  const tone =
+    level === "familiar"
+      ? "text-accent bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
+      : level === "stretch"
+        ? "text-attention-ink bg-[color-mix(in_srgb,var(--attention)_30%,transparent)]"
+        : "text-ink bg-sunk";
+  return (
+    <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tone}`}>
+      {LEVEL_LABELS[level]}
+    </span>
+  );
+}
+
+function NewPairing() {
+  return (
+    <span className="rounded-md bg-attention px-1.5 py-0.5 text-[11px] font-bold text-attention-ink" data-testid="alpha-new-pairing">
+      New pairing
+    </span>
+  );
+}
+
+function Tile({
+  piece,
+  big = false,
+  kept = false,
+  dropped = false,
+  mine = false,
+}: {
+  piece: AlphaPiece;
+  big?: boolean;
+  kept?: boolean;
+  dropped?: boolean;
+  mine?: boolean;
+}) {
+  return (
+    <div
+      className={`relative aspect-square overflow-hidden rounded-xl bg-sunk ${
+        kept ? "ring-2 ring-accent" : ""
+      } ${dropped ? "opacity-35" : ""}`}
+    >
+      {piece.imageId && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={imageUrl(piece.imageId, "card")}
+          alt={piece.name}
+          loading="lazy"
+          decoding="async"
+          className="size-full object-contain p-1"
+        />
+      )}
+      {kept && (
+        <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-bold text-accent-ink">
+          ✓
+        </span>
+      )}
+      {mine && (
+        <span className="absolute right-1.5 top-1.5 rounded bg-ink px-1 text-[11px] font-bold text-canvas">yours</span>
+      )}
+      {big && (
+        <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
+      )}
+    </div>
+  );
+}
+
+function Shortfall({ text }: { text: string }) {
+  return (
+    <div className="card border-l-4 border-l-attention px-3 py-2">
+      <p className="text-[13px] font-semibold">Nothing quite right for that</p>
+      <p className="mt-0.5 text-[12px] leading-snug">{text}</p>
+    </div>
+  );
+}
+
+function Notice({ text }: { text: string }) {
+  return <p className="card px-3 py-2.5 text-[13px] leading-relaxed">{text}</p>;
+}
+
+function Waiting({ seconds, what }: { seconds: number; what: string }) {
+  return (
+    <div className="card flex items-center gap-2 px-3 py-2.5" role="status" aria-live="polite">
+      <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
+      <p className="text-[13px]">
+        {what} <span className="text-muted">About {seconds}s.</span>
+      </p>
+    </div>
+  );
+}
+
+/* --------------------------- 3 · none of these --------------------------- */
+
+function ColdSheet({
+  open,
+  onClose,
+  onGo,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onGo: (entries: MemoryEntry[]) => void;
+}) {
+  const [reasons, setReasons] = useState<ReasonId[]>([]);
+  const [note, setNote] = useState("");
+  const entries = (): MemoryEntry[] => [
+    ...reasons.map((r): MemoryEntry => ({ kind: "reason", value: r, label: REASON_LABELS[r] })),
+    ...(note.trim() ? [{ kind: "note" as const, value: note.trim().slice(0, 200), label: note.trim().slice(0, 40) }] : []),
+  ];
+  return (
+    <Sheet open={open} label="What's off?" onClose={onClose} head={<p className="text-[17px] font-semibold">What&apos;s off?</p>}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          {REASONS.map((r) => {
+            const on = reasons.includes(r);
+            return (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={on}
+                className={`chip active:opacity-70 ${on ? "chip-on" : ""}`}
+                onClick={() => setReasons(on ? reasons.filter((x) => x !== r) : [...reasons, r])}
+              >
+                {REASON_LABELS[r]}
+              </button>
+            );
+          })}
+        </div>
+        <ShortText id="alpha-cold-note" label="Or say it" value={note} placeholder="e.g. no jeans today" onChange={setNote} />
+        <button type="button" className="btn-block" onClick={() => onGo(entries())}>
+          Try further away
+        </button>
+        <button type="button" className="tap w-full text-center text-[13px] text-muted" onClick={() => onGo([])}>
+          Or skip, and we&apos;ll just go further
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/* --------------------------- 5 · tap a piece --------------------------- */
+
+const PLURAL: Record<string, string> = { dress: "dresses", jewelry: "jewellery", other: "others" };
+const plural = (noun: string) => PLURAL[noun] ?? (noun.endsWith("s") ? noun : `${noun}s`);
+
+function PieceSheet({
+  piece,
+  wear,
+  memory,
+  look,
+  kept,
+  onClose,
+  onRemember,
+  onUnkeep,
+  onSwap,
+  onFail,
+}: {
+  piece: AlphaPiece;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  look: AlphaLook;
+  kept: boolean;
+  onClose: () => void;
+  onRemember: (entries: MemoryEntry[]) => void;
+  onUnkeep: () => void;
+  onSwap: (next: AlphaPiece) => void;
+  onFail: (err: unknown) => void;
+}) {
+  const swaps = useSwaps(piece, wear, memory, look, 3, onFail);
+  const noun = (piece.subcategory || piece.category).toLowerCase();
+  const short = piece.name.length > 28 ? noun : piece.name;
+  const reject: MemoryEntry = { kind: "reject", value: piece.itemId, label: `Not: ${short}` };
+  const because: { label: string; entries: MemoryEntry[] }[] = [
+    { label: `This ${noun}`, entries: [reject] },
+    ...(piece.colour
+      ? [{ label: `No ${piece.colour} today`, entries: [reject, { kind: "no_colour" as const, value: piece.colour, label: `No ${piece.colour}` }] }]
+      : []),
+    { label: `No ${plural(noun)} today`, entries: [reject, { kind: "no_category" as const, value: noun, label: `No ${plural(noun)}` }] },
+    piece.formality >= 3
+      ? { label: "Too formal", entries: [reject, { kind: "reason" as const, value: "too_formal" as const, label: "Too formal" }] }
+      : { label: "Too casual", entries: [reject, { kind: "reason" as const, value: "too_casual" as const, label: "Too casual" }] },
+    ...(piece.warmth >= 4
+      ? [{ label: "Too warm", entries: [reject, { kind: "reason" as const, value: "too_warm" as const, label: "Too warm" }] }]
+      : []),
+  ];
+
+  return (
+    <Sheet open label={piece.name} onClose={onClose} head={<p className="truncate text-[17px] font-semibold">{piece.name}</p>}>
+      <div className="space-y-3">
+        <button
+          type="button"
+          className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-accent px-3 text-left text-accent active:opacity-70"
+          onClick={() =>
+            kept ? onUnkeep() : onRemember([{ kind: "keep", value: piece.itemId, label: `Keep: ${short}` }])
+          }
+        >
+          <span className="text-[14px] font-semibold">{kept ? "Kept" : "Keep this"}</span>
+          <span className="text-[12px] text-muted">every round builds around it</span>
+        </button>
+
+        <div>
+          <p className="label">Swap for</p>
+          {swaps === null ? (
+            <div className="grid grid-cols-3 gap-2">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="aspect-square animate-pulse rounded-xl bg-sunk" />
+              ))}
+            </div>
+          ) : swaps.length ? (
+            <div className="grid grid-cols-3 gap-2">
+              {swaps.map((s) => (
+                <button key={s.itemId} type="button" className="text-left active:opacity-70" onClick={() => onSwap(s)}>
+                  <Tile piece={s} big />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[13px] text-muted">Nothing else in your closet goes in this slot.</p>
+          )}
+        </div>
+
+        <div>
+          <p className="label">Not this, because…</p>
+          <div className="flex flex-wrap gap-2">
+            {because.map((b) => (
+              <button key={b.label} type="button" className="chip active:opacity-70" onClick={() => onRemember(b.entries)}>
+                {b.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function useSwaps(
+  piece: AlphaPiece,
+  wear: WearChoice,
+  memory: MemoryEntry[],
+  look: AlphaLook,
+  limit: number,
+  onFail: (err: unknown) => void,
+) {
+  const [swaps, setSwaps] = useState<AlphaPiece[] | null>(null);
+  // Read once, when the sheet opens for this piece: later memory changes
+  // close the sheet anyway.
+  const body = useRef({
+    action: "swaps",
+    wear,
+    memory,
+    itemId: piece.itemId,
+    look: look.pieces.map((p) => p.itemId),
+    limit,
+  });
+  const failRef = useRef(onFail);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/stylist-alpha", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body.current),
+    })
+      .then(async (r) => {
+        const payload = await r.json().catch(() => null);
+        if (!payload?.ok) throw new AlphaError(`status ${r.status}`);
+        if (live) setSwaps(payload.data as AlphaPiece[]);
+      })
+      .catch((err) => {
+        if (live) failRef.current(err);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return swaps;
+}
+
+/* --------------------------- 7 · make it yours --------------------------- */
+
+function MakeItYours({
+  look,
+  yours,
+  ours,
+  wear,
+  memory,
+  busy,
+  onBack,
+  onSwap,
+  onSave,
+  onFail,
+}: {
+  look: AlphaLook;
+  yours: string[];
+  ours: number;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  busy: boolean;
+  onBack: () => void;
+  onSwap: (from: string, to: AlphaPiece) => void;
+  onSave: () => void;
+  onFail: (err: unknown) => void;
+}) {
+  const [slotPiece, setSlotPiece] = useState<AlphaPiece>(look.pieces[0]);
+  const current = look.pieces.find((p) => p.slot === slotPiece.slot) ?? look.pieces[0];
+  return (
+    <div className="space-y-2.5">
+      <div className="flex min-h-11 items-center gap-2">
+        <button type="button" onClick={onBack} className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70">
+          Back
+        </button>
+        <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">Make it yours</p>
+        <span className="w-12" />
+      </div>
+      <div className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
+        {look.pieces.map((p) => (
+          <button
+            key={p.itemId}
+            type="button"
+            onClick={() => setSlotPiece(p)}
+            aria-pressed={p.slot === current.slot}
+            className={`rounded-xl text-left active:opacity-70 ${p.slot === current.slot ? "ring-2 ring-ink" : ""}`}
+          >
+            <Tile piece={p} big mine={yours.includes(p.itemId)} />
+          </button>
+        ))}
+      </div>
+      <p className="label">{current.slot} · your closet</p>
+      <SlotRow key={current.itemId} piece={current} wear={wear} memory={memory} look={look} onPick={(to) => onSwap(current.itemId, to)} onFail={onFail} />
+      <p className="text-[13px]">
+        <span className="rounded-md bg-attention px-1.5 py-0.5 text-[11px] font-bold text-attention-ink" data-testid="alpha-ours">
+          {ours} of {look.pieces.length} ours
+        </span>{" "}
+        <span className="text-muted">Swap in anything of yours — half ours still counts.</span>
+      </p>
+      <button type="button" className="btn-block" disabled={busy} onClick={onSave}>
+        {busy ? "Saving…" : "Save look"}
+      </button>
+    </div>
+  );
+}
+
+function SlotRow({
+  piece,
+  wear,
+  memory,
+  look,
+  onPick,
+  onFail,
+}: {
+  piece: AlphaPiece;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  look: AlphaLook;
+  onPick: (to: AlphaPiece) => void;
+  onFail: (err: unknown) => void;
+}) {
+  // Her own closet here, not the session's "no"s: she is choosing by hand.
+  const options = useSwaps(piece, wear, memory.filter((m) => m.kind === "keep"), look, 20, onFail);
+  if (options === null) return <div className="h-20 animate-pulse rounded-xl bg-sunk" />;
+  if (!options.length) return <p className="text-[13px] text-muted">Nothing else of yours goes here.</p>;
+  return (
+    <div className="scroll-row">
+      {options.map((o) => (
+        <button key={o.itemId} type="button" className="w-20 shrink-0 text-left active:opacity-70" onClick={() => onPick(o)}>
+          <Tile piece={o} />
+          <span className="mt-0.5 block truncate text-[11px] text-muted">{o.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* --------------------------- 8 · saved --------------------------- */
+
+function Saved({
+  look,
+  saved,
+  rounds,
+  onDone,
+}: {
+  look: AlphaLook;
+  saved: { id: string; seconds: number };
+  rounds: number;
+  onDone: () => void;
+}) {
+  const [what, setWhat] = useState<string | null>(null);
+  const [worn, setWorn] = useState<"idle" | "busy" | "done">("idle");
+  const mins = Math.floor(saved.seconds / 60);
+  const secs = saved.seconds % 60;
+  const DELIGHT = [
+    ["combination", "The combination"],
+    ["forgotten", "A piece I'd forgotten"],
+    ["today", "Right for today"],
+  ] as const;
+  return (
+    <div className="space-y-3" data-testid="alpha-saved">
+      <div className="flex min-h-11 items-center gap-2">
+        <p className="flex-1 text-[15px] font-semibold">Saved</p>
+        <button type="button" onClick={onDone} className="tap px-1 text-[13px] font-medium text-accent active:opacity-70">
+          Done
+        </button>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5">
+        {look.pieces.slice(0, 8).map((p) => (
+          <Tile key={p.itemId} piece={p} />
+        ))}
+      </div>
+      <div>
+        <p className="text-[15px] font-semibold">{look.name}</p>
+        <p className="text-[12px] text-muted">
+          {rounds} {rounds === 1 ? "round" : "rounds"} · {mins ? `${mins} min ` : ""}
+          {secs}s
+        </p>
+      </div>
+      <div>
+        <p className="label">What made it? (optional)</p>
+        <div className="flex flex-wrap gap-2">
+          {DELIGHT.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={what === id}
+              disabled={what !== null}
+              className={`chip active:opacity-70 ${what === id ? "chip-on" : ""}`}
+              onClick={() => {
+                setWhat(id);
+                void fetch("/api/stylist-alpha", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "delight", what: id }),
+                }).catch(() => {});
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="btn-ghost w-full"
+        disabled={worn !== "idle"}
+        onClick={async () => {
+          setWorn("busy");
+          const d = new Date();
+          const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          const r = await fetch(`/api/outfits/${saved.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ worn: true, wornOn: day }),
+          }).catch(() => null);
+          setWorn(r?.ok ? "done" : "idle");
+        }}
+      >
+        {worn === "done" ? "Logged for today" : "Wear it today"}
+      </button>
+      <Link href={`/outfits/${saved.id}`} className="block text-center text-[13px] font-medium text-accent">
+        View the look
+      </Link>
+    </div>
+  );
+}
+
