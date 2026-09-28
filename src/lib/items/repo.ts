@@ -514,15 +514,17 @@ export async function applyToUnedited(
    * The name is fair game while it is the placeholder OR exactly what the
    * model called it: bf9072f wrote model names onto ten outage garments
    * before this function filled anything else, and a name we wrote is not a
-   * name she chose. Any other name is hers, and so is the row's say on it.
+   * name she chose. ANY OTHER NAME IS HERS AND IS KEPT — but that no longer
+   * refuses the row. The rule is per FIELD: she typed a name, so the name is
+   * hers; she left the colours blank, so the colours are ours to fill.
    */
   const modelName = analysis.name?.trim() || PLACEHOLDER_NAME;
-  if (cur.name !== PLACEHOLDER_NAME && cur.name !== modelName) return false;
+  const nameIsOurs = cur.name === PLACEHOLDER_NAME || cur.name === modelName;
 
   const unset = (v: unknown) => v === null || v === "" || v === "[]";
   const category = cur.category === "other" ? analysis.category : (cur.category as Category);
   const patch: Record<string, unknown> = {
-    name: modelName,
+    name: nameIsOurs ? modelName : cur.name,
     category,
     aiGenerated: 1,
     updatedAt: Math.floor(Date.now() / 1000),

@@ -1150,6 +1150,12 @@ stop protecting is the app's own placeholder wearing her signature.
   NOT distinguishable — a garment she deliberately set to 3 reads as untouched
   — and that is a known weak spot. The next field that gets a silent default
   needs a marker.
+- **A name she typed keeps the name, not the whole row.** `applyToUnedited`
+  keeps her name and category and still fills every field at its capture
+  default. A garment she named herself, with blank colours and prose, gets a
+  fresh read for the blanks (`eligibleForFill`, keyed on missing style prose,
+  which she never types and every answer writes). Refusing the whole row
+  because the name was hers left six garments half-empty on 28 Sep.
 - **THE USER IS NEVER PART OF THE REPAIR LOOP. A fix that needs her to tap
   something is not finished.** Dominik, when told to have her open Review to
   drain the outage: *"The user is not there to help us fix their issues...

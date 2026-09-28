@@ -211,9 +211,11 @@ await ok("WHAT SHE CHANGED STAYS, WHAT SHE LEFT AT DEFAULT IS FILLED", async () 
   assert(after.seasons === JSON.stringify(["summer"]), "seasons left empty");
 });
 
-await ok("a late answer never overwrites a name she typed in the meantime", async () => {
-  assert(!(await applyToUnedited("hers", "main", reading)), "applied over hers");
-  assert((await state("hers")).name === "Black wool coat", "her name was overwritten");
+await ok("A NAME SHE TYPED IS KEPT, while the blanks around it are filled", async () => {
+  await applyToUnedited("hers", "main", reading);
+  const r = await state("hers");
+  assert(r.name === "Black wool coat", `her name became ${r.name}`);
+  assert(r.material === "cotton", "the blanks beside her name were left empty");
 });
 
 await ok("and once named it leaves the naming queue", async () => {

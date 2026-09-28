@@ -136,6 +136,42 @@ export async function eligibleForNaming(accountId: AccountId, limit: number) {
     .slice(0, limit);
 }
 
+/**
+ * Garments she saved with a name of her OWN and nothing else: fresh read,
+ * fill only the blanks.
+ *
+ * The drain filled the ten the model had named, from the stored answer. Six
+ * more still had blank colours, seasons, material and prose: four outage
+ * garments she named herself, and two whose read a deploy restart killed
+ * mid-flight before she named them. Her name has no stored answer to match,
+ * so it takes a new read. applyToUnedited keeps her name and category and
+ * writes only fields still at their capture defaults. The marker is the
+ * missing style prose, which she does not type and every answer writes.
+ */
+export async function eligibleForFill(accountId: AccountId, limit: number) {
+  const db = await getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const rows = await db
+    .select({ id: t.items.id, attempts: t.items.labelAttempts, triedAt: t.items.labelTriedAt })
+    .from(t.items)
+    .where(
+      and(
+        eq(t.items.accountId, accountId),
+        ne(t.items.name, PLACEHOLDER_NAME),
+        isNull(t.items.styleDescription),
+        inArray(t.items.reviewedVia, ENDORSEMENTS),
+        eq(t.items.labelState, "done"),
+        lt(t.items.labelAttempts, MAX_ATTEMPTS),
+        or(isNull(t.items.labelTriedAt), lt(t.items.labelTriedAt, now - backoffSeconds(0))),
+      ),
+    )
+    .orderBy(asc(t.items.createdAt))
+    .limit(limit * 4);
+  return rows
+    .filter((r) => r.triedAt === null || r.triedAt < now - backoffSeconds(r.attempts))
+    .slice(0, limit);
+}
+
 /** Records that we are about to spend a call on this garment. */
 export async function markLabelAttempt(itemId: string, accountId: string): Promise<void> {
   const db = await getDb();
@@ -288,7 +324,12 @@ async function startRetry(row: Candidate, accountId: AccountId, via: string) {
 }
 
 /** One read of a garment she saved unread; fills only fields she left alone. */
-async function startNaming(row: Candidate, accountId: AccountId, via: string) {
+async function startNaming(
+  row: Candidate,
+  accountId: AccountId,
+  via: string,
+  success: DrainResult = "named",
+) {
   const imageIds = await photosOf(row.id);
   if (!imageIds.length) {
     // Counted, so the backoff and the cap move it on instead of re-picking it.
@@ -305,7 +346,7 @@ async function startNaming(row: Candidate, accountId: AccountId, via: string) {
       const done = await applyToUnedited(row.id, accountId, result.analysis);
       // Refused means she changed the row mid-read, and hers won. Said aloud.
       if (!done) console.log(`[label] unread-retry account=${accountId} item=${row.id} refused=hers`);
-      return done ? "named" : "refused";
+      return done ? success : "refused";
     },
     () => "failed",
   );
@@ -450,6 +491,12 @@ async function backlog(accountId: AccountId): Promise<{ count: number; nextDue: 
             inArray(t.items.reviewedVia, ENDORSEMENTS),
             ne(t.items.labelState, "pending"),
           ),
+          // Her own name, blanks everywhere else — see eligibleForFill.
+          and(
+            isNull(t.items.styleDescription),
+            inArray(t.items.reviewedVia, ENDORSEMENTS),
+            eq(t.items.labelState, "done"),
+          ),
         ),
       ),
     );
@@ -532,7 +579,8 @@ async function drain(reason: string): Promise<void> {
 
         const [retry] = await eligibleForRetry(accountId, 1);
         const [naming] = retry ? [] : await eligibleForNaming(accountId, 1);
-        const next = retry ?? naming;
+        const [fill] = retry || naming ? [] : await eligibleForFill(accountId, 1);
+        const next = retry ?? naming ?? fill;
         if (next) {
           if (!withinBudget(accountId, "label")) {
             console.log(`[label] drain paused account=${accountId} reason=budget`);
@@ -541,7 +589,9 @@ async function drain(reason: string): Promise<void> {
           }
           const started = retry
             ? await startRetry(retry, accountId, "drain")
-            : await startNaming(naming, accountId, "drain");
+            : naming
+              ? await startNaming(naming, accountId, "drain")
+              : await startNaming(fill, accountId, "drain", "filled");
           if (started) {
             console.log(`[label] drain item=${next.id} result=${await started.job}`);
             acted = true;

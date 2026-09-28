@@ -10,7 +10,8 @@
  * low", the server restarts with the stub healthy, and nothing touches it.
  * Asserted: an unread garment is read; a "New piece" she SAVED or CONFIRMED is
  * named (saving is not endorsing) while the category she set survives; a
- * garment she renamed is untouched; one call per garment that needed one.
+ * garment she renamed keeps her name and gets its blanks filled; one call per
+ * garment that needed one.
  * Then a NEW failure with no restart and no request afterwards: the failure
  * starts the drainer, which heals it once the backoff has passed, and stops.
  *
@@ -203,9 +204,11 @@ for (const id of ids) r[id] = await row(id);
 check("an unread garment is labelled with nobody using the app", r[unread].name === ANSWER.name, JSON.stringify(r[unread]));
 check("a saved 'New piece' gets the model's name", r[saved].name === ANSWER.name, JSON.stringify(r[saved]));
 check("…and keeps the category SHE set", (await db.execute({sql:"select category from items where id=?",args:[saved]})).rows[0].category === "top");
-check("a garment she renamed is untouched", r[renamed].name === "Mum's jumper", JSON.stringify(r[renamed]));
+const filledRenamed = (await db.execute({ sql: "select name, style_description from items where id=?", args: [renamed] })).rows[0];
+check("a garment she renamed KEEPS HER NAME", filledRenamed.name === "Mum's jumper", JSON.stringify(filledRenamed));
+check("…and gets the blanks around it filled", Boolean(filledRenamed.style_description), JSON.stringify(filledRenamed));
 check("a confirmed 'New piece' is named too — saving is not endorsing", r[confirmedOther].name === ANSWER.name, JSON.stringify(r[confirmedOther]));
-check("one model call per garment that needed one", calls - before === 3, `${calls - before}`);
+check("one model call per garment that needed one", calls - before === 4, `${calls - before}`);
 // A NEW failure, no restart, nobody touching anything afterwards: the failure
 // itself starts the drainer, which waits out the 1m backoff and heals it.
 mode = "broke";
