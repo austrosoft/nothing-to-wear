@@ -1174,6 +1174,30 @@ stop protecting is the app's own placeholder wearing her signature.
   `[label] drain done remaining=N`, and the `[label] census` lines, which
   audit every closet for garments unread or still called "New piece".
 
+**"LABELS ARE FAILING" IS TOLD TO HIM, NOT FOUND IN A SCREENSHOT.** *"that'd
+be good, actually, if we had a labels are failing alert somehow, so we know
+what's going on. I only found out when I ran out of budget."* `lib/alerts.ts`.
+
+- **One channel: a plain-text POST to `CLOTHER_ALERT_URL`** — ntfy.sh as-is
+  (`https://ntfy.sh/<secret topic>`), swappable for a Slack or Discord webhook
+  without code. Unset, it logs `[alert] not sent (no CLOTHER_ALERT_URL): …`.
+- **When:** the first billing failure (it will not heal itself); three other
+  failures in a row within ten minutes, named by CLASS; the label budget being
+  spent; and ONE "working again" on the first good read after any of them.
+- **Throttled in the database** (`label_alerts`, migration 014), one per cause
+  per hour. The drain runs on every boot and every deploy is a boot, so a
+  throttle in memory would re-send a live alert on each restart.
+- **No wardrobe data leaves in it** — cause, a count, a time. Never a garment,
+  an email, or Anthropic's own error text. **Never in the way:** fire-and-forget
+  with a timeout, every path swallows its own errors, and NOT tied to
+  `/api/health` — running out of credit must not block the deploy that fixes it.
+- `/admin` shows the same state: Working, or Failing since HH:MM UTC (cause),
+  and how many garments wait.
+
+```bash
+node testing/alert.mjs   # one alert, none on repeat or restart, one recovery; removing the call fails 12
+```
+
 ```bash
 npx tsx testing/label-retry.mts   # eligibility, the per-field fill, and her fields surviving it
 node testing/label-drain.mjs      # the boot drain, with a stub Anthropic and nobody using the app

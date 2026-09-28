@@ -379,3 +379,16 @@ export type OutfitItemRow = typeof outfitItems.$inferSelect;
 export type BodyPhotoRow = typeof bodyPhotos.$inferSelect;
 
 export const NOW = sql`(unixepoch())`;
+
+/**
+ * What the "labels are failing" alert has already said — see lib/alerts.ts
+ * and migration 014. In the database rather than memory so that a restart,
+ * which is every deploy, does not re-send a live alert.
+ */
+export const labelAlerts = sqliteTable("label_alerts", {
+  cause: text("cause").primaryKey(),
+  sentAt: integer("sent_at").notNull(),
+  since: integer("since").notNull(),
+  open: integer("open").notNull().default(1),
+  detail: text("detail"),
+});

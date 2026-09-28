@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { currentOwner } from "@/lib/owner";
 import { AccountRow } from "./AccountRow";
+import { labelsStatus } from "@/lib/alerts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,6 +64,24 @@ export default async function AdminPage() {
     .from(t.accounts)
     .orderBy(desc(t.accounts.createdAt));
 
+  /*
+   * "Labels" — so he can check without waiting for a push. The same state the
+   * alert keeps (lib/alerts.ts): working, or failing since when and why, and
+   * how many garments wait. A count, never a garment.
+   */
+  const labels = await labelsStatus();
+  const hhmm = (s: number) =>
+    new Date(s * 1000).toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "UTC",
+    });
+  const labelLine = labels.failing.length
+    ? `Failing since ${hhmm(labels.failing[0].since)} UTC (${labels.failing
+        .map((f) => (f.cause === "failing" && f.detail ? f.detail : f.cause))
+        .join(", ")})`
+    : "Working";
+
   return (
     <>
       <PageHeader
@@ -71,6 +90,15 @@ export default async function AdminPage() {
         back={{ href: "/account" }}
       />
       <Screen>
+        <div className="card mt-3 px-3.5 py-3" data-testid="labels-status">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Labels</p>
+          <p className="mt-1 text-[15px]">
+            {labelLine}
+            {labels.waiting > 0 && (
+              <span className="text-muted"> · {labels.waiting} waiting</span>
+            )}
+          </p>
+        </div>
         <ul className="mt-3 space-y-2">
           {rows.map((row) => (
             <li key={row.id}>

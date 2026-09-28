@@ -29,6 +29,7 @@
  */
 import { tooManyAttempts } from "@/lib/rate-limit";
 import { AppError } from "@/lib/errors";
+import { noteBudgetSpent } from "@/lib/alerts";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -101,6 +102,9 @@ export function withinBudget(accountId: string, budget: ModelBudget): boolean {
     spendModelCall(accountId, budget);
     return true;
   } catch {
+    // Labels stop without anything being "broken", which is exactly the kind
+    // of stop nobody notices. Throttled to one per hour in lib/alerts.ts.
+    if (budget === "label") void noteBudgetSpent();
     return false;
   }
 }

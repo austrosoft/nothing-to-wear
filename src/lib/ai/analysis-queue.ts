@@ -4,6 +4,7 @@ import { forgetDeclined } from "@/lib/vision/queue";
 import { recordAnalysis } from "@/lib/items/analyses";
 import { applyLabel, markLabelFailed, pendingItemForImages } from "@/lib/items/repo";
 import { createJobRunner } from "@/lib/jobs";
+import { noteLabelFailure, noteLabelSuccess } from "@/lib/alerts";
 import type { AccountId } from "@/lib/accounts";
 
 /**
@@ -92,12 +93,18 @@ async function run(imageIds: string[], options: StartOptions): Promise<AnalysisR
     // And the repair starts now, not when somebody next opens the app. The
     // drainer is one per process and waits out the backoff by itself.
     void import("./retry-labels").then((m) => m.startDrain("failure"));
+    // And TELLS HIM, rather than leaving it for a screenshot. Billing at once,
+    // anything else after three in a row; throttled, and never in the way.
+    void noteLabelFailure(err);
     console.error(
       `[label] failed account=${options.accountId} item=${waiting ?? "none"}`,
       err instanceof Error ? err.message : String(err),
     );
     throw err;
   }
+
+  // The first good read after an alert sends the one "working again".
+  void noteLabelSuccess();
 
   /*
    * Recorded here rather than in the route, because the route may already be

@@ -71,6 +71,33 @@ function isBillingError(err: APIError): boolean {
 }
 
 /**
+ * What KIND of failure a read was, in one word, for the "labels are failing"
+ * alert. A class, never a message body: the alert leaves the building, and
+ * Anthropic's sentence is not ours to forward.
+ */
+export type FailureClass =
+  | "billing"
+  | "rate-limited"
+  | "overloaded"
+  | "auth"
+  | "timeout"
+  | "network"
+  | "rejected"
+  | "error";
+
+export function failureClass(err: unknown): FailureClass {
+  if (err instanceof BadRequestError && isBillingError(err)) return "billing";
+  if (err instanceof APIError && err.type === "billing_error") return "billing";
+  if (err instanceof RateLimitError) return "rate-limited";
+  if (err instanceof AuthenticationError || err instanceof PermissionDeniedError) return "auth";
+  if (err instanceof InternalServerError) return "overloaded";
+  if (err instanceof APIConnectionTimeoutError) return "timeout";
+  if (err instanceof APIConnectionError) return "network";
+  if (err instanceof APIError) return "rejected";
+  return "error";
+}
+
+/**
  * Turns an SDK exception into a status and a sentence. Typed classes first —
  * most specific to least — and a status check only where the SDK has no class
  * of its own (529 overloaded arrives as `InternalServerError`).
