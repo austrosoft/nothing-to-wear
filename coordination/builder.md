@@ -670,3 +670,14 @@ new-stylist spread, 3 looks in 7.9s. NOT verified from here: a test account's
 header rendering and the version.switch row in production — this container
 cannot reach the production host or its database. testing/alpha.mjs asserts
 both locally.
+
+## outfit-01 — Builder 3 (28 Sep) — LIVE at b74a74c (deploy 0895a4df, 21:28 UTC)
+
+/outfits/[id]: her full request under "You asked" at the top of the "Why this
+works" card (wrapped, never clamped; the card shows only that when there is no
+rationale). Header subtitle is always "Saved <date>"; the duplicate Saved line
+under the board is gone. PageHeader untouched; the /outfits list card still
+truncates. Deployed after 5m47s idle; clean boot, no 5xx.
+
+**Builder 3 is idle.** Next, when specced: the new stylist adopts wear-02's
+segmented "For" control. Watcher is session_01WVVTV83u9JZ1CnDdncpPYT.
