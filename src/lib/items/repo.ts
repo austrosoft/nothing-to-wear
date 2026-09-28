@@ -477,6 +477,48 @@ export async function applyLabel(
   return true;
 }
 
+/** What `/api/capture` calls a garment before anything has read it. */
+export const PLACEHOLDER_NAME = "New piece";
+
+/**
+ * Gives a garment she saved unnamed its name — THE NAME AND NOTHING ELSE.
+ *
+ * During the 28 Sept credit outage she saved all 21 unread garments through
+ * the form while they were still called "New piece". A save is an endorsement,
+ * so the retry sweep left them alone — but she endorsed what she could see,
+ * and nobody chooses "New piece" as a title. The API was down; the name was
+ * never hers. Everything else she saved is.
+ *
+ * So this writes `name` only, and only while it is still the placeholder: if
+ * she renames it while the model is thinking, hers wins. `reviewed_via`,
+ * `ai_generated` and every other field are left exactly as she saved them.
+ */
+export async function applyPlaceholderName(
+  itemId: string,
+  accountId: string,
+  name: string,
+): Promise<boolean> {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === PLACEHOLDER_NAME) return false;
+  const db = await getDb();
+  const [row] = await db
+    .update(t.items)
+    .set({ name: trimmed, updatedAt: Math.floor(Date.now() / 1000) })
+    .where(
+      and(
+        eq(t.items.id, itemId),
+        eq(t.items.accountId, accountId),
+        eq(t.items.name, PLACEHOLDER_NAME),
+      ),
+    )
+    .returning();
+
+  if (!row) return false;
+  await syncFts(row);
+  logWrite("name", accountId, itemId);
+  return true;
+}
+
 /**
  * Records that the AI could not read this one — UNLESS IT ALREADY HAS A NAME.
  *

@@ -1,9 +1,10 @@
-import { and, asc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { analysisRunning, ensureAnalysis } from "./analysis-queue";
 import { withinBudget } from "./budget";
 import { isAIConfigured } from "./client";
+import { applyPlaceholderName, PLACEHOLDER_NAME } from "@/lib/items/repo";
 import type { AccountId } from "@/lib/accounts";
 
 /**
@@ -96,6 +97,45 @@ export async function eligibleForRetry(accountId: AccountId, limit: number) {
     .slice(0, limit);
 }
 
+/**
+ * Garments she saved while they were still called "New piece".
+ *
+ * These are the ones `eligibleForRetry` rightly refuses: `edited` or
+ * `confirmed`, so her labels stand. But the NAME is not hers. On 28 Sept she
+ * saved all 21 outage garments unnamed because the API was down — the save
+ * endorsed her category and colours, not a placeholder title nobody picks. So
+ * they get a read whose answer is used for the name alone
+ * (`applyPlaceholderName`), under the same cap and backoff.
+ */
+export async function eligibleForNaming(accountId: AccountId, limit: number) {
+  const db = await getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const rows = await db
+    .select({
+      id: t.items.id,
+      attempts: t.items.labelAttempts,
+      triedAt: t.items.labelTriedAt,
+    })
+    .from(t.items)
+    .where(
+      and(
+        eq(t.items.accountId, accountId),
+        eq(t.items.name, PLACEHOLDER_NAME),
+        inArray(t.items.reviewedVia, ENDORSEMENTS),
+        // A pending one is being read already, and will be named by that read.
+        ne(t.items.labelState, "pending"),
+        lt(t.items.labelAttempts, MAX_ATTEMPTS),
+        or(isNull(t.items.labelTriedAt), lt(t.items.labelTriedAt, now - backoffSeconds(0))),
+      ),
+    )
+    .orderBy(asc(t.items.createdAt))
+    .limit(limit * 4);
+
+  return rows
+    .filter((r) => r.triedAt === null || r.triedAt < now - backoffSeconds(r.attempts))
+    .slice(0, limit);
+}
+
 /** Records that we are about to spend a call on this garment. */
 export async function markLabelAttempt(itemId: string, accountId: string): Promise<void> {
   const db = await getDb();
@@ -106,6 +146,16 @@ export async function markLabelAttempt(itemId: string, accountId: string): Promi
       labelTriedAt: Math.floor(Date.now() / 1000),
     })
     .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)));
+}
+
+async function photosOf(itemId: string): Promise<string[]> {
+  const db = await getDb();
+  const photos = await db
+    .select({ imageId: t.itemImages.imageId })
+    .from(t.itemImages)
+    .where(eq(t.itemImages.itemId, itemId))
+    .limit(3);
+  return photos.map((p) => p.imageId);
 }
 
 /**
@@ -124,14 +174,7 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
       // is the last thing that should eat into it.
       if (!withinBudget(accountId, "label")) break;
 
-      const photos = await getDb().then((db) =>
-        db
-          .select({ imageId: t.itemImages.imageId })
-          .from(t.itemImages)
-          .where(eq(t.itemImages.itemId, row.id))
-          .limit(3),
-      );
-      const imageIds = photos.map((p) => p.imageId);
+      const imageIds = await photosOf(row.id);
       if (!imageIds.length) continue;
       // Already in flight — joining would be harmless but bumping the counter
       // for somebody else's call would not.
@@ -151,6 +194,27 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
 
       console.log(`[label] retry account=${accountId} item=${row.id} attempt=${row.attempts + 1}`);
       void ensureAnalysis(imageIds, { accountId });
+      started += 1;
+    }
+
+    /*
+     * Then the ones she saved unnamed, in whatever room is left. Nothing goes
+     * back to `pending` — her labels stand — and only the name is taken from
+     * the answer.
+     */
+    const naming = started < PER_SWEEP ? await eligibleForNaming(accountId, PER_SWEEP - started) : [];
+    for (const row of naming) {
+      if (!withinBudget(accountId, "label")) break;
+      const imageIds = await photosOf(row.id);
+      if (!imageIds.length) continue;
+      if (analysisRunning(imageIds)) continue;
+
+      await markLabelAttempt(row.id, accountId);
+      console.log(`[label] name-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1}`);
+      void ensureAnalysis(imageIds, { accountId })
+        .then((result) => applyPlaceholderName(row.id, accountId, result.analysis.name))
+        // The failure is already logged by the job itself; the attempt is counted.
+        .catch(() => {});
       started += 1;
     }
     return started;

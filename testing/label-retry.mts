@@ -27,7 +27,8 @@ process.env.CLOTHER_ACCOUNT = "main";
 const { getDb } = await import("@/lib/db");
 const t = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
-const { eligibleForRetry, MAX_ATTEMPTS } = await import("@/lib/ai/retry-labels");
+const { eligibleForRetry, eligibleForNaming, MAX_ATTEMPTS } = await import("@/lib/ai/retry-labels");
+const { applyPlaceholderName } = await import("@/lib/items/repo");
 
 let failures = 0;
 async function ok(label: string, fn: () => void | Promise<void>) {
@@ -68,6 +69,16 @@ await add("hers", {
   labelState: "done",
   aiGenerated: 1,
   name: "Black wool coat",
+  reviewedVia: "edited",
+  reviewedAt: now,
+});
+// What actually happened on 28 Sept: she SAVED it through the form while the
+// API was down, so it is endorsed — but still called "New piece".
+await add("saved_unnamed", {
+  labelState: "done",
+  aiGenerated: 1,
+  category: "top",
+  colors: JSON.stringify(["black"]),
   reviewedVia: "edited",
   reviewedAt: now,
 });
@@ -147,6 +158,41 @@ await ok("one whose backoff has elapsed comes back", () =>
 await ok("oldest first — the ones she has been waiting longest for", async () => {
   const two = await eligibleForRetry("main" as never, 2);
   assert(two.length === 2, `asked for 2, got ${two.length}`);
+});
+
+/* ---------------------------------------------- saved while unnamed ---- */
+
+const naming = (await eligibleForNaming("main" as never, 50)).map((r) => r.id);
+
+await ok("a garment she saved as \"New piece\" is not fully re-read", () =>
+  assert(!picked.includes("saved_unnamed"), "her saved labels would be replaced"));
+
+await ok("BUT IT IS PICKED UP FOR ITS NAME — nobody chooses \"New piece\"", () =>
+  assert(naming.includes("saved_unnamed"), "the outage garments stay unnamed for ever"));
+
+await ok("a name she typed is never up for naming", () =>
+  assert(!naming.includes("hers"), "her own title would be asked about again"));
+
+await ok("unendorsed garments go through the full read, not this one", () =>
+  assert(!naming.includes("outage_1") && !naming.includes("glanced"), "read twice"));
+
+await ok("the name lands and NOTHING ELSE SHE SAVED MOVES", async () => {
+  const before = await state("saved_unnamed");
+  assert(await applyPlaceholderName("saved_unnamed", "main", "Black ribbed tank top"), "not applied");
+  const after = await state("saved_unnamed");
+  assert(after.name === "Black ribbed tank top", `name is ${after.name}`);
+  for (const k of ["category", "colors", "reviewedVia", "reviewedAt", "labelState", "aiGenerated"] as const)
+    assert(after[k] === before[k], `${k} changed from ${before[k]} to ${after[k]}`);
+});
+
+await ok("a late answer never overwrites a name she typed in the meantime", async () => {
+  assert(!(await applyPlaceholderName("hers", "main", "Something else")), "applied over hers");
+  assert((await state("hers")).name === "Black wool coat", "her name was overwritten");
+});
+
+await ok("and once named it leaves the naming queue", async () => {
+  const again = (await eligibleForNaming("main" as never, 50)).map((r) => r.id);
+  assert(!again.includes("saved_unnamed"), "would be named again, and billed again");
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall good");

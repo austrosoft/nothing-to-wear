@@ -983,6 +983,18 @@ npx tsx testing/label-retry.mts   # the repair, the endorsement line, the cap an
   It replays the repair FROM THE MIGRATION FILE rather than from a copy, so it
   cannot keep passing after somebody edits the real one.
 
+**A SAVE ENDORSES WHAT SHE COULD SEE, NOT A PLACEHOLDER TITLE.** After 013
+shipped, not one of the 21 was retried: between 10:14 and 10:17Z, minutes before
+the deploy, she had saved every one through the form while it was still called
+"New piece" — `reviewed_via = 'edited'`, so the sweep rightly left her labels
+alone. But the API was down; the name was never hers. *"She didn't put new title
+herself. Come on, man."* So the sweep has a second, lower-priority queue,
+`eligibleForNaming`: endorsed, still "New piece", same cap and backoff. Its read
+goes through `applyPlaceholderName`, which writes `name` ONLY, ONLY while it is
+still the placeholder — category, colours and `reviewed_via` stay exactly as she
+saved them, and if she renames it mid-read hers wins. Logged as
+`[label] name-retry` and `[items] name`.
+
 **A FAILED RE-READ MUST NOT UNNAME A GARMENT THAT HAS A NAME.** Attaching a
 photo puts a piece back to `pending`, so one photographed three times is read
 three times; when read two failed, the card went amber and said "Needs a name"
