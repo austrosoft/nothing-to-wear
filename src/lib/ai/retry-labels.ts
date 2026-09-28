@@ -352,7 +352,7 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
 
 /** Garments in each closet still waiting for a label, by the only honest tests. */
 export async function labelCensus(): Promise<
-  Map<string, { unread: string[]; placeholder: string[] }>
+  Map<string, { unread: string[]; placeholder: string[]; unfilled: string[] }>
 > {
   const db = await getDb();
   const rows = await db
@@ -361,15 +361,31 @@ export async function labelCensus(): Promise<
       id: t.items.id,
       labelState: t.items.labelState,
       name: t.items.name,
+      category: t.items.category,
+      reviewedVia: t.items.reviewedVia,
     })
     .from(t.items)
-    .where(or(inArray(t.items.labelState, ["pending", "failed"]), eq(t.items.name, PLACEHOLDER_NAME)))
+    .where(
+      or(
+        inArray(t.items.labelState, ["pending", "failed"]),
+        eq(t.items.name, PLACEHOLDER_NAME),
+        and(eq(t.items.category, "other"), inArray(t.items.reviewedVia, ENDORSEMENTS)),
+      ),
+    )
     .orderBy(asc(t.items.createdAt));
-  const out = new Map<string, { unread: string[]; placeholder: string[] }>();
+  const out = new Map<string, { unread: string[]; placeholder: string[]; unfilled: string[] }>();
   for (const r of rows) {
-    const entry = out.get(r.accountId) ?? { unread: [], placeholder: [] };
+    const entry = out.get(r.accountId) ?? { unread: [], placeholder: [], unfilled: [] };
     if (r.labelState !== "done") entry.unread.push(r.id);
     if (r.name === PLACEHOLDER_NAME) entry.placeholder.push(r.id);
+    /*
+     * Named but still on the capture category. Without this the census said
+     * "every garment is labelled" over ten garments that had a name and
+     * nothing else, which is how the boot pass that trusted it skipped them.
+     * It over-counts a garment she really did file under 'other', which is
+     * the right direction for an audit to be wrong in.
+     */
+    else if (r.category === "other" && r.labelState === "done") entry.unfilled.push(r.id);
     out.set(r.accountId, entry);
   }
   return out;
@@ -381,9 +397,9 @@ function logCensus(when: string, census: Awaited<ReturnType<typeof labelCensus>>
     return;
   }
   for (const [accountId, c] of census) {
-    const ids = [...new Set([...c.unread, ...c.placeholder])];
+    const ids = [...new Set([...c.unread, ...c.placeholder, ...c.unfilled])];
     console.log(
-      `[label] census ${when} account=${accountId} unread=${c.unread.length} placeholder=${c.placeholder.length} ids=${ids.join(",")}`,
+      `[label] census ${when} account=${accountId} unread=${c.unread.length} placeholder=${c.placeholder.length} unfilled=${c.unfilled.length} ids=${ids.join(",")}`,
     );
   }
 }

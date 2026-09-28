@@ -27,7 +27,8 @@ process.env.CLOTHER_ACCOUNT = "main";
 const { getDb } = await import("@/lib/db");
 const t = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
-const { eligibleForRetry, eligibleForNaming, backfillNamedOnly, MAX_ATTEMPTS } = await import(
+const { eligibleForRetry, eligibleForNaming, backfillNamedOnly, MAX_ATTEMPTS, startDrain, drainRunning } =
+  await import(
   "@/lib/ai/retry-labels"
 );
 const { applyToUnedited } = await import("@/lib/items/repo");
@@ -285,6 +286,35 @@ await ok("a category she chose AFTER the model answered is hers", async () =>
 await ok("a name she typed means the row is not ours to fill", async () => {
   const r = await state("renamed");
   assert(r.name === "Mum's jumper" && r.category === "other", "her renamed garment was rewritten");
+});
+
+/* ---------------------- production's exact state at 10:46Z on 28 Sep ---- */
+/*
+ * Nothing unread and nothing called "New piece" anywhere, so a census built
+ * on those two tests says all clear, and one garment that got its name and
+ * nothing else. The boot pass trusted that census and skipped it. The drain
+ * must find it anyway, with no key, because the answer is already on record.
+ */
+await db.delete(t.items).where(eq(t.items.name, "New piece"));
+await db.update(t.items).set({ labelState: "done" });
+await add("named_only_2", {
+  labelState: "done", aiGenerated: 0, name: "Grey cable knit",
+  reviewedVia: "confirmed", reviewedAt: now - 600,
+});
+await photo("named_only_2", "img_named_only_2");
+await answer("img_named_only_2", named, now - 60);
+
+const { labelCensus } = await import("@/lib/ai/retry-labels");
+await ok("the census does not call a named-only garment labelled", async () => {
+  const c = (await labelCensus()).get("main");
+  assert(c?.unfilled.includes("named_only_2"), "census still says all clear over it");
+});
+
+startDrain("test");
+await drainRunning();
+await ok("THE DRAIN FILLS IT when every other test says there is nothing to do", async () => {
+  const r = await state("named_only_2");
+  assert(r.category === "top" && r.material === "cotton", `category ${r.category}, material ${r.material}`);
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall good");
