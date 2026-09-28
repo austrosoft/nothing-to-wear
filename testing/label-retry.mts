@@ -248,22 +248,23 @@ async function photo(itemId: string, imageId: string) {
 }
 const named = { ...(reading as object), name: "Grey cable knit", category: "top" };
 // Saved as "New piece" at now-600, named by the model at now-60, nothing else.
+// ai_generated 0, exactly as production has it: bf9072f never set the flag.
 await add("named_only", {
-  labelState: "done", aiGenerated: 1, name: "Grey cable knit",
+  labelState: "done", aiGenerated: 0, name: "Grey cable knit",
   reviewedVia: "edited", reviewedAt: now - 600,
 });
 await photo("named_only", "img_named_only");
 await answer("img_named_only", named, now - 60);
 // Same, but she changed the category to 'other' AFTER the model read it.
 await add("chose_other", {
-  labelState: "done", aiGenerated: 1, name: "Grey cable knit",
+  labelState: "done", aiGenerated: 0, name: "Grey cable knit",
   reviewedVia: "edited", reviewedAt: now - 30,
 });
 await photo("chose_other", "img_chose_other");
 await answer("img_chose_other", named, now - 60);
 // Same, but she renamed it.
 await add("renamed", {
-  labelState: "done", aiGenerated: 1, name: "Mum's jumper",
+  labelState: "done", aiGenerated: 0, name: "Mum's jumper",
   reviewedVia: "edited", reviewedAt: now - 600,
 });
 await photo("renamed", "img_renamed");

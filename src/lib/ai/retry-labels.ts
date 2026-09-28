@@ -184,7 +184,9 @@ export async function backfillNamedOnly(accountId: AccountId, limit = 5): Promis
       and(
         eq(t.items.accountId, accountId),
         eq(t.items.category, "other"),
-        eq(t.items.aiGenerated, 1),
+        // NOT gated on ai_generated: bf9072f's name write never set it and her
+        // saves write 0, so every one of the ten real rows carries a 0. The
+        // proof a model wrote the name is the name matching the stored answer.
         ne(t.items.name, PLACEHOLDER_NAME),
         inArray(t.items.reviewedVia, ENDORSEMENTS),
         ne(t.items.labelState, "pending"),
