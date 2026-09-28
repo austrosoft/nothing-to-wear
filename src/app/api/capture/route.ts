@@ -4,6 +4,7 @@ import { NotFoundError } from "@/lib/errors";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
 import { currentAccountId } from "@/lib/accounts";
 import { withinBudget } from "@/lib/ai/budget";
+import { markLabelAttempt, sweepStaleLabels } from "@/lib/ai/retry-labels";
 import { createItem } from "@/lib/items/repo";
 import { hasVariant } from "@/lib/storage/images";
 import { isAIConfigured } from "@/lib/ai/client";
@@ -105,8 +106,25 @@ export async function POST(request: Request) {
        * rejection that nobody is listening for, so dropping this promise is
        * safe by construction rather than by luck.
        */
+      void markLabelAttempt(item.id, accountId);
       void ensureAnalysis(imageIds, { hint, accountId });
     }
+
+    /*
+     * AND A COUPLE OF STRAGGLERS BEHIND IT.
+     *
+     * When the credits ran out on 28 Sept, twenty-one garments went unread and
+     * were STILL unread two hours after the top-up, because the only cure was a
+     * script somebody had to think of running. A retry that needs someone to
+     * ask for it is not a retry — it turns a transient outage into permanent
+     * damage.
+     *
+     * She is photographing a wardrobe, so the traffic that heals the closet is
+     * the traffic she is already making. Fired and forgotten, like the garment's
+     * own read: this route's promise is that the piece exists the instant the
+     * shutter closes, and bookkeeping does not get to slow that down.
+     */
+    void sweepStaleLabels(accountId);
 
     return ok({ item, labelling: willLabel }, { status: 201 });
   } catch (err) {

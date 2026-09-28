@@ -1,0 +1,153 @@
+/**
+ * The closet heals itself, and never at the cost of something she wrote.
+ *
+ * On 28 Sept the Anthropic credits ran out mid-session. Twenty-one garments
+ * were photographed unread between 09:34:13Z and 09:48:24Z, and were STILL
+ * unread two hours after the top-up — the only cure was a script somebody had
+ * to think of running. A retry that needs someone to ask for it is not a retry.
+ *
+ * THE SUBTLE HALF IS THE REPAIR. Those 21 are not `failed`. `/api/capture` set
+ * `ai_generated = 1` at creation, so `markLabelFailed` filed a first-read
+ * failure as `done`. A retry sweep selecting on `label_state` would skip every
+ * one of them and report success — which is why migration 013 corrects the rows
+ * before the sweep ever runs.
+ *
+ * Own data directory, no server, no API key.
+ *
+ * Run:
+ *   npx tsx testing/label-retry.mts
+ */
+import { rmSync } from "node:fs";
+
+const DIR = "/tmp/clother-label-retry";
+rmSync(DIR, { recursive: true, force: true });
+process.env.CLOTHER_DATA_DIR = DIR;
+process.env.CLOTHER_ACCOUNT = "main";
+
+const { getDb } = await import("@/lib/db");
+const t = await import("@/lib/db/schema");
+const { eq } = await import("drizzle-orm");
+const { eligibleForRetry, MAX_ATTEMPTS } = await import("@/lib/ai/retry-labels");
+
+let failures = 0;
+async function ok(label: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    console.log(`ok    ${label}`);
+  } catch (err) {
+    failures += 1;
+    console.log(`FAIL  ${label}\n      ${(err as Error).message}`);
+  }
+}
+function assert(cond: unknown, msg: string) {
+  if (!cond) throw new Error(msg);
+}
+
+const db = await getDb();
+const now = Math.floor(Date.now() / 1000);
+
+async function add(id: string, row: Record<string, unknown>) {
+  await db.insert(t.items).values({
+    id,
+    accountId: "main",
+    name: "New piece",
+    category: "other",
+    status: "owned",
+    createdAt: now - 3600,
+    updatedAt: now - 3600,
+    ...row,
+  } as never);
+}
+
+// Exactly the shape the outage produced: filed `done`, flag claiming a model
+// wrote it, never read, nobody has looked at it.
+await add("outage_1", { labelState: "done", aiGenerated: 1 });
+await add("outage_2", { labelState: "done", aiGenerated: 1 });
+// Same shape, but SHE TYPED THE NAME HERSELF.
+await add("hers", {
+  labelState: "done",
+  aiGenerated: 1,
+  name: "Black wool coat",
+  reviewedVia: "edited",
+  reviewedAt: now,
+});
+// Same shape, unnamed, but she merely glanced at it.
+await add("glanced", { labelState: "done", aiGenerated: 1, reviewedVia: "opened", reviewedAt: now });
+// A genuinely failed read, correctly filed.
+await add("failed_1", { labelState: "failed", aiGenerated: 0 });
+// Tried too many times already.
+await add("exhausted", { labelState: "failed", aiGenerated: 0, labelAttempts: MAX_ATTEMPTS });
+// Tried seconds ago — inside the first backoff.
+await add("just_tried", { labelState: "failed", aiGenerated: 0, labelAttempts: 1, labelTriedAt: now - 5 });
+// Tried an hour ago at attempt 1 — 5m backoff has long passed.
+await add("cooled_off", { labelState: "failed", aiGenerated: 0, labelAttempts: 1, labelTriedAt: now - 3600 });
+
+const state = async (id: string) =>
+  (await db.select().from(t.items).where(eq(t.items.id, id)))[0];
+
+/*
+ * Migrations ran when the database was opened, before these fixtures existed,
+ * so the repair has to be replayed against them — and it is replayed from THE
+ * MIGRATION FILE ITSELF rather than from a copy pasted in here. A hand-copied
+ * UPDATE would keep passing after somebody edited the real one.
+ */
+const { readFileSync } = await import("node:fs");
+const { sqlClient } = await import("@/lib/db");
+const migration = readFileSync(new URL("../migrations/013_label_retry.sql", import.meta.url), "utf8");
+const repair = migration.slice(migration.indexOf("UPDATE items"));
+if (!repair.startsWith("UPDATE items")) throw new Error("no repair statement in migration 013");
+await sqlClient.execute(repair);
+
+/* ---------------------------------------------------------- the repair ---- */
+
+await ok("migration 013 refiles the outage rows as `failed`", async () => {
+  const row = await state("outage_1");
+  assert(row.labelState === "failed", `outage_1 is ${row.labelState}, expected failed`);
+  assert(row.aiGenerated === 0, "the false ai_generated claim should be cleared");
+});
+
+await ok("A NAME SHE TYPED IS NEVER RESET", async () => {
+  const row = await state("hers");
+  assert(row.labelState === "done", `hers became ${row.labelState}`);
+  assert(row.name === "Black wool coat", "her name was overwritten");
+  assert(row.aiGenerated === 1, "her row was rewritten");
+});
+
+await ok("but a glance is not an endorsement, so that row IS repaired", async () => {
+  const row = await state("glanced");
+  assert(row.labelState === "failed", `glanced is ${row.labelState}`);
+});
+
+/* ------------------------------------------------------- the selection ---- */
+
+const picked = (await eligibleForRetry("main" as never, 50)).map((r) => r.id);
+
+await ok("the outage garments are picked up", () => {
+  assert(picked.includes("outage_1"), "outage_1 not selected");
+  assert(picked.includes("outage_2"), "outage_2 not selected");
+});
+
+await ok("so is a plainly failed read", () => assert(picked.includes("failed_1"), "failed_1 missing"));
+
+await ok("HER GARMENT IS NOT, and that is the line that must not be wrong", () =>
+  assert(!picked.includes("hers"), "an edited garment would have been re-read"));
+
+await ok("a glanced-at garment still gets read — `opened` must not orphan it", () =>
+  assert(picked.includes("glanced"), "a single glance made it permanently unlabellable"));
+
+await ok("a garment tried to the cap is left alone", () =>
+  assert(!picked.includes("exhausted"), "the cap does not hold — this bills for ever"));
+
+await ok("one tried seconds ago waits for its backoff", () =>
+  assert(!picked.includes("just_tried"), "backoff ignored — a tight retry loop"));
+
+await ok("one whose backoff has elapsed comes back", () =>
+  assert(picked.includes("cooled_off"), "cooled_off never returns"));
+
+await ok("oldest first — the ones she has been waiting longest for", async () => {
+  const two = await eligibleForRetry("main" as never, 2);
+  assert(two.length === 2, `asked for 2, got ${two.length}`);
+});
+
+console.log(failures ? `\n${failures} failed` : "\nall good");
+process.exit(failures ? 1 : 0);

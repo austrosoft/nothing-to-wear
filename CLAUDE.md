@@ -944,6 +944,45 @@ glance is not an endorsement. It moves a garment back to `pending` first or
 npx tsx testing/label-failure.mjs   # no server, no key: a state machine and two conditions
 ```
 
+**THE CLOSET HEALS ITSELF, ON TRAFFIC SHE IS ALREADY MAKING.** A script somebody
+has to run is not a retry: credits returned at 09:48:24Z and those 21 were still
+unread two hours later, because nobody had thought to ask. So `/api/capture`
+picks up two stragglers behind each new garment's own read, and `/review` kicks
+the same sweep. This is the pattern `auth.ts` already states the reason for — **a
+sweep that needs a cron is a sweep that stops running** — and it is deliberately
+NOT a job queue, a worker or a cron. Two columns, one query, a cap and a backoff.
+
+- **`label_attempts` is what stops it billing for ever.** A photo the model can
+  never read — a 0-byte upload, a corrupt JPEG — would otherwise be retried on
+  every capture at a cost per try. Five attempts across 1m/5m/25m/2h/10h spans
+  about half a day, which covers a top-up that takes minutes and one that takes
+  until evening. Bumped on EVERY attempt, capture included.
+- **The backoff is computed in JS, not in SQL, and that is not a style choice.**
+  `power(5, min(attempts, 4))` needs SQLite's math functions, which are a
+  compile-time option; if they are missing the query throws, the sweep's own
+  catch swallows it, and it silently does nothing — precisely the invisible
+  failure this change exists to remove. SQL applies the shortest backoff, JS
+  applies the exact one.
+- **`reviewed_via IS NULL` IS THE WRONG TEST, and it was in the spec.** Only
+  `confirmed` and `edited` are endorsements. `opened` and `dismissed` are not —
+  she looked at an unnamed garment, or cleared the queue — so gating on null
+  would let one glance leave a garment permanently unlabellable, which is the
+  rule this is supposed to enforce. Caught by a test fixture, not by reading.
+- **Migration 013 REPAIRS the rows the `ai_generated` bug produced**, and without
+  that the sweep heals nothing: those 21 are `done`, so a `label_state` query
+  skips them and reports success. The repair is narrow — placeholder name,
+  `ai_generated = 1`, `label_state = 'done'`, not endorsed — and every clause is
+  load-bearing.
+- `npm run relabel` stays as the manual backstop, and asks the analyses table
+  rather than the flags.
+
+```bash
+npx tsx testing/label-retry.mts   # the repair, the endorsement line, the cap and the backoff
+```
+
+  It replays the repair FROM THE MIGRATION FILE rather than from a copy, so it
+  cannot keep passing after somebody edits the real one.
+
 **A FAILED RE-READ MUST NOT UNNAME A GARMENT THAT HAS A NAME.** Attaching a
 photo puts a piece back to `pending`, so one photographed three times is read
 three times; when read two failed, the card went amber and said "Needs a name"

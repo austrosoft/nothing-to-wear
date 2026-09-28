@@ -217,6 +217,16 @@ export const items = sqliteTable(
      * evaluated against endorsements. Written upgrade-only — see markReviewed.
      */
     reviewedVia: text("reviewed_via"),
+    /**
+     * How many times a model has been asked to read this garment, and when it
+     * was last asked. Bumped on EVERY attempt, success or failure.
+     *
+     * The counter is what stops the opportunistic retry becoming an infinite
+     * loop: a photo the model can never read would otherwise be retried on
+     * every capture, for ever, at a cost per try.
+     */
+    labelAttempts: integer("label_attempts").notNull().default(0),
+    labelTriedAt: integer("label_tried_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**
@@ -234,6 +244,8 @@ export const items = sqliteTable(
     index("items_status_idx").on(t.status),
     index("items_label_state_idx").on(t.accountId, t.labelState),
     index("items_reviewed_idx").on(t.accountId, t.reviewedAt, t.createdAt),
+    // The retry sweep's own query, which runs on every capture.
+    index("items_label_retry_idx").on(t.accountId, t.labelState, t.labelTriedAt),
     index("items_reviewed_via_idx").on(t.accountId, t.reviewedVia),
     index("items_account_idx").on(t.accountId),
   ],

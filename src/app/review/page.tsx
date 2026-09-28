@@ -1,3 +1,5 @@
+import { sweepStaleLabels } from "@/lib/ai/retry-labels";
+import { currentAccountId } from "@/lib/accounts";
 import Link from "next/link";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import DismissAll from "./DismissAll";
@@ -20,6 +22,14 @@ export const dynamic = "force-dynamic";
  * label needs a person.
  */
 export default async function ReviewPage() {
+  /*
+   * Opening the queue also nudges anything still unread. This is the second
+   * doorway onto the same sweep as `/api/capture`: she comes here precisely
+   * when garments are outstanding, so it is the one page where a stale label is
+   * most likely and most visible.
+   */
+  void sweepStaleLabels(await currentAccountId());
+
   const [queue, failed, progress] = await Promise.all([
     reviewQueue(),
     listItems({ limit: 50 }).then((items) => items.filter((i) => i.labelState === "failed")),
