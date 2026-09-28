@@ -7,6 +7,7 @@ import { STYLIST_DEPTHS, DEFAULT_DEPTH } from "@/lib/ai/depths";
 import { createOutfit } from "@/lib/outfits/repo";
 import { getItem } from "@/lib/items/repo";
 import { OUTFIT_SLOTS, WEAR_FILTERS } from "@/lib/taxonomy";
+import { recordStylistEvent, StylistSessionSchema } from "@/lib/stylist-events";
 
 export const runtime = "nodejs";
 // Reasoning over a whole closet takes longer than a vision pass on one photo.
@@ -44,6 +45,8 @@ const SuggestSchema = z.object({
   keep: z.array(z.string().min(1).max(40)).max(12).default([]),
   reject: z.array(z.string().min(1).max(40)).max(200).default([]),
   note: z.string().trim().max(500).optional(),
+  /** Measurement only — see lib/stylist-events.ts. Optional: old screens omit it. */
+  session: StylistSessionSchema.optional(),
 });
 
 const SaveSchema = z.object({
@@ -62,6 +65,7 @@ const SaveSchema = z.object({
     )
     .min(1)
     .max(12),
+  session: StylistSessionSchema.optional(),
 });
 
 const BodySchema = z.discriminatedUnion("action", [SuggestSchema, SaveSchema]);
@@ -81,9 +85,22 @@ export async function POST(request: Request) {
       // Only `suggest` spends anything. Saving a look the model already wrote
       // is a database insert, and charging it would bill her for keeping the
       // answer she asked for.
-      spendModelCall(await currentAccountId(), "stylist");
-      return ok(
-        await suggestOutfits(body.request, {
+      const accountId = await currentAccountId();
+      spendModelCall(accountId, "stylist");
+      /*
+       * Counts and times, never the request text or her note — see
+       * lib/stylist-events.ts. A reaction is a rerun carrying her verdict.
+       */
+      if (body.session?.round === 1) {
+        await recordStylistEvent(accountId, body.session, "session.start");
+      }
+      if (body.keep.length || body.reject.length || body.note) {
+        await recordStylistEvent(accountId, body.session, "round.reaction", {
+          keep: body.keep.length,
+          reject: body.reject.length,
+        });
+      }
+      const result = await suggestOutfits(body.request, {
           depth: body.depth,
           fresh: body.fresh,
           exclude: body.exclude,
@@ -91,8 +108,11 @@ export async function POST(request: Request) {
           keep: body.keep,
           reject: body.reject,
           note: body.note,
-        }),
-      );
+      });
+      await recordStylistEvent(accountId, body.session, "round.shown", {
+        looks: result.outfits.length,
+      });
+      return ok(result);
     }
 
     // Re-check the ids here too: the client is round-tripping them, and
@@ -119,6 +139,9 @@ export async function POST(request: Request) {
       })),
     });
 
+    await recordStylistEvent(await currentAccountId(), body.session, "look.saved", {
+      looks: 1,
+    });
     return ok(outfit, { status: 201 });
   } catch (err) {
     return handleError(err);

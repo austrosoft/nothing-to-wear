@@ -295,6 +295,37 @@ await page.getByRole("button", { name: "Dress me" }).click();
 await until(async () => (/dinner out/.test(prompts.at(-1)) ? true : null), 30000);
 check("a NEW brief starts clean", !/She KEPT|her critique/.test(prompts.at(-1)) && idsIn(prompts.at(-1)).has(rejectId));
 
+// ---- alpha-01 part 2: what the stylist records, and what it must not ----------
+
+await page.locator("[data-piece]").first().waitFor();
+await page.getByRole("button", { name: /save to my outfits/i }).first().click();
+await page.getByRole("link", { name: /saved/i }).first().waitFor({ timeout: 15000 });
+await sleep(500);
+const events = (
+  await db.execute("select session_id, version, event, round, looks, keep, reject, ms from stylist_events order by id")
+).rows;
+const sessions = [...new Set(events.map((e) => e.session_id))];
+const first = events.filter((e) => e.session_id === sessions[0]);
+const trail = first.map((e) => `${e.event}@${e.round}`).join(" ");
+check(
+  "the first brief is recorded round by round, and its abandonment",
+  /^session\.start@1 round\.shown@1 round\.reaction@2 round\.shown@2 round\.reaction@3 round\.shown@3 session\.abandon@3$/.test(trail),
+  trail,
+);
+const reaction = first.find((e) => e.event === "round.reaction");
+check("…a reaction carries COUNTS: keep 1, reject 1", Number(reaction?.keep) === 1 && Number(reaction?.reject) === 1);
+check("…every event is tagged classic", events.every((e) => e.version === "classic"));
+check("…and ms only ever grows", first.every((e, i) => i === 0 || Number(e.ms) >= Number(first[i - 1].ms)));
+const second = events.filter((e) => e.session_id === sessions[1]);
+check("the new brief is a new session, and her save is recorded", second.some((e) => e.event === "session.start") && second.some((e) => e.event === "look.saved"));
+const columns = (await db.execute("pragma table_info(stylist_events)")).rows.map((r) => r.name);
+check(
+  "the table has no room for words: no garment names, no request, no note",
+  columns.join(",") === "id,account_id,session_id,version,event,round,looks,keep,reject,ms,created_at",
+  columns.join(","),
+);
+check("…and nothing she typed reached it", !JSON.stringify(events).match(/office|dinner|formal/i));
+
 await browser.close();
 if (fails.length) console.log(logText().split("\n").filter((l) => /\[style\]|rror/.test(l)).slice(-20).join("\n"));
 console.log(fails.length ? `\n${fails.length} FAILED` : "\nall passed");

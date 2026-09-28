@@ -5,6 +5,7 @@ import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
 import { ShortText } from "@/components/LongText";
 import { WEAR_TYPE_LABELS, type OutfitSlot, type WearFilter } from "@/lib/taxonomy";
+import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
 import {
   DEEPER,
@@ -90,6 +91,45 @@ export default function StylistWorkbench({
   const [offChips, setOffChips] = useState<string[]>([]);
   const [offText, setOffText] = useState("");
   const critique = useRef<Critique>(newCritique("", "any"));
+  /**
+   * MEASUREMENT: one session per brief, a round per rerun of it. Counts and
+   * times only reach the server — see lib/stylist-events.ts.
+   */
+  const session = useRef<{ id: string; round: number; startedAt: number; saved: boolean } | null>(
+    null,
+  );
+  const sessionPayload = (): StylistSession | undefined =>
+    session.current
+      ? {
+          id: session.current.id,
+          round: session.current.round,
+          ms: Date.now() - session.current.startedAt,
+          version: "classic",
+        }
+      : undefined;
+  /** She left, or started another brief, without saving anything from this one. */
+  const abandon = () => {
+    const current = sessionPayload();
+    if (!current || session.current?.saved) return;
+    const body = JSON.stringify({ event: "session.abandon", session: current });
+    try {
+      if (!navigator.sendBeacon?.("/api/style/event", body)) {
+        void fetch("/api/style/event", { method: "POST", body, keepalive: true });
+      }
+    } catch {
+      // Measurement only: never in her way.
+    }
+    session.current = null;
+  };
+  useEffect(() => {
+    const onHide = () => abandon();
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      abandon();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [request, setRequest] = useState("");
   const [loading, setLoading] = useState<StylistDepth | null>(null);
   const [result, setResult] = useState<StylistResult | null>(null);
@@ -141,6 +181,12 @@ export default function StylistWorkbench({
 
     const same =
       rerun && trimmed === critique.current.request && wear === critique.current.wear;
+    if (!same || !session.current) {
+      abandon();
+      session.current = { id: newStylistSessionId(), round: 1, startedAt: Date.now(), saved: false };
+    } else {
+      session.current.round += 1;
+    }
     if (!same) {
       critique.current = newCritique(trimmed, wear);
     } else {
@@ -204,6 +250,7 @@ export default function StylistWorkbench({
         keep: [...c.keep],
         reject: [...c.reject],
         note: c.notes.length ? c.notes.join("; ").slice(0, 500) : undefined,
+        session: sessionPayload(),
       });
       // The next look starts with what she kept already marked, so a Keep
       // she made two looks ago is visible — and undoable — on this one.
@@ -251,7 +298,9 @@ export default function StylistWorkbench({
           slot: piece.slot,
           styleNote: piece.styleNote,
         })),
+        session: sessionPayload(),
       });
+      if (session.current) session.current.saved = true;
       setSaves((current) => ({
         ...current,
         [key]: { state: "saved", outfitId: saved.id },

@@ -762,6 +762,25 @@ clothes" into the prompt, because nothing else could say it.
 node testing/work-filter.mjs   # the prompt the model is sent, per filter; Select mode on screen; every rerun keeps her word
 ```
 
+**The stylist is measured per version, and the table cannot hold a word of
+hers.** `stylist_events` (migration 017, `lib/stylist-events.ts`) records
+session.start, round.shown, round.reaction, look.saved and session.abandon, each
+tagged `classic` or `alpha`, with a round number, counts and ms since the session
+started. It exists so the alpha stylist is judged against a baseline instead of a
+feeling, and it is written for classic from the day it shipped for that reason.
+The schema has NO text column, and the test asserts the column list, because the
+day someone adds "just the request, for debugging" is the day her words leave
+the product. A session is one brief on the phone; a rerun is a round; leaving,
+or starting a new brief unsaved, is an abandonment reported by `sendBeacon` to
+`/api/style/event`. Recording never throws into the request it rides on.
+`/admin` shows sessions, share saved, and median rounds and time to the first
+save, per version. The alpha passes `version: "alpha"` and imports the same
+module (`stylist-events-shared.ts` is client-safe).
+
+```bash
+npx tsx testing/stylist-events.mts   # the /admin numbers, from hand-built events
+```
+
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 
