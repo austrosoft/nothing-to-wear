@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { getClient } from "./client";
+import { metered } from "./usage";
 import {
   CATALOGUE_LIMIT,
   QUICK_MODEL,
@@ -29,7 +30,7 @@ import {
 } from "./stylist-alpha-types";
 import { listItems, type Item } from "@/lib/items/repo";
 import { listOutfits, recentWearNotes } from "@/lib/outfits/repo";
-import { wearNotesEnabled } from "@/lib/accounts";
+import { currentAccountId, wearNotesEnabled } from "@/lib/accounts";
 import { styleProfile } from "@/lib/profile";
 import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
 
@@ -421,17 +422,21 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const want = ask.kind === "spread" ? 3 : 1;
   const chars = descriptionAllowance(catalogue.length);
   const client = getClient();
+  const accountForCost = await currentAccountId();
 
   const looks: AlphaLook[] = [];
   let shortfall: string | null = null;
   for (let attempt = 0; attempt <= RETRIES && looks.length < want; attempt++) {
-    const response = await client.messages.parse({
-      model: QUICK_MODEL,
-      max_tokens: MAX_TOKENS[ask.kind],
-      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
-      output_config: { effort: EFFORT, format: zodOutputFormat(answerSchema(ask.kind)) },
-      messages: [{ role: "user", content: [{ type: "text", text: userText() }] }],
-    });
+    // One cost row per call (cost-01), every retry included.
+    const response = await metered(accountForCost, "style_alpha", QUICK_MODEL, () =>
+      client.messages.parse({
+        model: QUICK_MODEL,
+        max_tokens: MAX_TOKENS[ask.kind],
+        system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+        output_config: { effort: EFFORT, format: zodOutputFormat(answerSchema(ask.kind)) },
+        messages: [{ role: "user", content: [{ type: "text", text: userText() }] }],
+      }),
+    );
     const parsed = response.parsed_output;
     if (!parsed) throw new Error("The stylist returned nothing usable");
     shortfall = parsed.shortfall?.trim() || shortfall;

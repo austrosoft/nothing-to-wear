@@ -400,6 +400,8 @@ check(
   events["session.start"] >= 1 && events["round.shown"] >= 2 && events["round.reaction"] >= 1 && events["look.saved"] === 1 && events["session.abandon"] >= 1,
   JSON.stringify(events),
 );
+const costRows = Number((await db.execute({ sql: "select count(*) n from model_calls where account_id = ? and feature = 'style_alpha'", args: [ownerId] })).rows[0].n);
+check("every alpha model call is a cost row (style_alpha)", costRows >= 4, `${costRows}`);
 const classicEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and version = 'alpha'", args: [bId] })).rows[0].n);
 check("…and none of B's classic calls were tagged alpha", classicEvents === 0);
 

@@ -614,8 +614,8 @@ If it does not work, the angle regression is worse than I recorded it: not
 
 ## alpha-01 parts 1 + 3 — Builder 3 status (28 Sep, 20:40) — MERGED WITH B2, NOT LIVE YET
 
-claude/alpha-stylist now contains origin/claude/epic-bell-s9yydk at fb96acd
-(wear-01, stylist-05/06, stylist_events 017). Not yet merged into the deploy
+claude/alpha-stylist now contains origin/claude/epic-bell-s9yydk at 26f987d
+(wear-01, stylist-05/06, stylist_events 017, model_calls 018; alpha calls are metered as `style_alpha`). Not yet merged into the deploy
 branch: that waits on account `main` idle >5 min.
 
 **Part 1, the switch.** Migration 016 (`accounts.alpha_access`,
@@ -642,7 +642,7 @@ to `stylist_events` tagged `alpha` (start, shown, reaction, saved, abandon via
 `/api/style/event`). The alpha adds only "no <colour>/<category> today".
 classic's `stylist.ts` differs from B2's only by six `export` keywords.
 
-**Verified on the merged tree:** `node testing/alpha.mjs` — 55 checks, passed
+**Verified on the merged tree:** `node testing/alpha.mjs` — 56 checks, passed
 twice: /api/style upstream request + response byte-identical across no access
 / granted-classic / switched-to-alpha; flag-off /stylist HTML identical before
 grant and after revoke; 404s; admin toggle; alpha end to end on a stub model;
