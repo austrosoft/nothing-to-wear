@@ -1,4 +1,5 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { metered, type ModelFeature } from "./usage";
 import { getClient, MODEL } from "./client";
 import { GarmentAnalysisSchema, type GarmentAnalysis } from "./schemas";
 import { hasVariant, readVariant, toClaudeImageSource } from "@/lib/storage/images";
@@ -79,6 +80,12 @@ function paletteHint(palette: PaletteEntry[]) {
 export interface AnalyzeOptions {
   /** Anything the user already typed — a brand, "it's my mum's", etc. */
   hint?: string;
+  /**
+   * Whose closet and which feature, for the cost record (cost-01). Without an
+   * account nothing is recorded — a call is never filed under a guessed one.
+   */
+  accountId?: string;
+  feature?: ModelFeature;
 }
 
 /**
@@ -127,7 +134,7 @@ export async function analyzeGarment(
       ? `These ${ids.length} photos are all of the same garment from different angles. Catalogue it.`
       : "Catalogue this garment.";
 
-  const response = await client.messages.parse({
+  const call = () => client.messages.parse({
     model: MODEL,
     max_tokens: 4000,
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
@@ -153,6 +160,9 @@ export async function analyzeGarment(
       },
     ],
   });
+  const response = options.accountId
+    ? await metered(options.accountId, options.feature ?? "label", MODEL, call)
+    : await call();
 
   if (!response.parsed_output) {
     throw new Error("Claude returned no structured analysis for this garment");

@@ -423,3 +423,25 @@ export const stylistEvents = sqliteTable(
   ],
 );
 
+/**
+ * One row per Claude call — see migration 018 and lib/ai/usage.ts. Tokens and
+ * timings only; price is computed when read, from PRICES in lib/ai/client.ts.
+ */
+export const modelCalls = sqliteTable(
+  "model_calls",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    accountId: text("account_id").notNull(),
+    feature: text("feature").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    ms: integer("ms").notNull().default(0),
+    ok: integer("ok").notNull().default(1),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("model_calls_time_idx").on(t.createdAt, t.feature)],
+);
+
