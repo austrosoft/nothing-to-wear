@@ -164,16 +164,16 @@ async function photosOf(itemId: string): Promise<string[]> {
  *
  * bf9072f's name-only pass named ten of the 28 Sept garments before the
  * field-level fill existed. After that the name was no longer "New piece", so
- * `eligibleForNaming` skipped them and they stayed on category 'other' with
- * empty colours, seasons and material for good. That is half the fix the
- * owner's rule asks for: "things she didn't edit, we should fix."
+ * `eligibleForNaming` skipped them and they kept blank colours, seasons,
+ * material and prose for good. That is half the fix the owner's rule asks
+ * for: "things she didn't edit, we should fix."
  *
  * Narrow on purpose. It takes only a garment she saved (edited/confirmed)
- * whose category is still the capture default 'other', whose name is exactly
- * what the model called it, and whose recorded answer came AFTER her last
- * save, so nothing she saved could have been a reply to a model answer.
- * applyToUnedited then fills only fields still at their capture defaults.
- * Once filled, the category is no longer 'other' and the row stops matching.
+ * with no style prose (capture leaves it null, every model answer writes
+ * it), named exactly what the model called it, whose recorded answer came
+ * AFTER her last save, so nothing she saved could have been a reply to a
+ * model answer. applyToUnedited then fills only fields still at their
+ * capture defaults. Once filled, the prose is set and the row stops matching.
  */
 export async function backfillNamedOnly(
   accountId: AccountId,
@@ -186,7 +186,14 @@ export async function backfillNamedOnly(
     .where(
       and(
         eq(t.items.accountId, accountId),
-        eq(t.items.category, "other"),
+        /*
+         * The marker is the style prose, NOT category 'other'. Capture leaves
+         * it null, every model answer writes it, and it is not something she
+         * types. Keying on 'other' missed the real ten: she had set their
+         * category herself ("Tops") and left everything else blank, so the
+         * drain ran at 11:03Z and filled none of them.
+         */
+        isNull(t.items.styleDescription),
         // NOT gated on ai_generated: bf9072f's name write never set it and her
         // saves write 0, so every one of the ten real rows carries a 0. The
         // proof a model wrote the name is the name matching the stored answer.
@@ -222,9 +229,9 @@ export async function backfillNamedOnly(
     } catch {
       continue;
     }
-    // The model said 'other' too: nothing to fill, and matching again every
-    // sweep would be noise.
-    if (analysis.category === "other" || analysis.name?.trim() !== row.name) continue;
+    // Only a name the model wrote, and an answer with the prose that marks a
+    // row as filled — otherwise it would match again on every sweep.
+    if (!analysis.styleDescription?.trim() || analysis.name?.trim() !== row.name) continue;
 
     const done = await applyToUnedited(row.id, accountId, analysis);
     console.log(`[label] backfill-fields account=${accountId} item=${row.id} ${done ? "filled" : "refused"}`);
@@ -361,15 +368,14 @@ export async function labelCensus(): Promise<
       id: t.items.id,
       labelState: t.items.labelState,
       name: t.items.name,
-      category: t.items.category,
-      reviewedVia: t.items.reviewedVia,
+      styleDescription: t.items.styleDescription,
     })
     .from(t.items)
     .where(
       or(
         inArray(t.items.labelState, ["pending", "failed"]),
         eq(t.items.name, PLACEHOLDER_NAME),
-        and(eq(t.items.category, "other"), inArray(t.items.reviewedVia, ENDORSEMENTS)),
+        and(isNull(t.items.styleDescription), inArray(t.items.reviewedVia, ENDORSEMENTS)),
       ),
     )
     .orderBy(asc(t.items.createdAt));
@@ -379,13 +385,13 @@ export async function labelCensus(): Promise<
     if (r.labelState !== "done") entry.unread.push(r.id);
     if (r.name === PLACEHOLDER_NAME) entry.placeholder.push(r.id);
     /*
-     * Named but still on the capture category. Without this the census said
+     * Named, but no model has written its prose. Without this the census said
      * "every garment is labelled" over ten garments that had a name and
      * nothing else, which is how the boot pass that trusted it skipped them.
-     * It over-counts a garment she really did file under 'other', which is
+     * It over-counts a garment she typed in by hand with no prose, which is
      * the right direction for an audit to be wrong in.
      */
-    else if (r.category === "other" && r.labelState === "done") entry.unfilled.push(r.id);
+    else if (r.styleDescription === null && r.labelState === "done") entry.unfilled.push(r.id);
     out.set(r.accountId, entry);
   }
   return out;
@@ -414,7 +420,7 @@ async function accountsWithBacklog(): Promise<AccountId[]> {
       or(
         inArray(t.items.labelState, ["pending", "failed"]),
         eq(t.items.name, PLACEHOLDER_NAME),
-        and(eq(t.items.category, "other"), inArray(t.items.reviewedVia, ENDORSEMENTS)),
+        and(isNull(t.items.styleDescription), inArray(t.items.reviewedVia, ENDORSEMENTS)),
       ),
     );
   return rows.map((r) => r.accountId as AccountId);

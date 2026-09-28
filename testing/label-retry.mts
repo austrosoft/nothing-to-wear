@@ -302,6 +302,13 @@ await add("named_only_2", {
   reviewedVia: "confirmed", reviewedAt: now - 600,
 });
 await photo("named_only_2", "img_named_only_2");
+// The real shape of the ten: she set the CATEGORY herself, left the rest blank.
+await add("named_hers_cat", {
+  labelState: "done", aiGenerated: 0, name: "Grey cable knit", category: "outerwear",
+  reviewedVia: "edited", reviewedAt: now - 600,
+});
+await photo("named_hers_cat", "img_named_hers_cat");
+await answer("img_named_hers_cat", named, now - 60);
 await answer("img_named_only_2", named, now - 60);
 
 const { labelCensus } = await import("@/lib/ai/retry-labels");
@@ -315,6 +322,12 @@ await drainRunning();
 await ok("THE DRAIN FILLS IT when every other test says there is nothing to do", async () => {
   const r = await state("named_only_2");
   assert(r.category === "top" && r.material === "cotton", `category ${r.category}, material ${r.material}`);
+});
+
+await ok("…AND ONE WHOSE CATEGORY SHE SET: hers stays, the blanks are filled", async () => {
+  const r = await state("named_hers_cat");
+  assert(r.category === "outerwear", `her category became ${r.category}`);
+  assert(r.material === "cotton" && r.styleDescription, `material ${r.material}, prose ${r.styleDescription}`);
 });
 
 console.log(failures ? `\n${failures} failed` : "\nall good");
