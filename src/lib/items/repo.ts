@@ -481,41 +481,74 @@ export async function applyLabel(
 export const PLACEHOLDER_NAME = "New piece";
 
 /**
- * Gives a garment she saved unnamed its name — THE NAME AND NOTHING ELSE.
+ * Labels a garment she saved while it was unread — EVERY FIELD SHE LEFT ALONE.
  *
  * During the 28 Sept credit outage she saved all 21 unread garments through
  * the form while they were still called "New piece". A save is an endorsement,
- * so the retry sweep left them alone — but she endorsed what she could see,
- * and nobody chooses "New piece" as a title. The API was down; the name was
- * never hers. Everything else she saved is.
+ * so the retry sweep left them alone. But "New piece" means nothing ever read
+ * it: the API was down. *"If you see something she edited, I'm happy to keep
+ * her changes, but things she didn't edit, we should fix."*
  *
- * So this writes `name` only, and only while it is still the placeholder: if
- * she renames it while the model is thinking, hers wins. `reviewed_via`,
- * `ai_generated` and every other field are left exactly as she saved them.
+ * The row does not record which fields she touched, so the test is the value:
+ * a field still at what `/api/capture` wrote (see `createItem`) was not hers,
+ * and gets the model's answer; a field that differs was, and stays. `fit` is
+ * checked against the category the garment ENDS UP with, hers or the model's.
+ *
+ * Only while the name is still the placeholder, and only if nothing changed
+ * since it was read — if she edits mid-read, hers wins. `reviewed_via` is left
+ * as she saved it.
  */
-export async function applyPlaceholderName(
+export async function applyToUnedited(
   itemId: string,
   accountId: string,
-  name: string,
+  analysis: GarmentAnalysis,
 ): Promise<boolean> {
-  const trimmed = name.trim();
-  if (!trimmed || trimmed === PLACEHOLDER_NAME) return false;
   const db = await getDb();
+  const [cur] = await db
+    .select()
+    .from(t.items)
+    .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)))
+    .limit(1);
+  if (!cur || cur.name !== PLACEHOLDER_NAME) return false;
+
+  const unset = (v: unknown) => v === null || v === "" || v === "[]";
+  const category = cur.category === "other" ? analysis.category : (cur.category as Category);
+  const patch: Record<string, unknown> = {
+    name: analysis.name?.trim() || PLACEHOLDER_NAME,
+    category,
+    aiGenerated: 1,
+    updatedAt: Math.floor(Date.now() / 1000),
+  };
+  if (unset(cur.subcategory)) patch.subcategory = analysis.subcategory;
+  if (unset(cur.brand)) patch.brand = analysis.brand;
+  if (unset(cur.colors)) patch.colors = JSON.stringify(analysis.colors ?? []);
+  if (unset(cur.pattern)) patch.pattern = analysis.pattern;
+  if (unset(cur.material)) patch.material = analysis.material;
+  if (cur.formality === 2) patch.formality = analysis.formality;
+  if (cur.warmth === 3) patch.warmth = analysis.warmth;
+  if (unset(cur.seasons)) patch.seasons = JSON.stringify(analysis.seasons ?? []);
+  if (unset(cur.fit)) patch.fit = fitForCategory(category, analysis.fit);
+  if (unset(cur.size)) patch.size = analysis.size;
+  if (unset(cur.care)) patch.care = analysis.care;
+  if (unset(cur.styleDescription)) patch.styleDescription = analysis.styleDescription;
+
   const [row] = await db
     .update(t.items)
-    .set({ name: trimmed, updatedAt: Math.floor(Date.now() / 1000) })
+    .set(patch)
     .where(
       and(
         eq(t.items.id, itemId),
         eq(t.items.accountId, accountId),
         eq(t.items.name, PLACEHOLDER_NAME),
+        // Untouched since we read it, or she wins.
+        eq(t.items.updatedAt, cur.updatedAt),
       ),
     )
     .returning();
 
   if (!row) return false;
   await syncFts(row);
-  logWrite("name", accountId, itemId);
+  logWrite("label-unedited", accountId, itemId);
   return true;
 }
 

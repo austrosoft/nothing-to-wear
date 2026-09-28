@@ -988,12 +988,16 @@ shipped, not one of the 21 was retried: between 10:14 and 10:17Z, minutes before
 the deploy, she had saved every one through the form while it was still called
 "New piece" — `reviewed_via = 'edited'`, so the sweep rightly left her labels
 alone. But the API was down; the name was never hers. *"She didn't put new title
-herself. Come on, man."* So the sweep has a second, lower-priority queue,
-`eligibleForNaming`: endorsed, still "New piece", same cap and backoff. Its read
-goes through `applyPlaceholderName`, which writes `name` ONLY, ONLY while it is
-still the placeholder — category, colours and `reviewed_via` stay exactly as she
-saved them, and if she renames it mid-read hers wins. Logged as
-`[label] name-retry` and `[items] name`.
+herself. Come on, man."* — and then, of the whole card: *"If you see something
+she edited, I'm happy to keep her changes, but things she didn't edit, we should
+fix."* "New piece" means nothing ever read it. So the sweep has a second,
+lower-priority queue, `eligibleForNaming`: endorsed, still "New piece", same cap
+and backoff. Its read goes through `applyToUnedited`, which fills every field
+STILL AT ITS CAPTURE DEFAULT and keeps every field she moved off it — the row
+does not record which fields she touched, so the value is the evidence. Only
+while the name is still the placeholder and `updated_at` is unchanged since the
+read; `reviewed_via` stays as she saved it. Logged as `[label] unread-retry` and
+`[items] label-unedited`.
 
 **A FAILED RE-READ MUST NOT UNNAME A GARMENT THAT HAS A NAME.** Attaching a
 photo puts a piece back to `pending`, so one photographed three times is read

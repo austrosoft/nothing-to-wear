@@ -4,7 +4,7 @@ import * as t from "@/lib/db/schema";
 import { analysisRunning, ensureAnalysis } from "./analysis-queue";
 import { withinBudget } from "./budget";
 import { isAIConfigured } from "./client";
-import { applyPlaceholderName, PLACEHOLDER_NAME } from "@/lib/items/repo";
+import { applyToUnedited, PLACEHOLDER_NAME } from "@/lib/items/repo";
 import type { AccountId } from "@/lib/accounts";
 
 /**
@@ -100,12 +100,11 @@ export async function eligibleForRetry(accountId: AccountId, limit: number) {
 /**
  * Garments she saved while they were still called "New piece".
  *
- * These are the ones `eligibleForRetry` rightly refuses: `edited` or
- * `confirmed`, so her labels stand. But the NAME is not hers. On 28 Sept she
- * saved all 21 outage garments unnamed because the API was down — the save
- * endorsed her category and colours, not a placeholder title nobody picks. So
- * they get a read whose answer is used for the name alone
- * (`applyPlaceholderName`), under the same cap and backoff.
+ * `eligibleForRetry` rightly refuses these — `edited` or `confirmed` — because
+ * a full re-read would replace what she changed. But "New piece" means nothing
+ * ever read it: on 28 Sept she saved all 21 outage garments while the API was
+ * down. So they get a read whose answer fills only the fields she left at
+ * their capture defaults (`applyToUnedited`), under the same cap and backoff.
  */
 export async function eligibleForNaming(accountId: AccountId, limit: number) {
   const db = await getDb();
@@ -198,9 +197,8 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
     }
 
     /*
-     * Then the ones she saved unnamed, in whatever room is left. Nothing goes
-     * back to `pending` — her labels stand — and only the name is taken from
-     * the answer.
+     * Then the ones she saved unread, in whatever room is left. Nothing goes
+     * back to `pending`; the answer fills only the fields she did not change.
      */
     const naming = started < PER_SWEEP ? await eligibleForNaming(accountId, PER_SWEEP - started) : [];
     for (const row of naming) {
@@ -210,9 +208,9 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
       if (analysisRunning(imageIds)) continue;
 
       await markLabelAttempt(row.id, accountId);
-      console.log(`[label] name-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1}`);
+      console.log(`[label] unread-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1}`);
       void ensureAnalysis(imageIds, { accountId })
-        .then((result) => applyPlaceholderName(row.id, accountId, result.analysis.name))
+        .then((result) => applyToUnedited(row.id, accountId, result.analysis))
         // The failure is already logged by the job itself; the attempt is counted.
         .catch(() => {});
       started += 1;

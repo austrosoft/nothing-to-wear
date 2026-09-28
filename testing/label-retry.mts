@@ -28,7 +28,7 @@ const { getDb } = await import("@/lib/db");
 const t = await import("@/lib/db/schema");
 const { eq } = await import("drizzle-orm");
 const { eligibleForRetry, eligibleForNaming, MAX_ATTEMPTS } = await import("@/lib/ai/retry-labels");
-const { applyPlaceholderName } = await import("@/lib/items/repo");
+const { applyToUnedited } = await import("@/lib/items/repo");
 
 let failures = 0;
 async function ok(label: string, fn: () => void | Promise<void>) {
@@ -176,17 +176,40 @@ await ok("a name she typed is never up for naming", () =>
 await ok("unendorsed garments go through the full read, not this one", () =>
   assert(!naming.includes("outage_1") && !naming.includes("glanced"), "read twice"));
 
-await ok("the name lands and NOTHING ELSE SHE SAVED MOVES", async () => {
-  const before = await state("saved_unnamed");
-  assert(await applyPlaceholderName("saved_unnamed", "main", "Black ribbed tank top"), "not applied");
+const reading = {
+  name: "Black ribbed tank top",
+  category: "dress",
+  subcategory: "tank",
+  brand: null,
+  colors: ["navy"],
+  pattern: "ribbed",
+  material: "cotton",
+  formality: 3,
+  warmth: 2,
+  seasons: ["summer"],
+  fit: "fitted",
+  size: null,
+  care: null,
+  styleDescription: "A fitted ribbed tank.",
+} as never;
+
+await ok("WHAT SHE CHANGED STAYS, WHAT SHE LEFT AT DEFAULT IS FILLED", async () => {
+  assert(await applyToUnedited("saved_unnamed", "main", reading), "not applied");
   const after = await state("saved_unnamed");
   assert(after.name === "Black ribbed tank top", `name is ${after.name}`);
-  for (const k of ["category", "colors", "reviewedVia", "reviewedAt", "labelState", "aiGenerated"] as const)
-    assert(after[k] === before[k], `${k} changed from ${before[k]} to ${after[k]}`);
+  // Hers: she set these away from the capture defaults.
+  assert(after.category === "top", `her category became ${after.category}`);
+  assert(after.colors === JSON.stringify(["black"]), `her colours became ${after.colors}`);
+  assert(after.reviewedVia === "edited", "her endorsement was reset");
+  // Not hers: still at what capture wrote.
+  assert(after.material === "cotton", "material left empty");
+  assert(after.pattern === "ribbed", "pattern left empty");
+  assert(after.warmth === 2, "warmth left at the column default");
+  assert(after.seasons === JSON.stringify(["summer"]), "seasons left empty");
 });
 
 await ok("a late answer never overwrites a name she typed in the meantime", async () => {
-  assert(!(await applyPlaceholderName("hers", "main", "Something else")), "applied over hers");
+  assert(!(await applyToUnedited("hers", "main", reading)), "applied over hers");
   assert((await state("hers")).name === "Black wool coat", "her name was overwritten");
 });
 
