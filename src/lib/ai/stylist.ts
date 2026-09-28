@@ -967,8 +967,8 @@ export interface SuggestOptions {
    * that rule is about what the app INFERS from a request. This is a rule she
    * STATES — "use Zadig and Voltaire only, that is my work clothes" — and a
    * work outfit with a non-work piece in it is wrong. Work admits work +
-   * anytime, Non-work admits non_work + anytime, and untagged garments appear
-   * only under Any. Applied BEFORE selectCandidates, so its wildcard reserve
+   * anytime, Non-work admits non_work + anytime; an untouched garment is the
+   * app's Anytime (migration 019), so it is in every look. Applied BEFORE selectCandidates, so its wildcard reserve
    * cannot bring an excluded piece back, and checked again on the answer.
    */
   wear?: WearFilter;

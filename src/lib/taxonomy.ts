@@ -120,12 +120,12 @@ export const ITEM_STATUSES = ["owned", "laundry", "stored", "wishlist", "archive
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 /**
- * What a garment is FOR. Hers alone: nothing the app writes on her behalf sets
- * it, and null ("she hasn't said") is not the same as any of these.
+ * What a garment is FOR. Every garment has one: a new garment is Anytime
+ * (migration 019, his call — "you can't have no default"). Who chose it is
+ * `wear_type_source`, so the app's Anytime stays distinguishable from hers.
  *
  * The stylist filter reads this as a HARD rule: Work means work + anytime,
- * Non-work means non_work + anytime, and untagged garments appear only under
- * Any.
+ * Non-work means non_work + anytime. So an untouched garment is in every look.
  */
 export const WEAR_TYPES = ["work", "non_work", "anytime"] as const;
 export type WearType = (typeof WEAR_TYPES)[number];
@@ -136,7 +136,14 @@ export const WEAR_TYPE_LABELS: Record<WearType, string> = {
   anytime: "Anytime",
 };
 
-/** Which garment types a stylist filter admits. `any` admits everything, untagged included. */
+/** What a new garment is, until she says otherwise. */
+export const DEFAULT_WEAR_TYPE: WearType = "anytime";
+
+/** Who chose a garment's wear type. See migration 019. */
+export const WEAR_TYPE_SOURCES = ["her", "default"] as const;
+export type WearTypeSource = (typeof WEAR_TYPE_SOURCES)[number];
+
+/** Which garment types a stylist filter admits. `any` admits everything. */
 export const WEAR_FILTERS = ["any", "work", "non_work"] as const;
 export type WearFilter = (typeof WEAR_FILTERS)[number];
 

@@ -1,6 +1,7 @@
 import type { Item } from "@/lib/items/repo";
 import {
   CATEGORY_TO_SLOT,
+  DEFAULT_WEAR_TYPE,
   wearTypesFor,
   WEAR_TYPE_LABELS,
   type Category,
@@ -19,7 +20,8 @@ import {
  * app INFERS from a request. This is a rule she STATES — "use Zadig and
  * Voltaire only, that is my work clothes" — and a work outfit with a non-work
  * piece in it is wrong. Work admits work + anytime, Non-work admits non_work +
- * anytime, and untagged garments appear only under Any.
+ * anytime. An untouched garment is the app's Anytime (migration 019), so it is
+ * in every look until she says otherwise.
  *
  * Apply it BEFORE any candidate selection, so no wildcard reserve can bring an
  * excluded piece back, and pass `forbidden` / `kept` to the answer's
@@ -59,7 +61,7 @@ export function applyHerRules(owned: Item[], input: HerRulesInput): HerRules {
   const pool = owned.filter(
     (item) =>
       !rejectIds.has(item.id) &&
-      (!admitted || (item.wearType !== null && admitted.includes(item.wearType as WearType))),
+      (!admitted || admitted.includes((item.wearType ?? DEFAULT_WEAR_TYPE) as WearType)),
   );
   const inPool = new Set(pool.map((i) => i.id));
   const forbidden = new Set(owned.filter((i) => !inPool.has(i.id)).map((i) => i.id));

@@ -6,7 +6,7 @@ import { currentAccountId } from "@/lib/accounts";
 import { linkAnalysesToItem } from "./analyses";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
-import { fitForCategory } from "@/lib/taxonomy";
+import { DEFAULT_WEAR_TYPE, fitForCategory } from "@/lib/taxonomy";
 import type { Category, ItemStatus, Season, WearType } from "@/lib/taxonomy";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
 
@@ -268,8 +268,11 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
       notes: input.notes ?? null,
       care: input.care ?? null,
       styleDescription: input.styleDescription ?? null,
-      // Hers alone. Capture never passes it, so a new garment is "not said".
-      wearType: input.wearType ?? null,
+      // Capture never passes it, so a new garment is the app's Anytime, marked
+      // as the app's. Only a caller carrying her choice (the add form, after
+      // a change) makes it hers. Migration 019.
+      wearType: input.wearType ?? DEFAULT_WEAR_TYPE,
+      wearTypeSource: input.wearType ? "her" : "default",
       primaryImageId: input.primaryImageId ?? imageIds[0] ?? null,
       aiGenerated: input.aiGenerated ?? 0,
       labelState: input.labelState ?? "done",
@@ -302,6 +305,17 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue;
     patch[key] = key === "colors" || key === "seasons" ? JSON.stringify(value) : value;
+  }
+  /*
+   * A wear type in the patch is her answer; null is "back to the default".
+   * The form sends it only once she has changed it, so a save that never
+   * touched the control leaves the app's Anytime marked as the app's.
+   */
+  if (input.wearType === null) {
+    patch.wearType = DEFAULT_WEAR_TYPE;
+    patch.wearTypeSource = "default";
+  } else if (input.wearType) {
+    patch.wearTypeSource = "her";
   }
 
   /*
@@ -418,12 +432,18 @@ export async function categoryCounts(): Promise<Record<string, number>> {
 export async function setWearType(ids: string[], wearType: WearType | null): Promise<number> {
   const db = await getDb();
   const accountId = await currentAccountId();
+  // Null is "Reset to Anytime": back to the app's default, not her answer —
+  // it exists to undo a mistaken tag, and she never chose Anytime by it.
   const rows = await db
     .update(t.items)
-    .set({ wearType, updatedAt: Math.floor(Date.now() / 1000) })
+    .set({
+      wearType: wearType ?? DEFAULT_WEAR_TYPE,
+      wearTypeSource: wearType ? "her" : "default",
+      updatedAt: Math.floor(Date.now() / 1000),
+    })
     .where(and(eq(t.items.accountId, accountId), inArray(t.items.id, ids)))
     .returning({ id: t.items.id });
-  console.log(`[items] wear-type account=${accountId} set=${wearType ?? "none"} count=${rows.length}`);
+  console.log(`[items] wear-type account=${accountId} set=${wearType ?? "reset"} count=${rows.length}`);
   return rows.length;
 }
 
@@ -438,7 +458,9 @@ export async function wearTypeCounts(): Promise<Record<WearType | "untagged", nu
     .groupBy(t.items.wearType);
   const out = { work: 0, non_work: 0, anytime: 0, untagged: 0 };
   for (const r of rows) {
-    const key = (r.wearType ?? "untagged") as keyof typeof out;
+    // A null can only be a garment written by code older than 019 after it
+    // ran (a rollback); it means what the default means.
+    const key = (r.wearType ?? DEFAULT_WEAR_TYPE) as keyof typeof out;
     if (key in out) out[key] += Number(r.n);
   }
   return out;

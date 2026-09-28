@@ -30,8 +30,8 @@ export default async function StylistPage() {
   const wearCounts = {
     any: owned.length,
     // The same rule the stylist applies: Anytime counts for both.
-    work: owned.filter((i) => i.wearType === "work" || i.wearType === "anytime").length,
-    non_work: owned.filter((i) => i.wearType === "non_work" || i.wearType === "anytime").length,
+    work: owned.filter((i) => (i.wearType ?? "anytime") !== "non_work").length,
+    non_work: owned.filter((i) => (i.wearType ?? "anytime") !== "work").length,
   };
 
   const choice: StylistChoice = await stylistChoice().catch(() => ({
