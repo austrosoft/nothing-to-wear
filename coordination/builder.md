@@ -652,3 +652,21 @@ tagged alpha and none of B's classic ones. Fallback. `npm run check` green;
 B2's `work-filter.mjs` and `stylist-events.mts` pass. `npm run visual`:
 stylist differs 5% — B2's Work chips, baseline not re-taken (not mine to
 approve); closet 37-38% is pre-existing on the base.
+
+## alpha-02 — Builder 3 (28 Sep) — LIVE at 628987a (deploy 2c9d3211, 21:14 UTC)
+
+The new stylist is open to every account: "New stylist (beta)" at the top of
+/account and in the /stylist header, saving on tap; default classic. Every
+flip that changes something is a `version.switch` row in stylist_events
+(version = the one switched to, session_id = switch-account|switch-header;
+no migration, by the watcher's call). /admin → Stylist shows switched on,
+switched back, median time before switching back, on it now, flips by control.
+`accounts.alpha_access` and its /admin row remain and gate nothing.
+
+Deployed after `main` was idle since 21:07:07 (pushed 21:12:08). Verified from
+Railway: deploy SUCCESS (its healthcheck is /api/health); every request since
+is 200, no 5xx; the phone flipped the switch 8 times (all 200) and ran one real
+new-stylist spread, 3 looks in 7.9s. NOT verified from here: a test account's
+header rendering and the version.switch row in production — this container
+cannot reach the production host or its database. testing/alpha.mjs asserts
+both locally.
