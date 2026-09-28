@@ -4,6 +4,8 @@ import { countWears } from "@/lib/outfits/repo";
 import { styleProfile } from "@/lib/profile";
 import ForgetHistory from "./ForgetHistory";
 import StyleProfileCard from "./StyleProfile";
+import { BetaToggleRow } from "@/components/stylist-alpha/VersionSwitch";
+import { stylistChoice } from "@/lib/stylist-version";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +56,11 @@ export default async function AccountPage({
   const user = await requireAccount();
   const { failed, why, name, email, changed, saved, forgot, updated } =
     await searchParams;
-  const [wearCount, profile] = await Promise.all([
+  const [wearCount, profile, choice] = await Promise.all([
     countWears(),
     styleProfile(),
+    // Never the reason this page fails: no answer means no row.
+    stylistChoice().catch(() => ({ access: false, version: "classic" as const })),
   ]);
 
   return (
@@ -105,6 +109,13 @@ export default async function AccountPage({
             Saved. You sign in with that address from now on.
           </p>
         )}
+
+        {/*
+          THE NEW STYLIST, for everyone (alpha-02). Near the top and in its
+          own card, because "turn it on and off yourself, in an obvious place"
+          was the whole ask.
+        */}
+        {choice.access && <BetaToggleRow version={choice.version} />}
 
         {/*
           YOUR NAME AND THE ADDRESS YOU SIGN IN WITH.

@@ -7,6 +7,7 @@ import { currentOwner } from "@/lib/owner";
 import { AccountRow } from "./AccountRow";
 import { labelsStatus } from "@/lib/alerts";
 import { stylistSummary } from "@/lib/stylist-events";
+import { switchSummary } from "@/lib/stylist-version";
 import { costSummary, type CostLine } from "@/lib/ai/usage";
 
 export const runtime = "nodejs";
@@ -78,6 +79,13 @@ export default async function AdminPage() {
    * judged against a baseline rather than against a feeling. Counts only.
    */
   const stylist = await stylistSummary();
+  /*
+   * Stickiness of the new stylist (alpha-02): who switched it on, who went
+   * back, and how soon. Counts and times only.
+   */
+  const switches = await switchSummary();
+  const span = (s: number | null) =>
+    s === null ? "—" : s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
   const secs = (ms: number | null) => (ms === null ? "—" : `${Math.round(ms / 1000)}s`);
   /*
    * "Cost" — per feature and per account, priced from PRICES when read. A
@@ -142,6 +150,19 @@ export default async function AdminPage() {
           </table>
           <p className="mt-1.5 text-[11px] text-muted">
             Saved: sessions ending in a saved look. Rounds and time: median to the first save.
+          </p>
+          <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-edge pt-2.5 text-[13px] tabular-nums" data-testid="switch-summary">
+            <dt>Switched to the new stylist</dt>
+            <dd className="text-right">{switches.optedIn}</dd>
+            <dt>…and switched back</dt>
+            <dd className="text-right">{switches.switchedBack}</dd>
+            <dt>Median time before switching back</dt>
+            <dd className="text-right">{span(switches.medianSecondsBeforeBack)}</dd>
+            <dt>On it now</dt>
+            <dd className="text-right">{switches.onNow}</dd>
+          </dl>
+          <p className="mt-1.5 text-[11px] text-muted">
+            Flips from the stylist header: {switches.bySource.header} · from Account: {switches.bySource.account}
           </p>
         </div>
         <div className="card mt-3 space-y-3 px-3.5 py-3" data-testid="cost-summary">

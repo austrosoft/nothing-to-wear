@@ -12,7 +12,18 @@ export const STYLIST_EVENTS = [
   "round.reaction",
   "look.saved",
   "session.abandon",
+  /**
+   * The new stylist switched on or off (alpha-02). `version` is the version
+   * switched TO — with two versions the other one is where it came from — and
+   * `session_id` names the control, `switch-account` or `switch-header`, since
+   * a flip belongs to no styling session. Counts only, like every other row.
+   */
+  "version.switch",
 ] as const;
+
+/** Where a flip came from — the only two switches there are. */
+export const SWITCH_SOURCES = ["account", "header"] as const;
+export type SwitchSource = (typeof SWITCH_SOURCES)[number];
 export type StylistEvent = (typeof STYLIST_EVENTS)[number];
 
 /**

@@ -150,7 +150,9 @@ async function start(env = {}) {
     try { process.kill(-server.pid, "SIGKILL"); } catch {}
     await sleep(2000);
   }
-  const stamp = `alpha-${Date.now()}`;
+  // Not "alpha-…": the stamp is printed on every page, and a test below asserts
+  // that word is on no screen she sees.
+  const stamp = `b3-${Date.now()}`;
   server = spawn("npx", ["next", "dev", "-p", String(PORT)], {
     env: { ...process.env, CLOTHER_DATA_DIR: DIR, CLOTHER_INVITE_CODE: TEST_INVITE, CLOTHER_VERSION: stamp,
       ANTHROPIC_API_KEY: "stub-key", ANTHROPIC_BASE_URL: `http://127.0.0.1:${STUB_PORT}`, ...env },
@@ -174,10 +176,10 @@ const browser = await chromium.launch({ executablePath: EXE });
 const ctx = () => browser.newContext({ viewport: { width: 430, height: 932 } });
 const oc = await ctx();
 const owner = await oc.newPage();
-const ownerCreds = await signIn(owner, BASE, "alpha-owner");
+const ownerCreds = await signIn(owner, BASE, "b3-owner");
 const bc = await ctx();
 const b = await bc.newPage();
-const bCreds = await signIn(b, BASE, "alpha-b");
+const bCreds = await signIn(b, BASE, "b3-tester");
 
 const db = createClient({ url: `file:${DIR}/clother.db` });
 const idOf = async (email) => (await db.execute({ sql: "select id from accounts where email = ?", args: [email] })).rows[0].id;
@@ -207,7 +209,8 @@ for (const page of [owner, b]) {
 }
 
 /* ---------------------------------------------------------------- *
- * 3. Nobody else sees it
+ * 3. Everyone sees the switch (alpha-02); only a switched account gets the alpha
+ *    B never has alpha_access: it is the classic user the watcher asked for.
  * ---------------------------------------------------------------- */
 
 const html = async (page) => {
@@ -218,10 +221,9 @@ const html = async (page) => {
     .replace(/\s(nonce|data-precedence|href|src)="[^"]*"/g, "");
 };
 const bBefore = await html(b);
-check("no access: no switch on /stylist", !/alpha-switch|New stylist \(alpha\)/.test(bBefore));
-check("no access: the classic field is there", /id="vibe"/.test(bBefore));
-check("no access: /api/stylist-version is 404", (await api(b, "/api/stylist-version", { version: "alpha" })).status === 404);
-check("no access: /api/stylist-alpha is 404", (await api(b, "/api/stylist-alpha", { action: "spread", request: "cute" })).status === 404);
+check("a classic account sees the switch, off", /data-testid="alpha-switch"/.test(bBefore) && /aria-checked="false"/.test(bBefore));
+check("…and the classic field", /id="vibe"/.test(bBefore));
+check("on classic: /api/stylist-alpha is 404", (await api(b, "/api/stylist-alpha", { action: "spread", request: "cute" })).status === 404);
 check("a non-owner cannot grant: /api/admin/alpha is 404", (await api(b, "/api/admin/alpha", { accountId: bId, access: true })).status === 404);
 check("…and granted nothing", (await acct(bId)).alpha_access === 0);
 
@@ -235,25 +237,86 @@ async function classicOnce() {
   return { status: res.status, response: res.text, sent: upstream.slice(from).join("\n") };
 }
 const off = await classicOnce();
-check("classic answers with the flag off", off.status === 200 && /Stub Navy Denim/.test(off.response), `status ${off.status}`);
+check("classic answers", off.status === 200 && /Stub Navy Denim/.test(off.response), `status ${off.status}`);
 
-check("the owner grants B", (await api(owner, "/api/admin/alpha", { accountId: bId, access: true })).status === 200);
+check("the owner's grant still answers (now inert)", (await api(owner, "/api/admin/alpha", { accountId: bId, access: true })).status === 200);
 const grantedClassic = await classicOnce();
 check("granted but on classic: upstream request byte-identical", grantedClassic.sent === off.sent, `${grantedClassic.sent.length} vs ${off.sent.length} bytes`);
 check("granted but on classic: response byte-identical", grantedClassic.response === off.response);
-const bGranted = await html(b);
-check("granted: the switch appears", /data-testid="alpha-switch"/.test(bGranted));
+await api(owner, "/api/admin/alpha", { accountId: bId, access: false });
 
-check("B switches itself to the alpha", (await api(b, "/api/stylist-version", { version: "alpha" })).status === 200);
+check("B switches itself on (header)", JSON.parse((await api(b, "/api/stylist-version", { version: "alpha", source: "header" })).text).data?.changed === true);
 const onAlpha = await classicOnce();
-check("on the alpha, /api/style is still byte-identical upstream", onAlpha.sent === off.sent);
-check("on the alpha, /api/style response byte-identical", onAlpha.response === off.response);
-
-check("the owner revokes B", (await api(owner, "/api/admin/alpha", { accountId: bId, access: false })).status === 200);
-check("revoking resets B to classic", JSON.stringify(await acct(bId)) === JSON.stringify({ alpha_access: 0, stylist_version: "classic" }));
+check("on the new stylist, /api/style is still byte-identical upstream", onAlpha.sent === off.sent);
+check("on the new stylist, /api/style response byte-identical", onAlpha.response === off.response);
+check("a tap that changes nothing records nothing", JSON.parse((await api(b, "/api/stylist-version", { version: "alpha", source: "header" })).text).data?.changed === false);
+check("B switches back (header)", (await api(b, "/api/stylist-version", { version: "classic", source: "header" })).status === 200);
 const bAfter = await html(b);
-check("flag off: /stylist HTML identical before grant and after revoke", bAfter === bBefore, `${bBefore.length} vs ${bAfter.length}`);
-check("revoked: the alpha route is 404 again", (await api(b, "/api/stylist-alpha", { action: "spread", request: "cute" })).status === 404);
+check("classic: /stylist HTML identical before and after a round trip", bAfter === bBefore, `${bBefore.length} vs ${bAfter.length}`);
+check("back on classic: the new stylist's route is 404 again", (await api(b, "/api/stylist-alpha", { action: "spread", request: "cute" })).status === 404);
+
+const flips = async (id) =>
+  (await db.execute({ sql: "select version, session_id, round, looks, keep, reject, ms from stylist_events where account_id = ? and event = 'version.switch' order by id", args: [id] })).rows;
+const bFlips = await flips(bId);
+check(
+  "every flip is a version.switch event: to-version and control, counts only",
+  bFlips.length === 2 && bFlips[0].version === "alpha" && bFlips[1].version === "classic" && bFlips.every((f) => f.session_id === "switch-header" && f.round === 0 && f.looks === 0 && f.ms === 0),
+  JSON.stringify(bFlips),
+);
+const cols = (await db.execute("pragma table_info(stylist_events)")).rows.map((r) => r.name).join(",");
+check("stylist_events still has no room for words", cols === "id,account_id,session_id,version,event,round,looks,keep,reject,ms,created_at", cols);
+
+/* ---------------------------------------------------------------- *
+ * alpha-02: the switch on /account, for everyone, and "alpha" on no screen
+ * ---------------------------------------------------------------- */
+
+const SHOTS2 = process.env.SHOTS;
+const both = async (page, name) => {
+  if (!SHOTS2) return;
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: `${SHOTS2}/${name}-${scheme}.png` });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+};
+await b.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+await both(b, "stylist-header-off");
+await b.goto(`${BASE}/account`, { waitUntil: "networkidle" });
+const row = b.getByTestId("beta-row");
+const box = await row.boundingBox().catch(() => null);
+check("a classic account (no grant) has the row on /account, above the fold", Boolean(box) && box.y + box.height <= 932, box ? `bottom ${Math.round(box.y + box.height)}px` : "missing");
+check("…says what it is, in plain words", /New stylist \(beta\)/.test(await row.innerText()) && /Switch back anytime/.test(await row.innerText()));
+await both(b, "account");
+const toggleB = b.getByTestId("beta-toggle");
+check("…off to start", (await toggleB.getAttribute("aria-checked")) === "false");
+await toggleB.click();
+for (let i = 0; i < 20 && (await acct(bId)).stylist_version !== "alpha"; i++) await sleep(250);
+check("one tap saves it, no Save button", (await acct(bId)).stylist_version === "alpha");
+await sleep(1600);
+check("…and the row says On after the refresh", (await toggleB.getAttribute("aria-checked")) === "true");
+await both(b, "account-on");
+await b.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+check("/stylist is now the new stylist", await b.getByText("How do you want to feel?").isVisible().catch(() => false));
+await both(b, "stylist-header-on");
+const words = await b.locator("body").innerText();
+check("the word 'alpha' is on no screen she sees (/stylist)", !/alpha/i.test(words), (words.match(/.{0,30}alpha.{0,30}/i) ?? [""])[0]);
+await b.goto(`${BASE}/account`, { waitUntil: "networkidle" });
+const accountWords = await b.locator("body").innerText();
+check("…nor /account", !/alpha/i.test(accountWords), (accountWords.match(/.{0,40}alpha.{0,40}/i) ?? [""])[0]);
+await b.getByTestId("beta-toggle").click();
+for (let i = 0; i < 20 && (await acct(bId)).stylist_version !== "classic"; i++) await sleep(250);
+check("tapping again switches back", (await acct(bId)).stylist_version === "classic");
+const sources = (await flips(bId)).map((f) => f.session_id);
+check("the /account flips say so", sources.filter((x) => x === "switch-account").length === 2, sources.join(","));
+
+await owner.goto(`${BASE}/admin`, { waitUntil: "networkidle" });
+const swText = await owner.getByTestId("switch-summary").innerText().catch(() => "");
+check(
+  "/admin: 1 switched on, 1 switched back, a median time, 0 on it now",
+  /Switched to the new stylist\s*1\b/.test(swText) && /switched back\s*1\b/.test(swText) && /before switching back\s*\d+ (min|h|d)/.test(swText) && /On it now\s*0\b/.test(swText),
+  swText.replace(/\n/g, " | "),
+);
+check("/admin: flips by control", /header: 2 · from Account: 2/.test(await owner.getByTestId("stylist-summary").innerText()));
 
 /* ---------------------------------------------------------------- *
  * /admin shows the grant
@@ -274,7 +337,6 @@ check("/admin: tapping again revokes", (await acct(bId)).alpha_access === 0);
  * 4. The alpha, end to end, on the owner
  * ---------------------------------------------------------------- */
 
-await api(owner, "/api/admin/alpha", { accountId: ownerId, access: true });
 await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
 const sw = owner.getByTestId("alpha-switch");
 check("the owner sees the switch, off", (await sw.getAttribute("aria-checked")) === "false");
@@ -411,7 +473,7 @@ check(
 );
 const costRows = Number((await db.execute({ sql: "select count(*) n from model_calls where account_id = ? and feature = 'style_alpha'", args: [ownerId] })).rows[0].n);
 check("every alpha model call is a cost row (style_alpha)", costRows >= 4, `${costRows}`);
-const classicEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and version = 'alpha'", args: [bId] })).rows[0].n);
+const classicEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and version = 'alpha' and event != 'version.switch'", args: [bId] })).rows[0].n);
 check("…and none of B's classic calls were tagged alpha", classicEvents === 0);
 
 /* ---------------------------------------------------------------- *
@@ -425,6 +487,7 @@ await owner.getByRole("button", { name: /Show me three/ }).click();
 await owner.getByTestId("alpha-fallback").waitFor({ timeout: 30000 }).catch(() => {});
 await shot("9-fallback");
 check("a failing alpha falls back to classic with one line", await owner.getByTestId("alpha-fallback").isVisible().catch(() => false));
+check("…and the line says 'new stylist', not 'alpha'", /new stylist hit a problem/i.test(await owner.getByTestId("alpha-fallback").innerText().catch(() => "")));
 check("…and classic is really there", await owner.locator("#vibe").isVisible().catch(() => false));
 check("…and the switch is still on", (await acct(ownerId)).stylist_version === "alpha");
 broken = false;
