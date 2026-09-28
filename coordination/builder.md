@@ -612,11 +612,11 @@ If it does not work, the angle regression is worse than I recorded it: not
 - **Warmth: unhide it on the add screen, and reconcile the two label sets?**
   Moves a visual baseline, so it waits on him.
 
-## alpha-01 parts 1 + 3 — Builder 3 status (28 Sep, 20:40) — MERGED WITH B2, NOT LIVE YET
+## alpha-01 parts 1 + 3 — Builder 3 status (28 Sep) — LIVE at 415a48f (20:31 UTC)
 
 claude/alpha-stylist now contains origin/claude/epic-bell-s9yydk at 26f987d
-(wear-01, stylist-05/06, stylist_events 017, model_calls 018; alpha calls are metered as `style_alpha`). Not yet merged into the deploy
-branch: that waits on account `main` idle >5 min.
+(wear-01, stylist-05/06, stylist_events 017, model_calls 018; alpha calls are metered as `style_alpha`). Fast-forwarded into the deploy
+branch at 20:29 after `main` had been idle since before 20:15 (Railway http). Deploy SUCCESS, "[db] applied migration 016_alpha.sql" at 20:31, and her traffic at 20:38 (/stylist, /closet, /outfits) is all 200. Nobody has access yet: the alpha is invisible until the owner grants it on /admin.
 
 **Part 1, the switch.** Migration 016 (`accounts.alpha_access`,
 `accounts.stylist_version`). Owner grants per account on /admin (row → "Alpha
