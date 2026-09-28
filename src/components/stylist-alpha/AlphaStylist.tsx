@@ -273,7 +273,7 @@ export default function AlphaStylist({
   if (!aiConfigured) {
     return (
       <p className="card px-3.5 py-3 text-[13px] leading-relaxed text-muted">
-        The stylist needs an API key. Turn the alpha off to see the usual setup note.
+        The stylist needs an API key. Switch the new stylist off to see the usual setup note.
       </p>
     );
   }

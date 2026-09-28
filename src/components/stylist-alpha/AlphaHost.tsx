@@ -39,7 +39,7 @@ export default function AlphaHost({
         role="status"
         data-testid="alpha-fallback"
       >
-        The alpha hit a problem. Showing the usual stylist.
+        The new stylist hit a problem, so here is the usual one.
       </p>
       <StylistWorkbench aiConfigured={aiConfigured} closetSize={closetSize} wearCounts={wearCounts} />
     </>

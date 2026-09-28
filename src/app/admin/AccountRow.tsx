@@ -188,11 +188,11 @@ export function AccountRow({
               send(
                 "/api/admin/alpha",
                 { access: !alphaAccess },
-                alphaAccess ? "Alpha stylist turned off." : "Alpha stylist turned on.",
+                alphaAccess ? "New stylist turned off for them." : "New stylist turned on for them.",
               )
             }
           >
-            <span className="text-[14px]">Alpha stylist</span>
+            <span className="text-[14px]">New stylist (beta)</span>
             <span className={`text-[13px] font-medium ${alphaAccess ? "text-accent" : "text-muted"}`}>
               {alphaAccess ? "On" : "Off"}
             </span>

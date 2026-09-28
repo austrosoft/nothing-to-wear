@@ -1,26 +1,32 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { currentAccountId } from "@/lib/accounts";
-import { NotFoundError } from "@/lib/errors";
+import { recordStylistEvent } from "@/lib/stylist-events";
 
 /**
  * Which stylist an account sees, and whether it may choose.
  *
  * "I want to have a way to do alpha tests that don't ruin existing
- * experience." Two columns (migration 016), and the rule between them lives
- * HERE so no screen reads `stylist_version` raw: a choice is only honoured
- * while the owner's grant stands. Revoking access therefore puts an account
- * back on classic without anyone having to remember a second column.
+ * experience." Migration 016. The owner's per-account grant came first; since
+ * alpha-02 the switch is open to everyone ("try the new version, switch back
+ * anytime") and only `stylist_version` decides. Screens read it through
+ * `stylistChoice()`, never raw.
  */
 // One vocabulary with the measurement (stylist_events is tagged by version).
 export { STYLIST_VERSIONS, type StylistVersion } from "@/lib/stylist-events-shared";
-import type { StylistVersion } from "@/lib/stylist-events-shared";
+import type { StylistVersion, SwitchSource } from "@/lib/stylist-events-shared";
 
 export interface StylistChoice {
-  /** The owner has let this account see the switch. */
+  /**
+   * Whether this account sees the switch. EVERYONE, since alpha-02: Dominik
+   * wants it open and self-serve — "try the new version, switch back
+   * anytime". Kept as a field so the screens still ask rather than assume,
+   * and `accounts.alpha_access` stays in the table, read by nothing but
+   * /admin's row, harmless.
+   */
   access: boolean;
-  /** What it actually gets — always "classic" without access. */
+  /** What it gets. Classic until she switches. */
   version: StylistVersion;
 }
 
@@ -28,42 +34,104 @@ export async function stylistChoice(): Promise<StylistChoice> {
   const accountId = await currentAccountId();
   const db = await getDb();
   const [row] = await db
-    .select({ access: t.accounts.alphaAccess, version: t.accounts.stylistVersion })
+    .select({ version: t.accounts.stylistVersion })
     .from(t.accounts)
     .where(eq(t.accounts.id, accountId))
     .limit(1);
-  const access = row?.access === 1;
-  return {
-    access,
-    version: access && row?.version === "alpha" ? "alpha" : "classic",
-  };
+  return { access: true, version: row?.version === "alpha" ? "alpha" : "classic" };
 }
 
 /**
- * The account's own switch. Refused with a 404 — not a 403 — without access,
- * for the same reason /admin is: a 403 tells a stranger there is an alpha.
+ * The account's own switch, and a `version.switch` event when it actually
+ * changed — stickiness is the question the alpha has to answer: who tries
+ * it, who goes back, and how soon. A tap that changes nothing records nothing.
  */
-export async function setStylistVersion(version: StylistVersion): Promise<void> {
-  if (!(await stylistChoice()).access) throw new NotFoundError("Not found");
+export async function setStylistVersion(
+  version: StylistVersion,
+  source: SwitchSource,
+): Promise<{ changed: boolean }> {
+  const accountId = await currentAccountId();
+  const before = (await stylistChoice()).version;
+  if (before === version) return { changed: false };
   const db = await getDb();
   await db
     .update(t.accounts)
     .set({ stylistVersion: version })
-    .where(eq(t.accounts.id, await currentAccountId()));
+    .where(eq(t.accounts.id, accountId));
+  await recordStylistEvent(
+    accountId,
+    { id: `switch-${source}`, round: 0, ms: 0, version },
+    "version.switch",
+  );
+  return { changed: true };
 }
 
-/** The owner's grant, per account. Callers gate on `requireOwner()`. */
+/** /admin's grant row. Harmless since alpha-02: nothing gates on it now. */
 export async function setAlphaAccess(accountId: string, access: boolean): Promise<boolean> {
   const db = await getDb();
   const updated = await db
     .update(t.accounts)
-    /*
-     * Revoking also puts the choice back to classic. `stylistChoice` already
-     * ignores it without access, but a grant given again months later should
-     * start from the usual stylist rather than resurrect a stale choice.
-     */
-    .set(access ? { alphaAccess: 1 } : { alphaAccess: 0, stylistVersion: "classic" })
+    .set({ alphaAccess: access ? 1 : 0 })
     .where(eq(t.accounts.id, accountId))
     .returning({ id: t.accounts.id });
   return updated.length > 0;
+}
+
+export interface SwitchSummary {
+  /** Accounts that have ever switched the new stylist on. */
+  optedIn: number;
+  /** …and later switched it off again. */
+  switchedBack: number;
+  /** Median time from first switching on to first switching back, in seconds. */
+  medianSecondsBeforeBack: number | null;
+  /** Accounts on the new stylist right now. */
+  onNow: number;
+  /** Flips by control. */
+  bySource: Record<SwitchSource, number>;
+}
+
+/** Stickiness, for /admin. Counts and times, never anybody's name. */
+export async function switchSummary(): Promise<SwitchSummary> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      accountId: t.stylistEvents.accountId,
+      to: t.stylistEvents.version,
+      source: t.stylistEvents.sessionId,
+      at: t.stylistEvents.createdAt,
+    })
+    .from(t.stylistEvents)
+    .where(eq(t.stylistEvents.event, "version.switch"))
+    .orderBy(t.stylistEvents.createdAt, t.stylistEvents.id);
+  const [{ n: onNow }] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(t.accounts)
+    .where(eq(t.accounts.stylistVersion, "alpha"));
+
+  const firstOn = new Map<string, number>();
+  const backAfter: number[] = [];
+  const back = new Set<string>();
+  const bySource: Record<SwitchSource, number> = { account: 0, header: 0 };
+  for (const r of rows) {
+    const src = r.source.replace(/^switch-/, "") as SwitchSource;
+    if (src in bySource) bySource[src]++;
+    if (r.to === "alpha" && !firstOn.has(r.accountId)) firstOn.set(r.accountId, r.at);
+    if (r.to === "classic" && firstOn.has(r.accountId) && !back.has(r.accountId)) {
+      back.add(r.accountId);
+      backAfter.push(r.at - firstOn.get(r.accountId)!);
+    }
+  }
+  backAfter.sort((a, b) => a - b);
+  const mid = Math.floor(backAfter.length / 2);
+  return {
+    optedIn: firstOn.size,
+    switchedBack: back.size,
+    medianSecondsBeforeBack: backAfter.length
+      ? backAfter.length % 2
+        ? backAfter[mid]
+        : Math.round((backAfter[mid - 1] + backAfter[mid]) / 2)
+      : null,
+    onNow: Number(onNow),
+    bySource,
+  };
 }
