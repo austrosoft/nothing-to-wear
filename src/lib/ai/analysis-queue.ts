@@ -89,6 +89,9 @@ async function run(imageIds: string[], options: StartOptions): Promise<AnalysisR
      * not. This is the one place that knows a paid call failed, so it is the
      * place that has to write it down.
      */
+    // And the repair starts now, not when somebody next opens the app. The
+    // drainer is one per process and waits out the backoff by itself.
+    void import("./retry-labels").then((m) => m.startDrain("failure"));
     console.error(
       `[label] failed account=${options.accountId} item=${waiting ?? "none"}`,
       err instanceof Error ? err.message : String(err),

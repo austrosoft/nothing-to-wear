@@ -11,6 +11,8 @@
  * Asserted: an unread garment is read; a "New piece" she SAVED or CONFIRMED is
  * named (saving is not endorsing) while the category she set survives; a
  * garment she renamed is untouched; one call per garment that needed one.
+ * Then a NEW failure with no restart and no request afterwards: the failure
+ * starts the drainer, which heals it once the backoff has passed, and stops.
  *
  * Verified both ways: with the boot hook disabled, five checks fail.
  *
@@ -204,6 +206,25 @@ check("…and keeps the category SHE set", (await db.execute({sql:"select catego
 check("a garment she renamed is untouched", r[renamed].name === "Mum's jumper", JSON.stringify(r[renamed]));
 check("a confirmed 'New piece' is named too — saving is not endorsing", r[confirmedOther].name === ANSWER.name, JSON.stringify(r[confirmedOther]));
 check("one model call per garment that needed one", calls - before === 3, `${calls - before}`);
+// A NEW failure, no restart, nobody touching anything afterwards: the failure
+// itself starts the drainer, which waits out the 1m backoff and heals it.
+mode = "broke";
+const later = await capture();
+await settled(later);
+check("a later failure lands `failed`", (await row(later)).label_state === "failed");
+check(
+  "…and starts the drain by itself",
+  Boolean(await until("kick", () => /\[label\] drain start reason=failure/.test(logText()), 15000)),
+);
+mode = "ok";
+// Capture counts attempt 1; backoffSeconds(1) is five minutes. Waited for, not shortened.
+const healedLater = await until("later", async () => ((await row(later)).label_state === "done" ? row(later) : null), 420000);
+check("…which heals it after the backoff, with no request at all", healedLater?.name === ANSWER.name, JSON.stringify(healedLater));
+check(
+  "…and then stops rather than ticking over an empty table",
+  Boolean(await until("done", () => /reason=failure[\s\S]*drain done remaining=0/.test(logText()), 20000)),
+);
+
 console.log(logText().split("\n").filter((l) => /\[label\]/.test(l)).join("\n"));
 await browser.close();
 console.log(fails.length ? `\n${fails.length} FAILED` : "\nall passed");

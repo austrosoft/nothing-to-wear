@@ -1150,12 +1150,23 @@ stop protecting is the app's own placeholder wearing her signature.
   NOT distinguishable — a garment she deliberately set to 3 reads as untouched
   — and that is a known weak spot. The next field that gets a silent default
   needs a marker.
-- **The backlog drains at boot, without her.** Two per capture is right while
-  she is shooting and stalls the moment she stops. `drainAfterBoot` reads
-  every eligible garment serially after each start, bounded by the same
-  five-attempt cap, so a deploy loop cannot multiply it. Its `[label] census
-  boot` / `after-drain` lines are the audit: every garment on the placeholder
-  name or unread, per closet.
+- **THE USER IS NEVER PART OF THE REPAIR LOOP. A fix that needs her to tap
+  something is not finished.** Dominik, when told to have her open Review to
+  drain the outage: *"The user is not there to help us fix their issues...
+  asking me to go and do something to help you is not part of the game
+  here."* Her normal use may ALSO trigger a repair (two per capture, and on
+  /review); it must never be what completes one.
+- **So the drain runs in-process: `startDrain` in `lib/ai/retry-labels.ts`,**
+  started on every boot (`src/instrumentation.ts`, never in `next build`) and
+  by every failed read. It takes one garment at a time with a pause, sleeps
+  until the soonest backoff is due, honours the label budget, and STOPS when
+  nothing it could act on is left. One per process, guarded on globalThis. It
+  is not a cron: an external scheduler can be forgotten, and this starts with
+  the process. The five-attempt cap is why a deploy loop cannot multiply it.
+- **Verify it from the log, never by asking her:** `[label] drain start
+  remaining=N`, `[label] drain item=<id> result=filled|named|refused|failed`,
+  `[label] drain done remaining=N`, and the `[label] census` lines, which
+  audit every closet for garments unread or still called "New piece".
 
 ```bash
 npx tsx testing/label-retry.mts   # eligibility, the per-field fill, and her fields surviving it

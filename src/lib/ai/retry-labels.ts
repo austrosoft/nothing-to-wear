@@ -175,7 +175,10 @@ async function photosOf(itemId: string): Promise<string[]> {
  * applyToUnedited then fills only fields still at their capture defaults.
  * Once filled, the category is no longer 'other' and the row stops matching.
  */
-export async function backfillNamedOnly(accountId: AccountId, limit = 5): Promise<number> {
+export async function backfillNamedOnly(
+  accountId: AccountId,
+  limit = 5,
+): Promise<{ id: string; filled: boolean }[]> {
   const db = await getDb();
   const rows = await db
     .select({ id: t.items.id, name: t.items.name, reviewedAt: t.items.reviewedAt })
@@ -195,7 +198,7 @@ export async function backfillNamedOnly(accountId: AccountId, limit = 5): Promis
     .orderBy(asc(t.items.createdAt))
     .limit(limit);
 
-  let filled = 0;
+  const results: { id: string; filled: boolean }[] = [];
   for (const row of rows) {
     const photos = await photosOf(row.id);
     if (!photos.length) continue;
@@ -225,12 +228,13 @@ export async function backfillNamedOnly(accountId: AccountId, limit = 5): Promis
 
     const done = await applyToUnedited(row.id, accountId, analysis);
     console.log(`[label] backfill-fields account=${accountId} item=${row.id} ${done ? "filled" : "refused"}`);
-    if (done) filled += 1;
+    results.push({ id: row.id, filled: done });
   }
-  return filled;
+  return results;
 }
 
 type Candidate = { id: string; attempts: number };
+type DrainResult = "filled" | "named" | "refused" | "failed";
 
 /**
  * One full re-read of an unendorsed garment. Returns the job, or null when it
@@ -268,10 +272,10 @@ async function startRetry(row: Candidate, accountId: AccountId, via: string) {
    * whole read and could not tell "started" from "nothing to do". The boot
    * drain did exactly that and stopped after one garment.
    */
-  const job = ensureAnalysis(imageIds, { accountId }).then(
-    () => undefined,
+  const job: Promise<DrainResult> = ensureAnalysis(imageIds, { accountId }).then(
+    () => "filled",
     // The failure is logged by the job itself; the attempt is counted.
-    () => undefined,
+    () => "failed",
   );
   return { job };
 }
@@ -289,13 +293,14 @@ async function startNaming(row: Candidate, accountId: AccountId, via: string) {
 
   await markLabelAttempt(row.id, accountId);
   console.log(`[label] unread-retry account=${accountId} item=${row.id} attempt=${row.attempts + 1} via=${via}`);
-  const job = ensureAnalysis(imageIds, { accountId }).then(
+  const job: Promise<DrainResult> = ensureAnalysis(imageIds, { accountId }).then(
     async (result) => {
       const done = await applyToUnedited(row.id, accountId, result.analysis);
       // Refused means she changed the row mid-read, and hers won. Said aloud.
       if (!done) console.log(`[label] unread-retry account=${accountId} item=${row.id} refused=hers`);
+      return done ? "named" : "refused";
     },
-    () => undefined,
+    () => "failed",
   );
   return { job };
 }
@@ -383,48 +388,161 @@ function logCensus(when: string, census: Awaited<ReturnType<typeof labelCensus>>
   }
 }
 
-/**
- * Once per server start: audit every closet, then drain the backlog, one
- * garment at a time, WITHOUT waiting for anybody.
- *
- * The opportunistic sweep takes two per capture, which is right while she is
- * shooting and means a repair stalls the moment she stops — and a repair that
- * waits for a human is not a repair. Serial, so a backlog of twenty never
- * reaches the API as twenty simultaneous calls or competes with her capture.
- *
- * Safe on every boot, including a deploy loop, for one reason: every read
- * counts an attempt and the cap is five with backoff, so no garment is read
- * more than five times however often the service restarts. Not charged to
- * her budget, which is a ceiling on what SHE spends.
- *
- * The census lines are the audit Dominik asked for: every garment on the
- * placeholder name or not yet read, per closet, before and after.
- */
-export async function drainAfterBoot(): Promise<void> {
-  try {
-    const before = await labelCensus();
-    logCensus("boot", before);
-    for (const accountId of before.keys()) {
-      await backfillNamedOnly(accountId as AccountId, 100);
-    }
-    if (!isAIConfigured()) return;
+/** Closets with anything that could still need a label. */
+async function accountsWithBacklog(): Promise<AccountId[]> {
+  const db = await getDb();
+  const rows = await db
+    .selectDistinct({ accountId: t.items.accountId })
+    .from(t.items)
+    .where(
+      or(
+        inArray(t.items.labelState, ["pending", "failed"]),
+        eq(t.items.name, PLACEHOLDER_NAME),
+        and(eq(t.items.category, "other"), inArray(t.items.reviewedVia, ENDORSEMENTS)),
+      ),
+    );
+  return rows.map((r) => r.accountId as AccountId);
+}
 
-    for (const accountId of before.keys()) {
-      const id = accountId as AccountId;
-      for (let guard = 0; guard < 500; guard++) {
-        const [retry] = await eligibleForRetry(id, 1);
-        const [naming] = retry ? [] : await eligibleForNaming(id, 1);
-        if (!retry && !naming) break; // nothing eligible
-        const started = retry
-          ? await startRetry(retry, id, "boot")
-          : await startNaming(naming, id, "boot");
-        if (started) await started.job;
-        // null: in flight elsewhere or no photos — the stamp or skip moves on.
-        else await new Promise((r) => setTimeout(r, 1000));
+/**
+ * How many garments the drain could still act on, and when the soonest one
+ * is due. Garments past the cap are not counted: they are finished trying
+ * and are `failed` in the deck, for a person.
+ */
+async function backlog(accountId: AccountId): Promise<{ count: number; nextDue: number | null }> {
+  const db = await getDb();
+  const rows = await db
+    .select({ attempts: t.items.labelAttempts, triedAt: t.items.labelTriedAt })
+    .from(t.items)
+    .where(
+      and(
+        eq(t.items.accountId, accountId),
+        lt(t.items.labelAttempts, MAX_ATTEMPTS),
+        or(
+          and(
+            inArray(t.items.labelState, ["pending", "failed"]),
+            or(isNull(t.items.reviewedVia), notInArray(t.items.reviewedVia, ENDORSEMENTS)),
+          ),
+          and(
+            eq(t.items.name, PLACEHOLDER_NAME),
+            inArray(t.items.reviewedVia, ENDORSEMENTS),
+            ne(t.items.labelState, "pending"),
+          ),
+        ),
+      ),
+    );
+  let nextDue: number | null = null;
+  for (const r of rows) {
+    const due = r.triedAt === null ? 0 : r.triedAt + backoffSeconds(r.attempts);
+    nextDue = nextDue === null ? due : Math.min(nextDue, due);
+  }
+  return { count: rows.length, nextDue };
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    // Never the thing that keeps a process alive.
+    setTimeout(resolve, ms).unref?.();
+  });
+
+/** Between two paid reads, so her live capture is never queued behind a repair. */
+const DRAIN_PAUSE_MS = 2_000;
+/** A spent budget is waited out, not spun on. */
+const BUDGET_PAUSE_MS = 5 * 60_000;
+
+/**
+ * THE USER IS NEVER PART OF THE REPAIR LOOP.
+ *
+ * Dominik, when told to have her tap Review to finish the outage repair: "The
+ * user is not there to help us fix their issues... asking me to go and do
+ * something to help you is not part of the game here." The sweep on capture
+ * and /review is a bonus. This is what finishes the job.
+ *
+ * In-process, started on every boot (src/instrumentation.ts) and by every
+ * failed read, and it STOPS when nothing it could act on is left, so it never
+ * ticks over an empty table. Not a cron, and not what `auth.ts` warns about:
+ * an external scheduler can be forgotten, and this starts with the process.
+ *
+ * - One at a time with a pause, so twenty garments never arrive at the API
+ *   together and a live capture never waits behind a repair.
+ * - While a garment waits out its backoff, it sleeps until the soonest is
+ *   due. Five attempts is still the end, so a photo that will never read
+ *   stops costing money, and a deploy loop cannot multiply anything.
+ * - The label budget is honoured: spent means logged and waited out.
+ * - One drainer per process, held on globalThis because Next can load this
+ *   module into more than one bundle.
+ *
+ * The census lines at start and end audit every closet, not just the garments
+ * someone thought to list.
+ */
+const drainRef = globalThis as unknown as { __clotherLabelDrain?: Promise<void> | null };
+
+export function startDrain(reason: string): void {
+  if (drainRef.__clotherLabelDrain) return;
+  drainRef.__clotherLabelDrain = drain(reason).finally(() => {
+    drainRef.__clotherLabelDrain = null;
+  });
+}
+
+/** For tests and callers that must wait for the drain to finish. */
+export function drainRunning(): Promise<void> | null {
+  return drainRef.__clotherLabelDrain ?? null;
+}
+
+async function drain(reason: string): Promise<void> {
+  try {
+    logCensus(reason, await labelCensus());
+    const accounts = await accountsWithBacklog();
+    let remaining = 0;
+    for (const a of accounts) remaining += (await backlog(a)).count;
+    console.log(`[label] drain start reason=${reason} remaining=${remaining}`);
+
+    for (;;) {
+      let acted = false;
+      let soonest: number | null = null;
+
+      for (const accountId of await accountsWithBacklog()) {
+        // Free: the answer is already on record, so no key and no budget.
+        for (const r of await backfillNamedOnly(accountId, 100)) {
+          console.log(`[label] drain item=${r.id} result=${r.filled ? "filled" : "refused"}`);
+        }
+        if (!isAIConfigured()) continue;
+
+        const [retry] = await eligibleForRetry(accountId, 1);
+        const [naming] = retry ? [] : await eligibleForNaming(accountId, 1);
+        const next = retry ?? naming;
+        if (next) {
+          if (!withinBudget(accountId, "label")) {
+            console.log(`[label] drain paused account=${accountId} reason=budget`);
+            soonest = Math.min(soonest ?? Infinity, Date.now() / 1000 + BUDGET_PAUSE_MS / 1000);
+            continue;
+          }
+          const started = retry
+            ? await startRetry(retry, accountId, "drain")
+            : await startNaming(naming, accountId, "drain");
+          if (started) {
+            console.log(`[label] drain item=${next.id} result=${await started.job}`);
+            acted = true;
+          }
+          await sleep(DRAIN_PAUSE_MS);
+        }
+
+        const { nextDue } = await backlog(accountId);
+        if (nextDue !== null) soonest = Math.min(soonest ?? Infinity, nextDue);
       }
+
+      if (acted) continue;
+      if (soonest === null) break; // nothing left that could ever be acted on
+      const waitMs = Math.max(DRAIN_PAUSE_MS, soonest * 1000 - Date.now());
+      console.log(`[label] drain waiting seconds=${Math.round(waitMs / 1000)}`);
+      await sleep(waitMs);
     }
+
+    let left = 0;
+    for (const a of await accountsWithBacklog()) left += (await backlog(a)).count;
+    console.log(`[label] drain done remaining=${left}`);
     logCensus("after-drain", await labelCensus());
   } catch (err) {
-    console.warn("[label] boot drain failed:", err instanceof Error ? err.message : err);
+    console.warn("[label] drain failed:", err instanceof Error ? err.message : err);
   }
 }

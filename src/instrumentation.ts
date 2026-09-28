@@ -3,14 +3,14 @@
  *
  * One job: audit every closet for garments still waiting on a label, and drain
  * them without waiting for anybody to photograph something. See
- * `drainAfterBoot` in `lib/ai/retry-labels.ts` for why that is safe on every
+ * `startDrain` in `lib/ai/retry-labels.ts` for why that is safe on every
  * boot.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // After the server is listening and healthy, never in front of it.
   const timer = setTimeout(() => {
-    void import("@/lib/ai/retry-labels").then((m) => m.drainAfterBoot());
+    void import("@/lib/ai/retry-labels").then((m) => m.startDrain("boot"));
   }, 15_000);
   timer.unref?.();
 }
