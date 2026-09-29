@@ -17,8 +17,11 @@ import {
 export const ALPHA_LEVELS = ["familiar", "stretch", "wild"] as const;
 export type AlphaLevel = (typeof ALPHA_LEVELS)[number];
 export const LEVEL_LABELS: Record<AlphaLevel, string> = {
-  familiar: "Familiar",
-  stretch: "Stretch",
+  /* alpha-05: the ids stay familiar/stretch/wild so stylist_events and the
+     history stay comparable; the WORDS describe the look, not her history.
+     "Familiar" claimed to know what she wears from one saved outfit. */
+  familiar: "Safe",
+  stretch: "Bolder",
   wild: "Wild card",
 };
 

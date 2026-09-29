@@ -430,8 +430,10 @@ check("…and no go button until one is picked (hidden, not greyed)", (await own
 await both3("a03-3-unpicked");
 const spreadCards = await owner.getByTestId("alpha-spread-look").allInnerTexts();
 check("round 1 is a spread of three", spreadCards.length === 3, `${spreadCards.length}`);
-check("…ordered Familiar, Stretch, Wild card", /Familiar/i.test(spreadCards[0] ?? "") && /Stretch/i.test(spreadCards[1] ?? "") && /Wild card/i.test(spreadCards[2] ?? ""));
-check("…with the New pairing badge (nothing saved yet)", (await owner.getByTestId("alpha-new-pairing").count()) === 3);
+check("…ordered Safe, Bolder, Wild card (alpha-05)", /^Safe/i.test(spreadCards[0] ?? "") && /^Bolder/i.test(spreadCards[1] ?? "") && /^Wild card/i.test(spreadCards[2] ?? ""), spreadCards.map((c) => c.split("\n")[0]).join(" | "));
+await both3("a05-1-pick");
+check("…and no 'Familiar' anywhere on the pick screen", !/familiar/i.test(await owner.locator("body").innerText()));
+check("…and no New pairing badge with nothing saved: every pairing is new, so it says nothing", (await owner.getByTestId("alpha-new-pairing").count()) === 0);
 const spreadReq = JSON.parse(upstream.at(-1));
 check("the spread ran on the quick model", /sonnet/.test(spreadReq.model), spreadReq.model);
 
@@ -529,6 +531,26 @@ await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {
 const outfitsAfter = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 check("save writes one outfit, to the same table classic uses", outfitsAfter === outfitsBefore + 1, `${outfitsBefore} → ${outfitsAfter}`);
 await shot("8-saved");
+// alpha-05: "New pairing" appears only once there is a history to be new
+// against — NEW_PAIRING_MIN_SAVED (5) saved outfits. The walk above saved one.
+{
+  const ownItems = (await db.execute({ sql: "select id, category from items where account_id = ?", args: [ownerId] })).rows;
+  const t0 = ownItems.find((i) => i.category === "top");
+  const b0 = ownItems.find((i) => i.category === "bottom");
+  const saveOne = (n) =>
+    api(owner, "/api/outfits", { name: `b3-threshold ${n}`, pieces: [{ itemId: t0.id, slot: "top" }, { itemId: b0.id, slot: "bottom" }] });
+  const saved = async () => Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
+  const badges = async () => {
+    const r = JSON.parse((await api(owner, "/api/stylist-alpha", { action: "spread", request: "b3 threshold", wear: "any", memory: [], shown: [] })).text);
+    return r.data.looks.map((l) => l.newPairing);
+  };
+  while ((await saved()) < 4) await saveOne(await saved());
+  const at4 = await badges();
+  check("alpha-05: 4 saved outfits — no New pairing badge on any look", at4.length > 0 && at4.every((b) => b === false), `${await saved()} saved, ${JSON.stringify(at4)}`);
+  await saveOne(5);
+  const at5 = await badges();
+  check("alpha-05: 5 saved — the badge comes back where the pairing really is new", at5.some((b) => b === true), `${await saved()} saved, ${JSON.stringify(at5)}`);
+}
 check("the saved screen says rounds and time", /3 rounds/.test(await owner.getByTestId("alpha-saved").innerText()));
 
 /* ---------------------------------------------------------------- *

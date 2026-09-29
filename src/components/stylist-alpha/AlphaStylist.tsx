@@ -321,7 +321,7 @@ export default function AlphaStylist({
         stages={LONG_STAGES}
         blurb={
           busy === "spread"
-            ? `Three looks, from familiar to a real risk. Usually about ${lastMs.spread} seconds.`
+            ? `Three looks, from safe to a real risk. Usually about ${lastMs.spread} seconds.`
             : busy === "further"
               ? `Three new looks, further from the last ones. Usually about ${lastMs.spread} seconds.`
               : `Changing what you asked and keeping the rest. Usually about ${lastMs.round} seconds.`
@@ -801,7 +801,8 @@ function LevelTag({ level }: { level: keyof typeof LEVEL_LABELS }) {
     level === "familiar"
       ? "text-accent bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
       : level === "stretch"
-        ? "text-attention-ink bg-[color-mix(in_srgb,var(--attention)_30%,transparent)]"
+        ? // Ink-mixed so it flips with the theme: --attention-ink is near-black in both, and vanished on dark.
+          "text-[color-mix(in_srgb,var(--attention)_45%,var(--ink))] bg-[color-mix(in_srgb,var(--attention)_30%,transparent)]"
         : "text-ink bg-sunk";
   return (
     <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tone}`}>
