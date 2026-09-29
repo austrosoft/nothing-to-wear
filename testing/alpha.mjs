@@ -466,6 +466,52 @@ check("the spread ran on the quick model", /sonnet/.test(spreadReq.model), sprea
 const beforeWarmer = upstream.length;
 const shot = async (n) => SHOTS && owner.screenshot({ path: `${SHOTS}/${n}.png` });
 await shot("2-spread");
+
+// alpha-08: the action appears INSIDE the card she picked, and follows the pick.
+{
+  const cards = owner.getByTestId("alpha-spread-look");
+  await cards.nth(0).locator("button[aria-pressed]").click();
+  await sleep(300);
+  const inFirst = await cards.nth(0).getByTestId("alpha-go").count();
+  const goBox0 = await owner.getByTestId("alpha-go").boundingBox();
+  const card0 = await cards.nth(0).boundingBox();
+  check(
+    "alpha-08: picking the top card puts Explore this outfit inside it, and only there",
+    inFirst === 1 && (await owner.getByTestId("alpha-go").count()) === 1 &&
+      goBox0.x >= card0.x && goBox0.x + goBox0.width <= card0.x + card0.width + 0.5 && goBox0.y + goBox0.height <= card0.y + card0.height + 0.5,
+    `go ${JSON.stringify(goBox0)} in card ${JSON.stringify(card0)}`,
+  );
+  await both3("a08-1-top-selected");
+  // Move the pick to the wild card: the button follows, and the tapped card
+  // does not slide under her thumb when the one above collapses.
+  // The page is barely taller than the phone here, so there is no scroll to
+  // give back when the card above shrinks: the tapped card moves up by one
+  // button's height. What must NOT happen is a snap — it is a transition.
+  const before = (await cards.nth(2).boundingBox()).y;
+  await cards.nth(2).locator("button[aria-pressed]").click();
+  await sleep(40);
+  const during = (await cards.nth(2).boundingBox()).y;
+  await sleep(400);
+  const after = (await cards.nth(2).boundingBox()).y;
+  check(
+    "alpha-08: picking the Wild card moves the button there, and the card glides rather than jumps",
+    (await cards.nth(2).getByTestId("alpha-go").count()) === 1 && (await cards.nth(0).getByTestId("alpha-go").count()) === 0 &&
+      (await cards.nth(2).getAttribute("data-selected")) === "true" &&
+      // Glides, never snaps: mid-transition it is between the two, and it
+      // never moves by more than the button's own height.
+      during < before && during > after && before - after <= 60,
+    `card top ${Math.round(before)} → ${Math.round(during)} (40ms) → ${Math.round(after)}`,
+  );
+  await both3("a08-2-wild-selected");
+  const noneBox = await owner.getByTestId("alpha-none").boundingBox();
+  const lastCard = await cards.nth(2).boundingBox();
+  check("alpha-08: None of these sits after all three, alone", noneBox.y > lastCard.y + lastCard.height && noneBox.width > 380);
+  await owner.getByTestId("alpha-none").scrollIntoViewIfNeeded();
+  await owner.evaluate(() => window.scrollBy(0, 200));
+  await sleep(200);
+  await both3("a08-3-bottom");
+  await owner.evaluate(() => window.scrollTo(0, 0));
+}
 await owner.getByTestId("alpha-spread-look").nth(1).click();
 const goBox = await owner.getByTestId("alpha-go").boundingBox().catch(() => null);
 check("alpha-03: picking one brings the primary button, on screen", Boolean(goBox) && goBox.y + goBox.height <= 932 && (await owner.getByTestId("alpha-go").innerText()).trim() === "Explore this outfit", goBox ? `bottom ${Math.round(goBox.y + goBox.height)}px` : "missing");
@@ -486,7 +532,7 @@ check(
   "alpha-04: Back to the three returns the same three, pick kept, no model call",
   upstream.length === beforeBack &&
     (await owner.getByTestId("alpha-spread-look").count()) === 3 &&
-    (await owner.getByTestId("alpha-spread-look").nth(1).getAttribute("aria-pressed")) === "true" &&
+    (await owner.getByTestId("alpha-spread-look").nth(1).getAttribute("data-selected")) === "true" &&
     (await owner.getByTestId("alpha-go").count()) === 1,
   `calls ${beforeBack} → ${upstream.length}`,
 );

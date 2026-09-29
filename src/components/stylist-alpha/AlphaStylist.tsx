@@ -467,16 +467,26 @@ export default function AlphaStylist({
             Tap the one closest to what you want.
           </p>
         )}
+        {/*
+          THE ACTION SITS UNDER WHAT SHE PICKED (alpha-08). Dominik: "See how I
+          pick and then the options are at the bottom? Options should appear
+          below what you select." "Explore this outfit" lives inside the
+          selected card and moves with the selection; it is still HIDDEN until
+          a look is picked, never shown greyed. "None of these" is about all
+          three, so it stays after them, alone.
+        */}
         {spread.map((l, i) => (
+          <div
+            key={lookSignature(l.pieces)}
+            data-testid="alpha-spread-look"
+            data-selected={picked === i}
+            className={`card overflow-hidden ${picked === i ? "border-accent ring-1 ring-accent" : ""}`}
+          >
             <button
-              key={lookSignature(l.pieces)}
               type="button"
-              data-testid="alpha-spread-look"
               aria-pressed={picked === i}
               onClick={() => setPicked(i)}
-              className={`card block w-full space-y-1.5 p-2 text-left active:opacity-80 ${
-                picked === i ? "border-accent ring-1 ring-accent" : ""
-              }`}
+              className="block w-full space-y-1.5 p-2 text-left active:opacity-80"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 {l.level && <LevelTag look={l} />}
@@ -490,35 +500,44 @@ export default function AlphaStylist({
               <p className="text-[14px] font-semibold leading-tight">{l.name}</p>
               <p className="text-[12px] leading-snug text-muted">{l.why}</p>
             </button>
-          ))}
-        {/*
-          The go button is HIDDEN until a look is picked, not shown disabled.
-          A greyed button under three unpicked looks is the "I think I have to
-          click something, I have no idea" screen: it looks broken. The line
-          above the looks says what to do, and the button arrives, primary,
-          the moment she has done it.
-        */}
-        <div className="flex gap-2">
-          {picked !== null && spread[picked] && (
-            <button
-              type="button"
-              className="btn-primary flex-1"
-              data-testid="alpha-go"
-              onClick={() => {
-                setLook(spread[picked]);
-                if (!explored.current) setRound((r) => r + 1);
-                explored.current = true;
-                setStage("board");
-                toTop();
-              }}
+            {/*
+              Mounted in every card and opened with a grid-rows transition, so
+              moving the pick is one smooth change — the old button closing as
+              the new one opens — never a jump. At this page's height there is
+              no scroll to give back when the card above shrinks, so the tapped
+              card glides up by one button's height rather than snapping.
+            */}
+            <div
+              className={`grid transition-[grid-template-rows] duration-150 ease-out motion-reduce:transition-none ${
+                picked === i ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+              }`}
+              aria-hidden={picked !== i}
+              inert={picked !== i}
             >
-              Explore this outfit
-            </button>
-          )}
-          <button type="button" className="btn-ghost flex-1" onClick={() => setSheet("cold")}>
-            None of these
-          </button>
-        </div>
+              <div className="min-h-0 overflow-hidden">
+                <div className="px-2 pb-2">
+                <button
+                  type="button"
+                  className="btn-primary w-full"
+                  data-testid={picked === i ? "alpha-go" : undefined}
+                  onClick={() => {
+                    setLook(l);
+                    if (!explored.current) setRound((r) => r + 1);
+                    explored.current = true;
+                    setStage("board");
+                    toTop();
+                  }}
+                >
+                  Explore this outfit
+                </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+        <button type="button" className="btn-ghost w-full" data-testid="alpha-none" onClick={() => setSheet("cold")}>
+          None of these
+        </button>
           </>
         )}
         <ColdSheet
