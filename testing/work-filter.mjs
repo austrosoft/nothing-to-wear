@@ -279,7 +279,7 @@ check("Reset to Anytime returns a garment to the DEFAULT", (await wearIs(U2, "an
 // Work tagged, nothing Not for work yet: only that option greys out, and the line names it.
 await page.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
 {
-  const wf = page.getByTestId("wear-for");
+  const wf = page.getByTestId("wear-for").filter({ visible: true });
   await wf.waitFor({ timeout: 60000 });
   check(
     "with only Work tagged, Work is enabled and Not work is still greyed",
@@ -368,18 +368,20 @@ check("a slot the filter empties is said: no work shoes", JSON.stringify(r.wearG
 await api("/api/items/wear-type", { ids: [A1, A2, U2], wearType: "anytime" });
 
 await page.goto(`${BASE}/stylist`);
-const forControl = page.getByTestId("wear-for");
+// Visible only: mid-navigation the outgoing and incoming trees can both carry
+// the testid, and a bare getByTestId then resolves to two hidden elements.
+const forControl = page.getByTestId("wear-for").filter({ visible: true });
 await forControl.waitFor({ timeout: 60000 }); // a cold /stylist compile can exceed the default
 const opts = (await forControl.getByRole("radio").allInnerTexts()).join("|");
 check("once she has tagged, the For control offers Anything | Work | Not work", opts === "Anything|Work|Not work", opts);
 check("…it defaults to Anything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
 check("…both options live, and the line gone", (await forControl.getByRole("radio").evaluateAll((els) => els.every((e) => !e.disabled))) && (await forControl.getByTestId("wear-for-hint").count()) === 0);
 const [forTop, exTop] = await Promise.all([
-  page.getByTestId("wear-for").evaluate((e) => e.getBoundingClientRect().top),
+  forControl.evaluate((e) => e.getBoundingClientRect().top),
   page.getByRole("button", { name: "Dress me" }).evaluate((e) => e.getBoundingClientRect().top),
 ]);
 check("…and sits above Dress me, under the request", forTop < exTop);
-check("…and is not a chip", (await page.getByTestId("wear-for").locator(".chip").count()) === 0);
+check("…and is not a chip", (await forControl.locator(".chip").count()) === 0);
 await shot("0-stylist-for");
 
 // ---- stylist-06, through the screen --------------------------------------------

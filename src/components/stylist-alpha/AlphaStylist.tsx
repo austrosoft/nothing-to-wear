@@ -8,7 +8,7 @@ import Thinking, { LONG_STAGES } from "@/components/Thinking";
 import WearFor from "@/components/WearFor";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
-import { WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
+import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
   levelLabel,
   NUDGE_LABELS,
@@ -29,7 +29,7 @@ import {
 /**
  * The alpha stylist — the sketch's screens 1–8.
  *
- *   ask → spread (three looks) → board (one look, rounds 2+) → make it yours → saved
+ *   ask → spread (three looks) → board (one look, rounds 2+; swaps in place) → saved
  *
  * Everything she says lives in `memory` and is sent with EVERY round, not just
  * the next; the server enforces the hard parts (keep, not this, no colour, no
@@ -86,11 +86,7 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "change" | "which" | { piece: AlphaPiece }>("none");
-  /** alpha-06: two board layouts to compare, chosen by a DEV-ONLY ?board= flag. */
-  const board = boot.board ?? "b";
-  /** Swap mode: the badges pulse once and the hint says what a tap does. */
-  const [swapMode, setSwapMode] = useState(0);
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "which" | { piece: AlphaPiece } | { add: OutfitSlot }>("none");
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
   const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
     spread: boot.spreadSeconds,
@@ -544,6 +540,24 @@ export default function AlphaStylist({
     const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
     const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
     const swappedIn = look.pieces.some((p) => yours.includes(p.itemId));
+    /* Slots she took out (alpha-07), from the one place that says so — the
+       no_category entries in memory. Forget the "No bags" chip and the empty
+       tile goes with it; there is no second copy to fall out of step. */
+    const removed = [...slotsRemoved(memory)].filter((slot) => !look.pieces.some((p) => p.slot === slot));
+    const removePiece = (piece: AlphaPiece) => {
+      if (look.pieces.length <= 1) return; // never an empty look
+      const entry: MemoryEntry = { kind: "no_category", value: piece.slot, label: `No ${plural(piece.slot)}` };
+      setMemory([
+        ...memory.filter(
+          (m) => !((m.kind === "keep" || m.kind === "reject") && m.value === piece.itemId) && !(m.kind === "no_category" && m.value === piece.slot),
+        ),
+        entry,
+      ]);
+      setLook({ ...look, pieces: look.pieces.filter((p) => p.itemId !== piece.itemId) });
+      setYours(yours.filter((id) => id !== piece.itemId));
+      setSheet("none");
+      void call({ action: "remove", slot: piece.slot, session: sess(round) }).catch(() => {});
+    };
     if (waiting) {
       return (
         <div className="space-y-2.5" data-testid="alpha-waiting">
@@ -594,7 +608,7 @@ export default function AlphaStylist({
         {/* Two across is big enough to judge; past four pieces that pushes Love it
             off the screen, so three across. */}
         <div
-          className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
+          className={`grid gap-2 ${look.pieces.length + removed.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
         >
           {look.pieces.map((p) => (
             <button
@@ -611,8 +625,23 @@ export default function AlphaStylist({
                 kept={kept.has(p.itemId)}
                 dropped={rejected.has(p.itemId)}
                 mine={yours.includes(p.itemId)}
-                swap={swapMode}
+                swap
               />
+            </button>
+          ))}
+          {removed.map((slot) => (
+            <button
+              key={`empty-${slot}`}
+              type="button"
+              data-testid="alpha-empty-slot"
+              disabled={Boolean(busy)}
+              onClick={() => setSheet({ add: slot })}
+              className="grid aspect-square place-items-center rounded-xl border-2 border-dashed border-edge text-center active:opacity-70"
+            >
+              <span>
+                <span className="block text-[14px] font-semibold text-muted">No {slot}</span>
+                <span className="block text-[12px] text-accent">+ Add one</span>
+              </span>
             </button>
           ))}
         </div>
@@ -624,8 +653,8 @@ export default function AlphaStylist({
             {look.gaveWay}
           </p>
         )}
-        <p className={`text-[12px] ${swapMode ? "font-semibold text-ink" : "text-muted"}`} data-testid="alpha-board-hint">
-          {swapMode ? "Tap the piece to swap." : "Tap any piece to swap it for something of yours."}
+        <p className="text-[12px] text-muted" data-testid="alpha-board-hint">
+          Tap any piece to swap it for something of yours.
         </p>
         {/*
           THREE INTENTS ON A LOOK (alpha-06). Dominik: "one is keep it, one is I
@@ -633,11 +662,10 @@ export default function AlphaStylist({
           when I'm going to do something with it, either I'm going to swap
           something out myself or you're going to find me something." Saving is
           direct — the separate "Make it yours" screen is gone; the board is
-          where a look becomes hers. Two layouts are built to compare, behind a
-          dev-only flag: A folds "do something with it" into one sheet, B shows
-          all four with "something new" as a quiet link.
+          where a look becomes hers. Two layouts were compared and he chose B:
+          all four intents on screen, "something new" as a quiet link.
         */}
-        <div className="space-y-2 pt-1" data-testid={`alpha-board-${board}`}>
+        <div className="space-y-2 pt-1" data-testid="alpha-board">
           <button
             type="button"
             className="btn-primary w-full"
@@ -647,92 +675,71 @@ export default function AlphaStylist({
           >
             {busy === "save" ? "Saving…" : "Save this look"}
           </button>
-          {board === "a" ? (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="text-center">
-                <button
-                  type="button"
-                  className="btn-ghost w-full"
-                  data-testid="alpha-change"
-                  disabled={Boolean(busy)}
-                  onClick={() => setSheet("change")}
-                >
-                  Change this look
-                </button>
-                <p className="mt-0.5 text-[11px] text-muted">Swap a piece, or find similar</p>
-              </div>
-              <div className="text-center">
-                <button
-                  type="button"
-                  className="btn-ghost w-full"
-                  data-testid="alpha-new"
-                  disabled={Boolean(busy)}
-                  onClick={() => setSheet("new")}
-                >
-                  Something new
-                </button>
-                <p className="mt-0.5 text-[11px] text-muted">Three looks · ~{lastMs.spread}s</p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="text-center">
-                  <button
-                    type="button"
-                    className="btn-ghost w-full"
-                    data-testid="alpha-swap-mode"
-                    disabled={Boolean(busy)}
-                    onClick={() => setSheet("which")}
-                  >
-                    Swap a piece
-                  </button>
-                  <p className="mt-0.5 text-[11px] text-muted">From your closet, no waiting</p>
-                </div>
-                <div className="text-center">
-                  <button
-                    type="button"
-                    className="btn-ghost w-full"
-                    data-testid="alpha-adjust"
-                    disabled={Boolean(busy)}
-                    onClick={() => setSheet("adjust")}
-                  >
-                    More like this · ~{lastMs.round}s
-                  </button>
-                  <p className="mt-0.5 text-[11px] text-muted">A piece or two changed</p>
-                </div>
-              </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="text-center">
               <button
                 type="button"
-                className="tap w-full text-center text-[13px] font-medium text-accent active:opacity-70"
-                data-testid="alpha-new"
+                className="btn-ghost w-full"
+                data-testid="alpha-swap-mode"
                 disabled={Boolean(busy)}
-                onClick={() => setSheet("new")}
+                onClick={() => setSheet("which")}
               >
-                Show me three new looks · ~{lastMs.spread}s
+                Swap a piece
               </button>
-            </>
-          )}
+              <p className="mt-0.5 text-[11px] text-muted">From your closet, no waiting</p>
+            </div>
+            <div className="text-center">
+              <button
+                type="button"
+                className="btn-ghost w-full"
+                data-testid="alpha-adjust"
+                disabled={Boolean(busy)}
+                onClick={() => setSheet("adjust")}
+              >
+                More like this · ~{lastMs.round}s
+              </button>
+              <p className="mt-0.5 text-[11px] text-muted">A piece or two changed</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="tap w-full text-center text-[13px] font-medium text-accent active:opacity-70"
+            data-testid="alpha-new"
+            disabled={Boolean(busy)}
+            onClick={() => setSheet("new")}
+          >
+            Forget it, show me three different new looks · ~{lastMs.spread}s
+          </button>
         </div>
         <WhichPieceSheet
           open={sheet === "which"}
           pieces={look.pieces}
           onClose={() => setSheet("none")}
           onPick={(p) => setSheet({ piece: p })}
+          onRemove={look.pieces.length > 1 ? removePiece : null}
         />
-        <ChangeSheet
-          open={sheet === "change"}
-          roundSeconds={lastMs.round}
-          onClose={() => setSheet("none")}
-          onSwap={() => {
-            setSheet("none");
-            setSwapMode((n) => n + 1);
-          }}
-          onSimilar={() => setSheet("adjust")}
-        />
+        {typeof sheet === "object" && "add" in sheet && (
+          <AddSheet
+            slot={sheet.add}
+            wear={wear}
+            // Her no for this slot is what she is undoing: without dropping it
+            // here, the list would be empty by construction.
+            memory={memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add))}
+            look={look}
+            onClose={() => setSheet("none")}
+            onPick={(piece) => {
+              // Putting one back LIFTS the constraint: the slot is hers again.
+              setMemory(memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add)));
+              setLook({ ...look, pieces: [...look.pieces, piece] });
+              setYours([...yours, piece.itemId]);
+              setSheet("none");
+              void call({ action: "swap", session: sess(round) }).catch(() => {});
+            }}
+            onFail={fail}
+          />
+        )}
         <AdjustSheet
           open={sheet === "adjust"}
-          title={board === "b" ? "More like this" : "Adjust this look"}
           nudges={look.nudges}
           onClose={() => setSheet("none")}
           onGo={(entries) => {
@@ -751,13 +758,23 @@ export default function AlphaStylist({
             setSheet("none");
             // The look missed as a SET — its pieces stay available in other
             // combinations. That is the difference from "Not this" on a piece.
-            const miss: MemoryEntry = { kind: "miss", value: lookSignature(look.pieces), label: `Not: ${look.name.slice(0, 32)}` };
-            const mem = [...memory, ...entries, miss];
+            /*
+             * "FORGET IT" MEANS FORGET IT (alpha-07). Every keep, "not this",
+             * colour, reason, nudge, note, removal and earlier miss is dropped:
+             * three new looks start from the brief alone. What stays is what is
+             * not advice — the brief, the For filter, and the `shown`
+             * signatures, which is what guarantees no combination repeats
+             * (`miss` only steered AWAY from similar looks; exact repeats never
+             * depended on it). The one exception is what she answers in THIS
+             * sheet: it asks "what was off?", and ignoring the answer to the
+             * question on screen would make the sheet a lie.
+             */
+            const mem = entries;
             setMemory(mem);
             void askSpread(true, mem, "new");
           }}
         />
-        {typeof sheet === "object" && (
+        {typeof sheet === "object" && "piece" in sheet && (
           <PieceSheet
             piece={sheet.piece}
             wear={wear}
@@ -778,10 +795,10 @@ export default function AlphaStylist({
               // not ours, and the why line gives way.
               setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === sheet.piece.itemId ? next : p)) });
               setYours([...yours.filter((id) => id !== sheet.piece.itemId), next.itemId]);
-              setSwapMode(0);
               setSheet("none");
               void call({ action: "swap", session: sess(round) }).catch(() => {});
             }}
+            onRemove={look.pieces.length > 1 ? () => removePiece(sheet.piece) : null}
             onFail={fail}
           />
         )}
@@ -841,11 +858,11 @@ function MemoryRow({
           onClick={() => onForget(m)}
           aria-label={`Forget: ${m.label}`}
           className={`min-h-8 rounded-full px-2.5 text-[12px] font-medium active:opacity-70 ${
+            // Keeps are accent; every "no" is neutral. Red read as an error
+            // (alpha-07 review): saying "no shoes" is a choice, not a fault.
             m.kind === "keep"
               ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent"
-              : m.kind === "reject" || m.kind === "no_colour" || m.kind === "no_category"
-                ? "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-danger"
-                : "border border-edge bg-surface text-ink"
+              : "border border-edge bg-surface text-ink"
           }`}
         >
           {m.label} <span aria-hidden className="text-muted">×</span>
@@ -895,8 +912,8 @@ function Tile({
   kept?: boolean;
   dropped?: boolean;
   mine?: boolean;
-  /** On the board: show the ⇄ badge; a new number pulses it once (swap mode). */
-  swap?: number;
+  /** On the board: show the ⇄ badge — a tap swaps. */
+  swap?: boolean;
 }) {
   return (
     // The badge sits on this outer box, NOT inside the clipped one: its halo
@@ -929,14 +946,11 @@ function Tile({
           <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
         )}
       </div>
-      {swap !== undefined && !kept && (
+      {swap && !kept && (
         <span
-          key={swap}
           aria-hidden
           data-testid="alpha-swap-badge"
-          className={`absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-edge bg-surface text-[13px] text-ink shadow-sm ${
-            swap ? "swap-pulse" : ""
-          }`}
+          className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-edge bg-surface text-[13px] text-ink shadow-sm"
         >
           ⇄
         </span>
@@ -984,7 +998,53 @@ function Notice({ text }: { text: string }) {
 }
 
 
-/* --------------------------- 6 · which piece? (board B) --------------------------- */
+/* --------------------------- 6 · add a piece to an empty slot --------------------------- */
+
+function AddSheet({
+  slot,
+  wear,
+  memory,
+  look,
+  onClose,
+  onPick,
+  onFail,
+}: {
+  slot: OutfitSlot;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  look: AlphaLook;
+  onClose: () => void;
+  onPick: (piece: AlphaPiece) => void;
+  onFail: (err: unknown) => void;
+}) {
+  const options = useSwaps(slot, wear, memory, look, 9, onFail);
+  const title = `Add ${withArticle(slot)}`;
+  return (
+    <Sheet open label={title} onClose={onClose} head={<p className="text-[17px] font-semibold">{title}</p>}>
+      <div data-testid="alpha-add-sheet">
+        {options === null ? (
+          <div className="grid grid-cols-3 gap-2">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="aspect-square animate-pulse rounded-xl bg-sunk" />
+            ))}
+          </div>
+        ) : options.length ? (
+          <div className="grid grid-cols-3 gap-2">
+            {options.map((o) => (
+              <button key={o.itemId} type="button" className="text-left active:opacity-70" onClick={() => onPick(o)}>
+                <Tile piece={o} big />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] text-muted">Nothing of yours goes here under what you&apos;ve said so far.</p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/* --------------------------- 6 · which piece? --------------------------- */
 
 /**
  * B's "Swap a piece": name the piece first, then its swaps (alpha-06 review).
@@ -995,82 +1055,49 @@ function WhichPieceSheet({
   pieces,
   onClose,
   onPick,
+  onRemove,
 }: {
   open: boolean;
   pieces: AlphaPiece[];
   onClose: () => void;
   onPick: (piece: AlphaPiece) => void;
+  /** Null when only one piece is left — a look cannot be emptied. */
+  onRemove: ((piece: AlphaPiece) => void) | null;
 }) {
   return (
     <Sheet open={open} label="Which piece?" onClose={onClose} head={<p className="text-[17px] font-semibold">Which piece?</p>}>
       <div className="space-y-2" data-testid="alpha-which-sheet">
         {pieces.map((p) => (
-          <button
-            key={p.itemId}
-            type="button"
-            data-testid="alpha-which-piece"
-            onClick={() => onPick(p)}
-            className="card flex w-full min-h-14 items-center gap-3 px-2 py-2 text-left active:opacity-70"
-          >
-            <span className="w-12 shrink-0">
-              <Tile piece={p} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium">{p.name}</span>
-              <span className="block text-[12px] capitalize text-muted">{p.slot}</span>
-            </span>
-            <span aria-hidden className="text-[17px] text-muted">›</span>
-          </button>
+          <div key={p.itemId} className="card flex items-center gap-1 pr-1">
+            <button
+              type="button"
+              data-testid="alpha-which-piece"
+              onClick={() => onPick(p)}
+              className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left active:opacity-70"
+            >
+              <span className="w-12 shrink-0">
+                <Tile piece={p} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium">{p.name}</span>
+                <span className="block text-[12px] capitalize text-muted">{p.slot} · swap</span>
+              </span>
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                data-testid="alpha-which-remove"
+                aria-label={`Remove ${p.name} from the look`}
+                onClick={() => onRemove(p)}
+                className="tap grid min-w-11 place-items-center rounded-lg px-2 text-[13px] font-medium text-muted active:opacity-70"
+              >
+                × Remove
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </Sheet>
-  );
-}
-
-/* --------------------------- 6 · change this look (board A) --------------------------- */
-
-function ChangeSheet({
-  open,
-  roundSeconds,
-  onClose,
-  onSwap,
-  onSimilar,
-}: {
-  open: boolean;
-  roundSeconds: number;
-  onClose: () => void;
-  onSwap: () => void;
-  onSimilar: () => void;
-}) {
-  return (
-    <Sheet open={open} label="Change this look" onClose={onClose} head={<p className="text-[17px] font-semibold">Change this look</p>}>
-      <div className="space-y-2" data-testid="alpha-change-sheet">
-        <ChangeRow testId="alpha-change-swap" title="Swap a piece myself" sub="Pick from your closet, no waiting." onClick={onSwap} />
-        <ChangeRow
-          testId="alpha-change-similar"
-          title="Find me something like this"
-          sub={`Same style, a piece or two changed · ~${roundSeconds}s`}
-          onClick={onSimilar}
-        />
-      </div>
-    </Sheet>
-  );
-}
-
-function ChangeRow({ title, sub, onClick, testId }: { title: string; sub: string; onClick: () => void; testId: string }) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      className="card flex w-full min-h-16 items-center justify-between gap-3 px-3.5 py-3 text-left active:opacity-70"
-    >
-      <span>
-        <span className="block text-[15px] font-semibold">{title}</span>
-        <span className="block text-[13px] text-muted">{sub}</span>
-      </span>
-      <span aria-hidden className="text-[17px] text-muted">›</span>
-    </button>
   );
 }
 
@@ -1079,15 +1106,11 @@ function ChangeRow({ title, sub, onClick, testId }: { title: string; sub: string
 function AdjustSheet({
   open,
   nudges,
-  title,
   onClose,
   onGo,
 }: {
   open: boolean;
   nudges: NudgeId[];
-  /** "More like this" on board B, "Adjust this look" on A — the sheet is named
-   *  after the button that opened it. */
-  title: string;
   onClose: () => void;
   onGo: (entries: MemoryEntry[]) => void;
 }) {
@@ -1100,11 +1123,11 @@ function AdjustSheet({
   return (
     <Sheet
       open={open}
-      label={title}
+      label="More like this"
       onClose={onClose}
       head={
         <div>
-          <p className="text-[17px] font-semibold">{title}</p>
+          <p className="text-[17px] font-semibold">More like this</p>
           <p className="text-[13px] text-muted">We&apos;ll keep most of it and change a piece or two.</p>
         </div>
       }
@@ -1197,6 +1220,23 @@ function ColdSheet({
 
 /* --------------------------- 5 · tap a piece --------------------------- */
 
+/** The slots she removed: the no_category entries whose value is a slot. */
+function slotsRemoved(memory: MemoryEntry[]): Set<OutfitSlot> {
+  return new Set(
+    memory
+      .filter((m) => m.kind === "no_category" && (OUTFIT_SLOTS as readonly string[]).includes(m.value))
+      .map((m) => m.value as OutfitSlot),
+  );
+}
+
+/** "a bag", "an accessory", "shoes", "outerwear" — an empty slot's sheet
+ *  title read "Add a shoes" before this. */
+function withArticle(slot: OutfitSlot): string {
+  if (slot === "shoes" || slot === "outerwear") return slot;
+  if (slot === "jewelry") return "jewellery";
+  return `${/^[aeiou]/.test(slot) ? "an" : "a"} ${slot}`;
+}
+
 const PLURAL: Record<string, string> = { dress: "dresses", jewelry: "jewellery", other: "others" };
 const plural = (noun: string) => PLURAL[noun] ?? (noun.endsWith("s") ? noun : `${noun}s`);
 
@@ -1210,6 +1250,7 @@ function PieceSheet({
   onRemember,
   onUnkeep,
   onSwap,
+  onRemove,
   onFail,
 }: {
   piece: AlphaPiece;
@@ -1221,6 +1262,8 @@ function PieceSheet({
   onRemember: (entries: MemoryEntry[]) => void;
   onUnkeep: () => void;
   onSwap: (next: AlphaPiece) => void;
+  /** Null when this is the last piece: a look cannot be emptied. */
+  onRemove: (() => void) | null;
   onFail: (err: unknown) => void;
 }) {
   const swaps = useSwaps(piece, wear, memory, look, 6, onFail);
@@ -1228,11 +1271,13 @@ function PieceSheet({
   const short = piece.name.length > 28 ? noun : piece.name;
   const reject: MemoryEntry = { kind: "reject", value: piece.itemId, label: `Not: ${short}` };
   const because: { label: string; entries: MemoryEntry[] }[] = [
-    { label: `This ${noun}`, entries: [reject] },
+    { label: `${noun.endsWith("s") && noun !== "dress" ? "These" : "This"} ${noun}`, entries: [reject] },
     ...(piece.colour
       ? [{ label: `No ${piece.colour} today`, entries: [reject, { kind: "no_colour" as const, value: piece.colour, label: `No ${piece.colour}` }] }]
       : []),
-    { label: `No ${plural(noun)} today`, entries: [reject, { kind: "no_category" as const, value: noun, label: `No ${plural(noun)}` }] },
+    /* "No <category> today" used to live here. It is "Remove from look" now
+       (alpha-07): out of this look AND out of every later round — one control
+       with one meaning, not two that sound the same and differ. */
     piece.formality >= 3
       ? { label: "Too formal", entries: [reject, { kind: "reason" as const, value: "too_formal" as const, label: "Too formal" }] }
       : { label: "Too casual", entries: [reject, { kind: "reason" as const, value: "too_casual" as const, label: "Too casual" }] },
@@ -1265,6 +1310,22 @@ function PieceSheet({
           )}
         </div>
 
+        {/* Take it out, and keep it out (alpha-07): "you generated a purse, but
+            I don't want a purse". Words with the ×, never an icon alone. */}
+        {onRemove ? (
+          <button
+            type="button"
+            data-testid="alpha-remove"
+            className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-edge px-3 text-left active:opacity-70"
+            onClick={onRemove}
+          >
+            <span className="text-[14px] font-semibold">× Remove from look</span>
+            <span className="text-[12px] text-muted">also skipped in More like this</span>
+          </button>
+        ) : (
+          <p className="text-[12px] text-muted">This is the last piece — swap it, or start over.</p>
+        )}
+
         <button
           type="button"
           className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-accent px-3 text-left text-accent active:opacity-70"
@@ -1292,7 +1353,8 @@ function PieceSheet({
 }
 
 function useSwaps(
-  piece: AlphaPiece,
+  /** The piece to swap, or (alpha-07) the empty slot to fill. */
+  target: AlphaPiece | OutfitSlot,
   wear: WearChoice,
   memory: MemoryEntry[],
   look: AlphaLook,
@@ -1306,7 +1368,7 @@ function useSwaps(
     action: "swaps",
     wear,
     memory,
-    itemId: piece.itemId,
+    ...(typeof target === "string" ? { slot: target } : { itemId: target.itemId }),
     look: look.pieces.map((p) => p.itemId),
     limit,
   });

@@ -144,9 +144,6 @@ export interface AlphaBoot {
   roundSeconds: number;
   /** What each wear chip admits, for its count. */
   wearCounts: WearCounts;
-  /** alpha-06: which board layout. "b" everywhere; "a" only via a DEV-ONLY
-   *  ?board=a flag while the two are compared — not a setting. */
-  board?: "a" | "b";
 }
 
 /** The same set of garments is the same look, whatever order they came in. */

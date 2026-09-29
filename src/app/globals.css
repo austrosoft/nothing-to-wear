@@ -255,30 +255,3 @@ select {
     display: none;
   }
 }
-
-/* alpha-06: entering swap mode pulses the ⇄ badges once, so the eye finds
-   where to tap. Once, not a loop — a badge that keeps pulsing is a nag. Under
-   reduced motion the hint line alone carries it. */
-@keyframes swap-pulse {
-  0% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-  40% {
-    transform: scale(1.25);
-  }
-  100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 10px transparent;
-  }
-}
-.swap-pulse {
-  animation: swap-pulse 0.9s ease-out 2;
-  border-color: var(--accent);
-  color: var(--accent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .swap-pulse {
-    animation: none;
-  }
-}
