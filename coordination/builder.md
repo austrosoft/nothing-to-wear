@@ -696,3 +696,8 @@ segmented "For" control. Watcher is session_01WVVTV83u9JZ1CnDdncpPYT.
 - Dominik OK'd alpha-03 v3 (07:19). Design review recorded in CLAUDE.md.
 - Watcher rule: no PushNotification, no direct messages to Dominik; everything via watcher trigger.
 - Sequence: B2 ships wear-03 first → watcher go → merge epic-bell, alpha.mjs + check green, main idle 5+ min → deploy → trigger watcher with commit + deploy id.
+
+### B3 · 2026-09-29 07:35Z — alpha-03 ready, deploy push blocked
+- Merged epic-bell 8c1549c; alpha.mjs, work-filter, npm run check all green; WearFor/SegmentedChoice identical to epic-bell.
+- Deploy commit a2a5ecd (squash on 8c1549c, no coordination/ux binaries) built locally; main idle (0 http since 07:28Z).
+- Push to claude/epic-bell-s9yydk denied by the session permission classifier. Not live.
