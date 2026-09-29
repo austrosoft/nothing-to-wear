@@ -369,7 +369,27 @@ const both3 = async (name) => {
   }
   await owner.emulateMedia({ colorScheme: "light" });
 };
-await both3("a03-1-ask");
+await both3("a03-1-ask-v2");
+/* alpha-03 v2: the action is not another selector. */
+const look3 = await owner.evaluate(() => {
+  const btn = document.querySelector('[data-testid="alpha-show-three"]');
+  const chip = [...document.querySelectorAll("button[aria-pressed='true']")].find((b) => b.textContent.trim() === "Cute");
+  const wear = document.querySelector('[data-testid="wear-for"]');
+  const b = btn.getBoundingClientRect();
+  const w = wear?.getBoundingClientRect();
+  const cs = (el) => getComputedStyle(el);
+  return {
+    btnBg: cs(btn).backgroundColor, chipBg: chip ? cs(chip).backgroundColor : null,
+    btnH: b.height, btnSize: cs(btn).fontSize, btnBottom: b.bottom,
+    gap: w ? b.top - w.bottom : null,
+    divider: cs(btn.parentElement).borderTopWidth,
+    wearAboveBtn: w ? w.bottom <= b.top : false,
+  };
+});
+check("alpha-03 v2: a picked chip does not wear the action's fill", look3.chipBg && look3.chipBg !== look3.btnBg, `${look3.chipBg} vs ${look3.btnBg}`);
+check("…the action is 52px+, 17px, below a hairline, 24px+ from the choices", look3.btnH >= 52 && look3.btnSize === "17px" && look3.divider === "1px" && look3.gap >= 24, JSON.stringify(look3));
+check("…the For switch is on the ask screen, above the divider (wear-03)", look3.wearAboveBtn && (await owner.getByTestId("wear-for-hint").isVisible().catch(() => false)));
+check("…and the action is on screen without scrolling", look3.btnBottom <= 932 - 56);
 
 /* alpha-03: one thing on screen while it works, and it visibly works. */
 delayMs = 4500;
@@ -405,7 +425,7 @@ await shot("2-spread");
 await owner.getByTestId("alpha-spread-look").nth(1).click();
 const goBox = await owner.getByTestId("alpha-go").boundingBox().catch(() => null);
 check("alpha-03: picking one brings the primary button, on screen", Boolean(goBox) && goBox.y + goBox.height <= 932 && /Go with Stretch/.test(await owner.getByTestId("alpha-go").innerText()), goBox ? `bottom ${Math.round(goBox.y + goBox.height)}px` : "missing");
-await both3("a03-4-picked");
+await both3("a03-4-picked-v2");
 await owner.getByRole("button", { name: /Go with Stretch/ }).click();
 await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
 check("warmer opens the board on that look, no model call", upstream.length === beforeWarmer && (await owner.getByTestId("alpha-piece").count()) === 3);

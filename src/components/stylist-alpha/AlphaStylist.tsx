@@ -46,6 +46,14 @@ const TODAY = ["Walking a lot", "Cold out", "Warm out", "Rain"];
 
 class AlphaError extends Error {}
 
+/**
+ * A picked chip is an OUTLINE, never the action's solid fill. With both in
+ * mint, "Cute" and "Show me three" read as the same kind of thing (alpha-03
+ * v2). Local rather than a change to `.chip-on`, which the closet filters use.
+ */
+const PICKED_CHIP =
+  "border-accent text-accent bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]";
+
 /** Called from handlers only; module-level so the purity lint sees no render call. */
 const now = () => Date.now();
 
@@ -356,7 +364,8 @@ export default function AlphaStylist({
               <button
                 key={f}
                 type="button"
-                className={`chip active:opacity-70 ${feeling === f ? "chip-on" : ""}`}
+                aria-pressed={feeling === f}
+                className={`chip active:opacity-70 ${feeling === f ? PICKED_CHIP : ""}`}
                 onClick={() => setFeeling(feeling === f ? "" : f)}
               >
                 {f}
@@ -375,7 +384,7 @@ export default function AlphaStylist({
                   key={t}
                   type="button"
                   aria-pressed={on}
-                  className={`chip active:opacity-70 ${on ? "chip-on" : ""}`}
+                  className={`chip active:opacity-70 ${on ? PICKED_CHIP : ""}`}
                   onClick={() => setToday(on ? today.filter((x) => x !== t) : [...today, t])}
                 >
                   {t}
@@ -386,17 +395,34 @@ export default function AlphaStylist({
         </div>
 
         {/*
-          The hard filter, on the first screen (stylist-05's rule, imported).
-          It holds for every look, swap and nudge this session, and it is the
-          first chip in "So far" so it is never out of sight.
+          The hard filter (stylist-05's rule, imported), and the same control as
+          classic (wear-02/03): always shown, an option greyed until she has
+          tagged something for it. It is CONFIGURATION, so it sits with the
+          other choices above the divider, never beside the action.
         */}
-          {/* The same control as classic (wear-02/03): always shown, with an
-              option greyed out until she has tagged something for it. */}
-          <WearFor value={wear} onChange={setWear} counts={boot.wearCounts} />
+        <WearFor value={wear} onChange={setWear} counts={boot.wearCounts} />
 
-        <button className="btn-block" type="submit" disabled={Boolean(busy) || !request.trim()}>
-          Show me three · ~{lastMs.spread}s
-        </button>
+        {/*
+          THE ACTION, divided off from the choices (alpha-03 v2). Dominik: "it
+          just looks like another selector. There should be a clear dividing
+          line... a call to action." A 24px gap and a hairline, full width,
+          52px, 17px semibold — and the only solid accent on the screen, since
+          a picked chip is an outline now.
+
+          Not sticky: the whole ask fits above the tab bar at 430x932, so a
+          sticky bar would only detach the button from what it acts on.
+        */}
+        <div className="mt-4 border-t border-edge pt-6">
+          <button
+            className="btn-block min-h-[52px] text-[17px] font-semibold"
+            type="submit"
+            data-testid="alpha-show-three"
+            disabled={Boolean(busy) || !request.trim()}
+          >
+            Show me three
+            <span className="text-[13px] font-normal opacity-70">· ~{lastMs.spread}s</span>
+          </button>
+        </div>
       </form>
     );
   }
@@ -827,7 +853,7 @@ function ColdSheet({
                 key={r}
                 type="button"
                 aria-pressed={on}
-                className={`chip active:opacity-70 ${on ? "chip-on" : ""}`}
+                className={`chip active:opacity-70 ${on ? PICKED_CHIP : ""}`}
                 onClick={() => setReasons(on ? reasons.filter((x) => x !== r) : [...reasons, r])}
               >
                 {REASON_LABELS[r]}
