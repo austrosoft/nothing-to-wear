@@ -133,6 +133,8 @@ export interface AlphaAnswer {
   exhausted: boolean;
   /** Slots the wear filter left empty — said to her, never invented around. */
   wearGaps: OutfitSlot[];
+  /** Every "~Ns" on screen, from one source: the server's p75 per kind. */
+  estimates?: { spread: number; round: number };
 }
 
 /** What the page hands the alpha on load. */
@@ -142,8 +144,8 @@ export interface AlphaBoot {
   roundSeconds: number;
   /** What each wear chip admits, for its count. */
   wearCounts: WearCounts;
-  /** alpha-06: which board layout, from a DEV-ONLY ?board= flag. Always "a"
-   *  in production — two layouts to compare, not a setting. */
+  /** alpha-06: which board layout. "b" everywhere; "a" only via a DEV-ONLY
+   *  ?board=a flag while the two are compared — not a setting. */
   board?: "a" | "b";
 }
 

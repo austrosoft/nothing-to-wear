@@ -361,7 +361,8 @@ check("/admin: tapping again revokes", (await acct(bId)).alpha_access === 0);
  * 4. The alpha, end to end, on the owner
  * ---------------------------------------------------------------- */
 
-await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+// Board A (dev-only ?board=a) for the main walk; B is the default and is walked below.
+await owner.goto(`${BASE}/stylist?board=a`, { waitUntil: "networkidle" });
 const sw = owner.getByTestId("alpha-switch");
 check("the owner sees the switch, off", (await sw.getAttribute("aria-checked")) === "false");
 await sw.click();
@@ -717,36 +718,51 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
  * "something new" as a quiet link.
  * ---------------------------------------------------------------- */
 {
-  await owner.goto(`${BASE}/stylist?board=b`, { waitUntil: "networkidle" });
+  // No flag: B is the default now.
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
   // Not "Sharp": the fallback section below toggles that one on.
   await owner.getByRole("button", { name: "Cosy", exact: true }).click();
   await owner.getByRole("button", { name: /Show me three/ }).click();
   await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await both3("a06b-0-pick");
   await owner.getByTestId("alpha-spread-look").first().click();
   await owner.getByRole("button", { name: "Explore this outfit" }).click();
   await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
   await sleep(300);
   const bText = await owner.getByTestId("alpha-board-b").innerText();
   check(
-    "alpha-06 B: Save this look, then Swap a piece | More like this, then a quiet link",
-    /Save this look/.test(bText) && /Swap a piece/.test(bText) && /More like this · ~\d+s/.test(bText) && /None of these\? Show me something new/.test(bText) &&
+    "alpha-06 B is the default: Save this look, then Swap a piece | More like this, then Show me three new looks",
+    /Save this look/.test(bText) && /Swap a piece/.test(bText) && /More like this · ~\d+s/.test(bText) && /Show me three new looks · ~\d+s/.test(bText) &&
       (await owner.getByTestId("alpha-change").count()) === 0,
     bText.replace(/\n/g, " | "),
   );
+  // One source for every "~Ns": the server's p75 per kind, so one look never
+  // promises longer than three when only the spread has been measured.
+  const secs = [...bText.matchAll(/~(\d+)s/g)].map((m) => Number(m[1]));
+  check("alpha-06: 'More like this' (one look) never promises longer than three new looks", secs.length === 2 && secs[0] <= secs[1], JSON.stringify(secs));
   await both3("a06b-1-board");
   await owner.getByTestId("alpha-swap-mode").click();
-  await sleep(150);
-  check("alpha-06 B: Swap a piece enters swap mode — badges pulse, the hint says tap", (await owner.locator(".swap-pulse").count()) >= 1 && /^Tap the piece to swap\.$/.test((await owner.getByTestId("alpha-board-hint").innerText()).trim()));
-  await both3("a06b-2-swap-mode");
-  await owner.getByTestId("alpha-piece").nth(1).click();
+  await owner.getByTestId("alpha-which-sheet").waitFor({ timeout: 5000 });
+  await sleep(500);
+  const whichText = await owner.locator('[role="dialog"]').innerText();
+  check("alpha-06 B: Swap a piece asks Which piece?, listing the look's pieces", /Which piece\?/.test(whichText) && (await owner.getByTestId("alpha-which-piece").count()) === (await owner.getByTestId("alpha-piece").count()) && (await owner.locator(".swap-pulse").count()) === 0, whichText.replace(/\n/g, " | "));
+  await both3("a06b-2-which-piece");
+  await owner.getByTestId("alpha-which-piece").nth(1).click();
   await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
   await sleep(500);
+  // The last row must clear the home indicator: at least 40px under it.
+  const pad = await owner.evaluate(() => {
+    const body = document.querySelector("[data-sheet-body]");
+    return body ? parseFloat(getComputedStyle(body).paddingBottom) : 0;
+  });
+  check("alpha-06: a sheet's content ends at least 40px above the bottom edge", pad >= 40, `${pad}px`);
   await both3("a06b-3-piece-sheet");
   await owner.keyboard.press("Escape");
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await owner.getByTestId("alpha-adjust").click();
   await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
   await sleep(500);
+  check("alpha-06 B: the sheet More like this opens is titled More like this", /^More like this/.test((await owner.locator('[role="dialog"]').innerText()).trim()));
   await both3("a06b-4-more-like-this");
   await owner.keyboard.press("Escape");
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});

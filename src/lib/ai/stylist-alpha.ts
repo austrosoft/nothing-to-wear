@@ -85,7 +85,13 @@ function recordTiming(kind: Kind, ms: number) {
  */
 export function estimateSeconds(kind: Kind): number {
   const list = [...timings[kind]].sort((a, b) => a - b);
-  if (!list.length) return kind === "spread" ? 12 : 6;
+  if (!list.length) {
+    // Unmeasured: one look is never MORE work than three, so a round that has
+    // not run yet borrows the spread's number rather than a fixed guess that
+    // read "~6s" beside a measured "~5s" for three looks (alpha-06 review).
+    if (kind === "round" && timings.spread.length) return estimateSeconds("spread");
+    return kind === "spread" ? 12 : 6;
+  }
   const p75 = list[Math.min(list.length - 1, Math.floor(list.length * 0.75))];
   return Math.max(1, Math.ceil(p75 / 1000));
 }
@@ -419,7 +425,14 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const allowedIds = new Set(catalogue.map((i) => i.id));
 
   if (!catalogue.length) {
-    return { looks: [], shortfall: null, ms: 0, exhausted: false, wearGaps };
+    return {
+      looks: [],
+      shortfall: null,
+      ms: 0,
+      exhausted: false,
+      wearGaps,
+      estimates: { spread: estimateSeconds("spread"), round: estimateSeconds("round") },
+    };
   }
 
   const [profile, notes, pairs] = await Promise.all([
@@ -500,7 +513,17 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   console.warn(
     `[alpha] ${ask.kind} looks=${looks.length} memory=${ask.memory.length} further=${ask.further ? "yes" : "no"} ms=${ms}`,
   );
-  return { looks, shortfall, ms, exhausted: looks.length === 0 && ask.shown.length > 0, wearGaps };
+  return {
+    looks,
+    shortfall,
+    ms,
+    exhausted: looks.length === 0 && ask.shown.length > 0,
+    wearGaps,
+    // ONE source for every "~Ns" on screen: the server's measured p75 per
+    // kind, rounded up — never the last call's own time for one button and
+    // the boot estimate for the other.
+    estimates: { spread: estimateSeconds("spread"), round: estimateSeconds("round") },
+  };
 
   function userText() {
     const base = ask.base?.length

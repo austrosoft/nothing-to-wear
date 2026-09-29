@@ -86,9 +86,9 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "change" | { piece: AlphaPiece }>("none");
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "change" | "which" | { piece: AlphaPiece }>("none");
   /** alpha-06: two board layouts to compare, chosen by a DEV-ONLY ?board= flag. */
-  const board = boot.board ?? "a";
+  const board = boot.board ?? "b";
   /** Swap mode: the badges pulse once and the hint says what a tap does. */
   const [swapMode, setSwapMode] = useState(0);
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
@@ -194,7 +194,7 @@ export default function AlphaStylist({
         session: sess(round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
-      setLastMs((m) => ({ ...m, spread: Math.ceil(answer.ms / 1000) }));
+      if (answer.estimates) setLastMs(answer.estimates);
       shown.current = [...shown.current, ...answer.looks.map((l) => lookSignature(l.pieces))];
       setShortfall(answer.shortfall);
       if (!answer.looks.length) {
@@ -237,7 +237,7 @@ export default function AlphaStylist({
         session: sess(round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
-      setLastMs((m) => ({ ...m, round: Math.ceil(answer.ms / 1000) }));
+      if (answer.estimates) setLastMs(answer.estimates);
       setShortfall(answer.shortfall);
       const next = answer.looks[0];
       if (next) {
@@ -683,7 +683,7 @@ export default function AlphaStylist({
                     className="btn-ghost w-full"
                     data-testid="alpha-swap-mode"
                     disabled={Boolean(busy)}
-                    onClick={() => setSwapMode((n) => n + 1)}
+                    onClick={() => setSheet("which")}
                   >
                     Swap a piece
                   </button>
@@ -709,11 +709,17 @@ export default function AlphaStylist({
                 disabled={Boolean(busy)}
                 onClick={() => setSheet("new")}
               >
-                None of these? Show me something new
+                Show me three new looks · ~{lastMs.spread}s
               </button>
             </>
           )}
         </div>
+        <WhichPieceSheet
+          open={sheet === "which"}
+          pieces={look.pieces}
+          onClose={() => setSheet("none")}
+          onPick={(p) => setSheet({ piece: p })}
+        />
         <ChangeSheet
           open={sheet === "change"}
           roundSeconds={lastMs.round}
@@ -726,6 +732,7 @@ export default function AlphaStylist({
         />
         <AdjustSheet
           open={sheet === "adjust"}
+          title={board === "b" ? "More like this" : "Adjust this look"}
           nudges={look.nudges}
           onClose={() => setSheet("none")}
           onGo={(entries) => {
@@ -858,7 +865,8 @@ function LevelTag({ look }: { look: AlphaLook }) {
       : level === "stretch"
         ? // Ink-mixed so it flips with the theme: --attention-ink is near-black in both, and vanished on dark.
           "text-[color-mix(in_srgb,var(--attention)_45%,var(--ink))] bg-[color-mix(in_srgb,var(--attention)_30%,transparent)]"
-        : "text-ink bg-sunk";
+        : // Ink-tinted with an edge: bg-sunk alone vanished on a dark card.
+          "text-ink bg-[color-mix(in_srgb,var(--ink)_16%,transparent)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--ink)_30%,transparent)]";
   return (
     <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tone}`}>
       {levelLabel(look)}
@@ -891,29 +899,36 @@ function Tile({
   swap?: number;
 }) {
   return (
-    <div
-      className={`relative aspect-square overflow-hidden rounded-xl bg-sunk ${
-        kept ? "ring-2 ring-accent" : ""
-      } ${dropped ? "opacity-35" : ""}`}
-    >
-      {piece.imageId && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={imageUrl(piece.imageId, "card")}
-          alt={piece.name}
-          loading="lazy"
-          decoding="async"
-          className="size-full object-contain p-1"
-        />
-      )}
-      {kept && (
-        <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-bold text-accent-ink">
-          ✓
-        </span>
-      )}
-      {mine && (
-        <span className="absolute left-1.5 top-1.5 rounded bg-ink px-1 text-[11px] font-bold text-canvas">yours</span>
-      )}
+    // The badge sits on this outer box, NOT inside the clipped one: its halo
+    // was being cut off at the rounded corner (alpha-06 review).
+    <div className="relative">
+      <div
+        className={`relative aspect-square overflow-hidden rounded-xl bg-sunk ${
+          kept ? "ring-2 ring-accent" : ""
+        } ${dropped ? "opacity-35" : ""}`}
+      >
+        {piece.imageId && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imageUrl(piece.imageId, "card")}
+            alt={piece.name}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-contain p-1"
+          />
+        )}
+        {kept && (
+          <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-bold text-accent-ink">
+            ✓
+          </span>
+        )}
+        {mine && (
+          <span className="absolute left-1.5 top-1.5 rounded bg-ink px-1 text-[11px] font-bold text-canvas">yours</span>
+        )}
+        {big && (
+          <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
+        )}
+      </div>
       {swap !== undefined && !kept && (
         <span
           key={swap}
@@ -925,9 +940,6 @@ function Tile({
         >
           ⇄
         </span>
-      )}
-      {big && (
-        <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
       )}
     </div>
   );
@@ -971,6 +983,49 @@ function Notice({ text }: { text: string }) {
   return <p className="card px-3 py-2.5 text-[13px] leading-relaxed">{text}</p>;
 }
 
+
+/* --------------------------- 6 · which piece? (board B) --------------------------- */
+
+/**
+ * B's "Swap a piece": name the piece first, then its swaps (alpha-06 review).
+ * A pulsing "mode" asked her to find the badge; a list asks one question.
+ */
+function WhichPieceSheet({
+  open,
+  pieces,
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  pieces: AlphaPiece[];
+  onClose: () => void;
+  onPick: (piece: AlphaPiece) => void;
+}) {
+  return (
+    <Sheet open={open} label="Which piece?" onClose={onClose} head={<p className="text-[17px] font-semibold">Which piece?</p>}>
+      <div className="space-y-2" data-testid="alpha-which-sheet">
+        {pieces.map((p) => (
+          <button
+            key={p.itemId}
+            type="button"
+            data-testid="alpha-which-piece"
+            onClick={() => onPick(p)}
+            className="card flex w-full min-h-14 items-center gap-3 px-2 py-2 text-left active:opacity-70"
+          >
+            <span className="w-12 shrink-0">
+              <Tile piece={p} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">{p.name}</span>
+              <span className="block text-[12px] capitalize text-muted">{p.slot}</span>
+            </span>
+            <span aria-hidden className="text-[17px] text-muted">›</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
 
 /* --------------------------- 6 · change this look (board A) --------------------------- */
 
@@ -1024,11 +1079,15 @@ function ChangeRow({ title, sub, onClick, testId }: { title: string; sub: string
 function AdjustSheet({
   open,
   nudges,
+  title,
   onClose,
   onGo,
 }: {
   open: boolean;
   nudges: NudgeId[];
+  /** "More like this" on board B, "Adjust this look" on A — the sheet is named
+   *  after the button that opened it. */
+  title: string;
   onClose: () => void;
   onGo: (entries: MemoryEntry[]) => void;
 }) {
@@ -1041,11 +1100,11 @@ function AdjustSheet({
   return (
     <Sheet
       open={open}
-      label="Adjust this look"
+      label={title}
       onClose={onClose}
       head={
         <div>
-          <p className="text-[17px] font-semibold">Adjust this look</p>
+          <p className="text-[17px] font-semibold">{title}</p>
           <p className="text-[13px] text-muted">We&apos;ll keep most of it and change a piece or two.</p>
         </div>
       }

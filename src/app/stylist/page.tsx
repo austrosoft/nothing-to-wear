@@ -20,9 +20,10 @@ export default async function StylistPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // alpha-06: two board layouts to compare. Dev servers only — production
-  // always gets "a", so this cannot become a toggle anybody ships.
-  const board = process.env.NODE_ENV !== "production" && (await searchParams).board === "b" ? "b" : "a";
+  // alpha-06: B is the default (the review's pick). A stays reachable on dev
+  // servers only, via ?board=a, until Dominik confirms B — then the flag and
+  // A's code path go. Production always gets B: never a toggle anybody ships.
+  const board = process.env.NODE_ENV !== "production" && (await searchParams).board === "a" ? "a" : "b";
   // Owned only, deliberately: the stylist dresses you from what is in the
   // wardrobe, not from what you archived or put on a wishlist.
   const owned = await listItems({ status: "owned", labelledOnly: true });
