@@ -792,7 +792,7 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.getByTestId("alpha-remove").waitFor({ timeout: 10000 });
   await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 }).catch(() => {});
   await sleep(400);
-  check("alpha-07: the piece sheet offers × Remove from look", /× Remove from look/.test(await owner.getByTestId("alpha-remove").innerText()));
+  check("alpha-07: the piece sheet offers × Remove from look, and says where it carries", /× Remove from look/.test(await owner.getByTestId("alpha-remove").innerText()) && /skipped in More like this/.test(await owner.getByTestId("alpha-remove").innerText()));
   check("…and the old 'No <category> today' chip is gone (one control, one meaning)", !/No \w+ today/.test(await owner.locator('[role="dialog"]').innerText()));
   await both3("a07-1-piece-sheet");
   await owner.keyboard.press("Escape");
@@ -814,6 +814,9 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
     /No shoes/.test(emptyText) && upstream.length === beforeRemove && (await shoeTile()) === -1 && /No shoes/.test(await owner.getByTestId("alpha-memory").innerText()),
     emptyText.replace(/\n/g, " "),
   );
+  const chipColour = await owner.getByTestId("alpha-memory").locator("button", { hasText: "No shoes" }).evaluate((el) => getComputedStyle(el).color);
+  const dangerColour = await owner.evaluate(() => { const d = document.createElement("span"); d.className = "text-danger"; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+  check("alpha-07: the 'No shoes' chip is neutral, not the danger red", chipColour !== dangerColour, `${chipColour} vs ${dangerColour}`);
   await both3("a07-3-empty-slot");
 
   // More like this keeps it out.

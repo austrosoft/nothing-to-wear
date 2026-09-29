@@ -856,11 +856,11 @@ function MemoryRow({
           onClick={() => onForget(m)}
           aria-label={`Forget: ${m.label}`}
           className={`min-h-8 rounded-full px-2.5 text-[12px] font-medium active:opacity-70 ${
+            // Keeps are accent; every "no" is neutral. Red read as an error
+            // (alpha-07 review): saying "no shoes" is a choice, not a fault.
             m.kind === "keep"
               ? "bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-accent"
-              : m.kind === "reject" || m.kind === "no_colour" || m.kind === "no_category"
-                ? "bg-[color-mix(in_srgb,var(--danger)_14%,transparent)] text-danger"
-                : "border border-edge bg-surface text-ink"
+              : "border border-edge bg-surface text-ink"
           }`}
         >
           {m.label} <span aria-hidden className="text-muted">×</span>
@@ -1318,7 +1318,7 @@ function PieceSheet({
             onClick={onRemove}
           >
             <span className="text-[14px] font-semibold">× Remove from look</span>
-            <span className="text-[12px] text-muted">no {piece.slot} in later looks</span>
+            <span className="text-[12px] text-muted">also skipped in More like this</span>
           </button>
         ) : (
           <p className="text-[12px] text-muted">This is the last piece — swap it, or start over.</p>
