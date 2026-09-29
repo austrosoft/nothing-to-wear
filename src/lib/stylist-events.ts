@@ -61,6 +61,9 @@ export interface VersionSummary {
   medianRoundsToSave: number | null;
   /** Median ms from session start to the first save. */
   medianMsToSave: number | null;
+  /** alpha-04: "Adjust this one" against "Something new", per version. */
+  adjusts: number;
+  news: number;
 }
 
 function median(values: number[]): number | null {
@@ -98,6 +101,8 @@ export async function stylistSummary(): Promise<VersionSummary[]> {
       saved: firstSave.size,
       medianRoundsToSave: median([...firstSave.values()].map((s) => s.round)),
       medianMsToSave: median([...firstSave.values()].map((s) => s.ms)),
+      adjusts: mine.filter((r) => r.event === "round.adjust").length,
+      news: mine.filter((r) => r.event === "round.new").length,
     };
   });
 }

@@ -82,6 +82,9 @@ function catalogueOf(text) {
   return items;
 }
 let alphaCall = 0;
+/** alpha-04: make the next Adjust answer ignore the anchor once, so the
+ *  server's "mostly the same" check has something to refuse. */
+let adjustFarOnce = false;
 let lastCatalogue = [];
 function answer(body) {
   const system = body.system?.[0]?.text ?? "";
@@ -112,6 +115,19 @@ function answer(body) {
   if (!tops.length || !bottoms.length || !shoes.length) return { shortfall: null, looks: [] };
   if (/Give a spread of three/.test(user)) {
     return { shortfall: null, looks: [look(0, "wild"), look(1, "familiar"), look(2, "stretch")] };
+  }
+  if (/slightly different/.test(user)) {
+    const base = [...(user.split("The look they are working on:\n")[1] ?? "").matchAll(/^- (\S+) /gm)].map((m) => m[1]);
+    if (adjustFarOnce) {
+      adjustFarOnce = false;
+      const far = (list) => list.find((i) => !base.includes(i.id)) ?? list[0];
+      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
+    }
+    // Near: the anchor with the shoes changed.
+    const byIdCat = new Map(cat.map((i) => [i.id, i]));
+    const kept = base.map((id) => byIdCat.get(id)).filter((i) => i && i.category !== "shoes");
+    const shoe = shoes.find((s) => !base.includes(s.id)) ?? shoes[0];
+    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
   }
   return { shortfall: null, looks: [look(0)] };
 }
@@ -424,11 +440,30 @@ const shot = async (n) => SHOTS && owner.screenshot({ path: `${SHOTS}/${n}.png` 
 await shot("2-spread");
 await owner.getByTestId("alpha-spread-look").nth(1).click();
 const goBox = await owner.getByTestId("alpha-go").boundingBox().catch(() => null);
-check("alpha-03: picking one brings the primary button, on screen", Boolean(goBox) && goBox.y + goBox.height <= 932 && /Go with Stretch/.test(await owner.getByTestId("alpha-go").innerText()), goBox ? `bottom ${Math.round(goBox.y + goBox.height)}px` : "missing");
+check("alpha-03: picking one brings the primary button, on screen", Boolean(goBox) && goBox.y + goBox.height <= 932 && (await owner.getByTestId("alpha-go").innerText()).trim() === "Explore this outfit", goBox ? `bottom ${Math.round(goBox.y + goBox.height)}px` : "missing");
 await both3("a03-4-picked-v2");
-await owner.getByRole("button", { name: /Go with Stretch/ }).click();
+await owner.getByRole("button", { name: "Explore this outfit" }).click();
 await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
 check("warmer opens the board on that look, no model call", upstream.length === beforeWarmer && (await owner.getByTestId("alpha-piece").count()) === 3);
+
+// alpha-04: the board says where you are and where you came from, and the way
+// back is the same three with the pick kept — no model call.
+const exploring = await owner.getByTestId("alpha-exploring").innerText().catch(() => "");
+const exploringBox = await owner.getByTestId("alpha-exploring").boundingBox().catch(() => null);
+check("alpha-04: the board's first line says Exploring: <the look>", /^Exploring: \S/.test(exploring.trim()) && (exploringBox?.y ?? 999) < 140, exploring.replace(/\n/g, " | "));
+const beforeBack = upstream.length;
+await owner.getByTestId("alpha-back-to-three").click();
+await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 5000 }).catch(() => {});
+check(
+  "alpha-04: Back to the three returns the same three, pick kept, no model call",
+  upstream.length === beforeBack &&
+    (await owner.getByTestId("alpha-spread-look").count()) === 3 &&
+    (await owner.getByTestId("alpha-spread-look").nth(1).getAttribute("aria-pressed")) === "true" &&
+    (await owner.getByTestId("alpha-go").count()) === 1,
+  `calls ${beforeBack} → ${upstream.length}`,
+);
+await owner.getByRole("button", { name: "Explore this outfit" }).click();
+await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
 
 await owner.getByTestId("alpha-piece").first().click();
 await owner.getByText("Swap for").waitFor({ timeout: 10000 });
@@ -441,20 +476,50 @@ const memoryText = await owner.getByTestId("alpha-memory").innerText().catch(() 
 check("the keep shows in the memory row", /Keep:/.test(memoryText), memoryText);
 
 const beforeRound = upstream.length;
+// alpha-04: the board's two ways on, both visible under the one primary.
+const loveBox = await owner.getByTestId("alpha-love").boundingBox();
+const adjBox = await owner.getByTestId("alpha-adjust").boundingBox();
+const newBox = await owner.getByTestId("alpha-new").boundingBox();
+check(
+  "alpha-04: Love it full width, Adjust this one | Something new side by side under it",
+  loveBox.width > 380 && Math.abs(adjBox.y - newBox.y) < 2 && adjBox.y > loveBox.y && newBox.x > adjBox.x &&
+    (await owner.getByText("Or nudge").count()) === 0,
+  `love ${Math.round(loveBox.width)}px`,
+);
+await both3("a04-4-board-actions");
+await owner.getByTestId("alpha-adjust").click();
+await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
+await sleep(600);
+const adjustText = await owner.locator('[role="dialog"]').innerText();
+check("alpha-04: the Adjust sheet says what happens next", /Adjust this look/.test(adjustText) && /keep most of it and change a piece or two/.test(adjustText) && /Show me the adjusted look/.test(adjustText), adjustText.replace(/\n/g, " | ").slice(0, 160));
+const nudgeChip = owner.locator('[data-testid="alpha-adjust-sheet"] .chip').first();
+if (await nudgeChip.count()) await nudgeChip.click();
+await both3("a04-5-adjust-sheet");
+const anchorIds = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
+const beforeAdjust = upstream.length;
+adjustFarOnce = true;
 delayMs = 2500;
-await owner.getByRole("button", { name: /Next round/ }).click();
+await owner.getByTestId("alpha-adjust-go").click();
 await owner.getByTestId("alpha-waiting").waitFor({ timeout: 3000 }).catch(() => {});
-check("alpha-03: Next round replaces the board with the wait, at the top", (await owner.getByTestId("alpha-piece").count()) === 0 && ((await owner.getByTestId("thinking").boundingBox().catch(() => null))?.y ?? 999) < 200);
+check("alpha-03: Adjust replaces the board with the wait, at the top", (await owner.getByTestId("alpha-piece").count()) === 0 && ((await owner.getByTestId("thinking").boundingBox().catch(() => null))?.y ?? 999) < 200);
 delayMs = 0;
-await owner.waitForFunction(() => /Stub Look/.test(document.body.innerText) && !document.querySelector(".animate-pulse.opacity-60"), null, { timeout: 30000 }).catch(() => {});
+await owner.waitForFunction(() => /Stub Adjusted/.test(document.body.innerText) && !document.querySelector(".animate-pulse.opacity-60"), null, { timeout: 30000 }).catch(() => {});
 await sleep(500);
 const roundReq = upstream.slice(beforeRound).map((r) => JSON.parse(r)).at(-1);
 check("the next round's prompt carries the KEEP", /KEEP .* — it must be in every look/.test(roundReq?.messages?.[0]?.content?.[0]?.text ?? ""));
 check("…and the kept piece is still on the board, ticked", (await owner.locator('[data-testid="alpha-piece"] .ring-accent').count()) === 1);
 await shot("6-board");
-check("round dots advanced to 3", /Round 3/.test((await owner.getByTestId("alpha-round").getAttribute("aria-label")) ?? ""));
+const adjustCalls = upstream.slice(beforeAdjust).map((r) => JSON.parse(r));
+check("alpha-04: an answer that drops the anchor is refused and asked again, in code", adjustCalls.length === 2, `${adjustCalls.length} calls`);
+check("…and the prompt asks for this look, slightly different", /THIS look, slightly different/.test(adjustCalls[0]?.messages?.[0]?.content?.[0]?.text ?? ""));
+const adjustedIds = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
+const sharedWithAnchor = adjustedIds.filter((s) => anchorIds.includes(s)).length;
+check("…so the adjusted look keeps all but two of the anchor", sharedWithAnchor >= anchorIds.length - 2 && sharedWithAnchor < anchorIds.length, `${sharedWithAnchor} of ${anchorIds.length} kept`);
+check("…and it is shown as Exploring: the adjusted look", /^Exploring: Stub Adjusted/.test((await owner.getByTestId("alpha-exploring").innerText()).trim()));
+await both3("a04-6-adjusted");
+check("round dots advanced to 3 — exploring again after Back is not a round", /Round 3/.test((await owner.getByTestId("alpha-round").getAttribute("aria-label")) ?? ""));
 
-await owner.getByRole("button", { name: "Love it" }).click();
+await owner.getByRole("button", { name: "Love it, make it yours" }).click();
 await owner.getByText("Make it yours").waitFor({ timeout: 10000 });
 await shot("7-yours");
 check("love it leads to Make it yours, all ours", /3 of 3 ours/.test(await owner.getByTestId("alpha-ours").innerText()));
@@ -485,7 +550,7 @@ await api(owner, "/api/items/wear-type", { ids: anyIds, wearType: "anytime" });
 await api(owner, "/api/items/wear-type", { ids: notWorkIds, wearType: "non_work" });
 const admitted = new Set([...workIds, ...anyIds]);
 
-await owner.getByRole("button", { name: "Done" }).click();
+await owner.getByRole("button", { name: "New outfit" }).click();
 await owner.reload({ waitUntil: "networkidle" });
 const forControl = owner.getByTestId("wear-for");
 const chips = (await forControl.getByRole("radio").allInnerTexts()).join("|");
@@ -502,8 +567,19 @@ check("Work: the memory row's first chip is the filter", /^SO FAR\s*Work/i.test(
 const lookCount = await owner.getByTestId("alpha-spread-look").count();
 check("Work: a spread came back", lookCount > 0, `${lookCount}`);
 await owner.getByTestId("alpha-spread-look").first().click();
-await owner.getByRole("button", { name: /Go with/ }).click();
+await both3("a04-1-picked");
+// The None-of-these sheet says what happens next in its own title.
+await owner.getByRole("button", { name: "None of these" }).click();
+await owner.locator('[role="dialog"]').waitFor({ timeout: 5000 });
+await sleep(600);
+const coldText = await owner.locator('[role="dialog"]').innerText();
+check("alpha-04: the None-of-these sheet's title says what happens next", /What was off\?\s*We.ll try three new ones/.test(coldText) && /Show three new ones/.test(coldText), coldText.replace(/\n/g, " | ").slice(0, 160));
+await both3("a04-3-none-sheet");
+await owner.keyboard.press("Escape");
+await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+await owner.getByRole("button", { name: "Explore this outfit" }).click();
 await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+await both3("a04-2-board");
 const swapRes = JSON.parse(
   (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "work", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
 );
@@ -512,8 +588,35 @@ const anySwaps = JSON.parse(
   (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "any", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
 );
 check("…while Any offers the not-for-work top too (negative control)", anySwaps.data.some((p) => !admitted.has(p.itemId)));
-const nudgeText = await owner.locator("body").innerText();
+await owner.getByTestId("alpha-adjust").click();
+await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
+const nudgeText = await owner.getByTestId("alpha-adjust-sheet").innerText();
 check("Work: no nudge a filtered-out piece would need (the other shoe is not for work → no Swap the shoes)", !/Swap the shoes/.test(nudgeText));
+await owner.keyboard.press("Escape");
+await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+
+// alpha-04: Something new = that look missed, roll the dice for THREE.
+const beforeNew = upstream.length;
+await owner.getByTestId("alpha-new").click();
+await owner.locator('[role="dialog"]').waitFor({ timeout: 5000 });
+check("alpha-04: Something new opens the same what-was-off sheet", /We.ll try three new ones/.test(await owner.locator('[role="dialog"]').innerText()));
+await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
+await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+const newReq = JSON.parse(upstream.at(-1) ?? "{}");
+check(
+  "…and comes back as a fresh spread to pick from, with the look recorded as a miss",
+  upstream.length > beforeNew && (await owner.getByTestId("alpha-piece").count()) === 0 &&
+    // The Work closet here is four garments, so the stub can run out of unseen
+    // sets: a spread OR the "every new combination" notice both mean it went
+    // back to the pick screen rather than handing over one look.
+    ((await owner.getByTestId("alpha-spread-look").count()) >= 1 || /every new combination/.test(await owner.locator("body").innerText())) &&
+    /This whole look missed/.test(newReq.messages?.[0]?.content?.[0]?.text ?? "") && /FURTHER/.test(newReq.messages?.[0]?.content?.[0]?.text ?? ""),
+  `calls ${beforeNew} → ${upstream.length}, looks ${await owner.getByTestId("alpha-spread-look").count()}, board ${await owner.getByTestId("alpha-piece").count()}, prompt tail ${(newReq.messages?.[0]?.content?.[0]?.text ?? "").slice(-400).replace(/\n/g, " / ")}`,
+);
+const moves = (
+  await db.execute({ sql: "select event, count(*) n from stylist_events where account_id = ? and event in ('round.adjust','round.new') group by event", args: [ownerId] })
+).rows.reduce((m, r) => ({ ...m, [r.event]: Number(r.n) }), {});
+check("alpha-04: Adjust and Something new are logged apart (round.adjust, round.new)", moves["round.adjust"] === 1 && moves["round.new"] === 1, JSON.stringify(moves));
 
 // Not work with no top: tag the one not-for-work top Work only.
 await api(owner, "/api/items/wear-type", { ids: [await idByName("Burgundy knit")], wearType: "work" });

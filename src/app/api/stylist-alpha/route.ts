@@ -30,6 +30,7 @@ const Memory = z
       z.object({ kind: z.literal("reason"), value: z.enum(REASONS), label: Label }),
       z.object({ kind: z.literal("nudge"), value: z.enum(NUDGES), label: Label }),
       z.object({ kind: z.literal("note"), value: z.string().trim().min(1).max(200), label: Label }),
+      z.object({ kind: z.literal("miss"), value: z.string().trim().min(1).max(800), label: Label }),
     ]),
   )
   .max(40)
@@ -42,6 +43,11 @@ const Ask = {
   memory: Memory,
   shown: z.array(z.string().max(400)).max(60).default([]),
   base: z.array(Id).max(12).optional(),
+  /** The whole look being adjusted, rejected pieces included — the anchor
+   *  the answer must mostly keep. */
+  anchor: z.array(Id).max(12).optional(),
+  /** Which board action asked: Adjust this one, or Something new. */
+  move: z.enum(["adjust", "new"]).optional(),
   further: z.boolean().default(false),
   session: StylistSessionSchema.optional(),
 };
@@ -109,6 +115,9 @@ export async function POST(request: Request) {
           reject: body.memory.filter((m) => m.kind === "reject").length,
         });
       }
+      // alpha-04: "this but slightly different" and "roll the dice" are
+      // different signals, so /admin counts them apart. Counts only.
+      if (body.move) await recordStylistEvent(accountId, session, `round.${body.move}`);
       const answer = await alphaSuggest({
           kind: body.action,
           request: body.request,
@@ -116,6 +125,7 @@ export async function POST(request: Request) {
           memory: body.memory,
           shown: body.shown,
           base: body.base,
+          anchor: body.anchor,
           further: body.further,
       });
       await recordStylistEvent(accountId, session, "round.shown", { looks: answer.looks.length });

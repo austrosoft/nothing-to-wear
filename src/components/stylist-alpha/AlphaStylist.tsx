@@ -21,6 +21,7 @@ import {
   type AlphaLook,
   type AlphaPiece,
   type MemoryEntry,
+  type NudgeId,
   type ReasonId,
   type WearChoice,
 } from "@/lib/ai/stylist-alpha-types";
@@ -85,13 +86,16 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | { piece: AlphaPiece }>("none");
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | { piece: AlphaPiece }>("none");
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
   const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
     spread: boot.spreadSeconds,
     round: boot.roundSeconds,
   });
   const shown = useRef<string[]>([]);
+  /* Explored from THIS spread already? Coming back to the three and exploring
+     again is no model call, so it is not another round on /admin. */
+  const explored = useRef(false);
   const started = useRef(0);
   const [wearGaps, setWearGaps] = useState<OutfitSlot[]>([]);
 
@@ -164,7 +168,7 @@ export default function AlphaStylist({
     });
   }
 
-  async function askSpread(further: boolean, mem: MemoryEntry[] = memory) {
+  async function askSpread(further: boolean, mem: MemoryEntry[] = memory, move?: "new") {
     if (!request.trim() || busy) return;
     if (!started.current) started.current = now();
     if (!sessionId.current) {
@@ -182,6 +186,7 @@ export default function AlphaStylist({
         memory: mem,
         shown: shown.current,
         further,
+        move,
         session: sess(round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
@@ -197,6 +202,7 @@ export default function AlphaStylist({
       }
       setSpread(answer.looks);
       setPicked(null);
+      explored.current = false;
       setRound((r) => r + 1);
       setStage("spread");
       toTop();
@@ -221,6 +227,9 @@ export default function AlphaStylist({
         memory: mem,
         shown: shown.current,
         base: look.pieces.map((p) => p.itemId).filter((id) => !rejected.has(id)),
+        // alpha-04: the server keeps all but two of these, or asks again.
+        anchor: look.pieces.map((p) => p.itemId),
+        move: "adjust",
         session: sess(round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
@@ -235,8 +244,8 @@ export default function AlphaStylist({
       } else {
         setNotice(
           answer.exhausted
-            ? "That is every new combination close to this look. Love this one, or take something out of “So far”."
-            : "Nothing in your closet fits everything you’ve said. Take something out of “So far” and try again.",
+            ? "That is every close variation of this look. Love this one, or try Something new."
+            : "Nothing close to this look fits everything you’ve said. Take something out of “So far”, or try Something new.",
         );
       }
     } catch (err) {
@@ -429,7 +438,7 @@ export default function AlphaStylist({
 
   const top = (
     <TopRow
-      title={stage === "spread" ? feeling.trim() || today.join(", ") : (look?.name ?? "")}
+      title={feeling.trim() || today.join(", ")}
       round={round}
       onStartOver={startOver}
     />
@@ -497,12 +506,13 @@ export default function AlphaStylist({
               data-testid="alpha-go"
               onClick={() => {
                 setLook(spread[picked]);
-                setRound((r) => r + 1);
+                if (!explored.current) setRound((r) => r + 1);
+                explored.current = true;
                 setStage("board");
                 toTop();
               }}
             >
-              Go with {spread[picked].level ? LEVEL_LABELS[spread[picked].level!] : "this one"}
+              Explore this outfit
             </button>
           )}
           <button type="button" className="btn-ghost flex-1" onClick={() => setSheet("cold")}>
@@ -540,6 +550,34 @@ export default function AlphaStylist({
     return (
       <div className="space-y-2.5">
         {top}
+        {/*
+          WHERE YOU ARE AND WHERE YOU CAME FROM (alpha-04). Dominik: "It
+          should always be clear where you're going and where you're coming
+          from." The header carries the brief; this line names the look being
+          explored, and the way back returns to the same three with the pick
+          kept — no model call, nothing lost.
+        */}
+        <div className="space-y-0.5" data-testid="alpha-exploring">
+          <p className="text-[15px] font-semibold leading-snug">
+            <span className="font-normal text-muted">Exploring: </span>
+            {look.name}
+          </p>
+          {spread.length > 0 && (
+            <button
+              type="button"
+              data-testid="alpha-back-to-three"
+              disabled={Boolean(busy)}
+              onClick={() => {
+                setSheet("none");
+                setStage("spread");
+                toTop();
+              }}
+              className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70"
+            >
+              ← Back to the three
+            </button>
+          )}
+        </div>
         {memoryRow}
         {shortfall && <Shortfall text={shortfall} />}
         {notice && <Notice text={notice} />}
@@ -573,38 +611,76 @@ export default function AlphaStylist({
           </p>
         )}
         <p className="text-[12px] text-muted">Tap a piece to keep, swap or drop it.</p>
-        {look.nudges.length > 0 && (
-          <div>
-            <p className="label">Or nudge the whole look</p>
-            {/* Wrapped: a closed set of at most four, every one on screen. */}
-            <div className="flex flex-wrap gap-2">
-              {look.nudges.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className="chip active:opacity-70"
-                  disabled={Boolean(busy)}
-                  onClick={() => {
-                    const entry: MemoryEntry = { kind: "nudge", value: n, label: NUDGE_LABELS[n] };
-                    const mem = [...memory.filter((m) => !(m.kind === "nudge" && m.value === n)), entry];
-                    setMemory(mem);
-                    void nextRound(mem);
-                  }}
-                >
-                  {NUDGE_LABELS[n]}
-                </button>
-              ))}
+        {/*
+          TWO WAYS ON, BOTH VISIBLE (alpha-04). Dominik: "Adjust is a signal for
+          'this but slightly different', while the other says 'ya roll the dice
+          again, but this I didn't like'." One button with a hidden menu would
+          make her discover the second meaning; two quiet buttons under the
+          one primary say both before the tap.
+        */}
+        <div className="space-y-2 pt-1">
+          <button
+            type="button"
+            className="btn-primary w-full"
+            data-testid="alpha-love"
+            disabled={Boolean(busy)}
+            onClick={() => setStage("yours")}
+          >
+            Love it, make it yours
+          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="text-center">
+              <button
+                type="button"
+                className="btn-ghost w-full"
+                data-testid="alpha-adjust"
+                disabled={Boolean(busy)}
+                onClick={() => setSheet("adjust")}
+              >
+                Adjust this one
+              </button>
+              <p className="mt-0.5 text-[11px] text-muted">One look · ~{lastMs.round}s</p>
+            </div>
+            <div className="text-center">
+              <button
+                type="button"
+                className="btn-ghost w-full"
+                data-testid="alpha-new"
+                disabled={Boolean(busy)}
+                onClick={() => setSheet("new")}
+              >
+                Something new
+              </button>
+              <p className="mt-0.5 text-[11px] text-muted">Three looks · ~{lastMs.spread}s</p>
             </div>
           </div>
-        )}
-        <div className="flex gap-2 pt-1">
-          <button type="button" className="btn-primary flex-1" disabled={Boolean(busy)} onClick={() => setStage("yours")}>
-            Love it
-          </button>
-          <button type="button" className="btn-ghost flex-1" disabled={Boolean(busy)} onClick={() => void nextRound()}>
-            Next round · ~{lastMs.round}s
-          </button>
         </div>
+        <AdjustSheet
+          open={sheet === "adjust"}
+          nudges={look.nudges}
+          onClose={() => setSheet("none")}
+          onGo={(entries) => {
+            setSheet("none");
+            // A nudge replaces the same nudge from earlier; a note adds.
+            const nudged = new Set(entries.filter((e) => e.kind === "nudge").map((e) => e.value));
+            const mem = [...memory.filter((m) => !(m.kind === "nudge" && nudged.has(m.value))), ...entries];
+            setMemory(mem);
+            void nextRound(mem);
+          }}
+        />
+        <ColdSheet
+          open={sheet === "new"}
+          onClose={() => setSheet("none")}
+          onGo={(entries) => {
+            setSheet("none");
+            // The look missed as a SET — its pieces stay available in other
+            // combinations. That is the difference from "Not this" on a piece.
+            const miss: MemoryEntry = { kind: "miss", value: lookSignature(look.pieces), label: `Not: ${look.name.slice(0, 32)}` };
+            const mem = [...memory, ...entries, miss];
+            setMemory(mem);
+            void askSpread(true, mem, "new");
+          }}
+        />
         {typeof sheet === "object" && (
           <PieceSheet
             piece={sheet.piece}
@@ -825,6 +901,65 @@ function Notice({ text }: { text: string }) {
 }
 
 
+/* --------------------------- 6 · adjust this one --------------------------- */
+
+function AdjustSheet({
+  open,
+  nudges,
+  onClose,
+  onGo,
+}: {
+  open: boolean;
+  nudges: NudgeId[];
+  onClose: () => void;
+  onGo: (entries: MemoryEntry[]) => void;
+}) {
+  const [picked, setPicked] = useState<NudgeId[]>([]);
+  const [note, setNote] = useState("");
+  const entries = (): MemoryEntry[] => [
+    ...picked.map((n): MemoryEntry => ({ kind: "nudge", value: n, label: NUDGE_LABELS[n] })),
+    ...(note.trim() ? [{ kind: "note" as const, value: note.trim().slice(0, 200), label: note.trim().slice(0, 40) }] : []),
+  ];
+  return (
+    <Sheet
+      open={open}
+      label="Adjust this look"
+      onClose={onClose}
+      head={
+        <div>
+          <p className="text-[17px] font-semibold">Adjust this look</p>
+          <p className="text-[13px] text-muted">We&apos;ll keep most of it and change a piece or two.</p>
+        </div>
+      }
+    >
+      <div className="space-y-3" data-testid="alpha-adjust-sheet">
+        {nudges.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {nudges.map((n) => {
+              const on = picked.includes(n);
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={on}
+                  className={`chip active:opacity-70 ${on ? PICKED_CHIP : ""}`}
+                  onClick={() => setPicked(on ? picked.filter((x) => x !== n) : [...picked, n])}
+                >
+                  {NUDGE_LABELS[n]}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <ShortText id="alpha-adjust-note" label="Or say it" value={note} placeholder="e.g. a lighter top" onChange={setNote} />
+        <button type="button" className="btn-block" data-testid="alpha-adjust-go" onClick={() => onGo(entries())}>
+          Show me the adjusted look
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 /* --------------------------- 3 · none of these --------------------------- */
 
 function ColdSheet({
@@ -843,7 +978,17 @@ function ColdSheet({
     ...(note.trim() ? [{ kind: "note" as const, value: note.trim().slice(0, 200), label: note.trim().slice(0, 40) }] : []),
   ];
   return (
-    <Sheet open={open} label="What's off?" onClose={onClose} head={<p className="text-[17px] font-semibold">What&apos;s off?</p>}>
+    <Sheet
+      open={open}
+      label="What was off? We'll try three new ones"
+      onClose={onClose}
+      head={
+        <div>
+          <p className="text-[17px] font-semibold">What was off?</p>
+          <p className="text-[13px] text-muted">We&apos;ll try three new ones.</p>
+        </div>
+      }
+    >
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {REASONS.map((r) => {
@@ -863,10 +1008,10 @@ function ColdSheet({
         </div>
         <ShortText id="alpha-cold-note" label="Or say it" value={note} placeholder="e.g. no jeans today" onChange={setNote} />
         <button type="button" className="btn-block" onClick={() => onGo(entries())}>
-          Try further away
+          Show three new ones
         </button>
         <button type="button" className="tap w-full text-center text-[13px] text-muted" onClick={() => onGo([])}>
-          Or skip, and we&apos;ll just go further
+          Skip, just show three new ones
         </button>
       </div>
     </Sheet>
@@ -1042,7 +1187,7 @@ function MakeItYours({
     <div className="space-y-2.5">
       <div className="flex min-h-11 items-center gap-2">
         <button type="button" onClick={onBack} className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70">
-          Back
+          ← Back to the look
         </button>
         <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">Make it yours</p>
         <span className="w-12" />
@@ -1133,7 +1278,7 @@ function Saved({
       <div className="flex min-h-11 items-center gap-2">
         <p className="flex-1 text-[15px] font-semibold">Saved</p>
         <button type="button" onClick={onDone} className="tap px-1 text-[13px] font-medium text-accent active:opacity-70">
-          Done
+          New outfit
         </button>
       </div>
       <div className="grid grid-cols-4 gap-1.5">
