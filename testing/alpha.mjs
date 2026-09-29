@@ -742,8 +742,8 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await sleep(300);
   const bText = await owner.getByTestId("alpha-board").innerText();
   check(
-    "alpha-06 B is the default: Save this look, then Swap a piece | More like this, then Show me three new looks",
-    /Save this look/.test(bText) && /Swap a piece/.test(bText) && /More like this · ~\d+s/.test(bText) && /Show me three new looks · ~\d+s/.test(bText) &&
+    "alpha-06 B is the default: Save this look, then Swap a piece | More like this, then Forget it, three different new looks",
+    /Save this look/.test(bText) && /Swap a piece/.test(bText) && /More like this · ~\d+s/.test(bText) && /Forget it, show me three different new looks · ~\d+s/.test(bText) &&
       (await owner.getByText("Change this look").count()) === 0,
     bText.replace(/\n/g, " | "),
   );
@@ -829,20 +829,6 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
       lastCatalogue.every((i) => i.category !== "shoes") && (await shoeTile()) === -1 && (await owner.getByTestId("alpha-empty-slot").count()) === 1,
     (await pieceNames()).join(" | "),
   );
-  // Three new looks keep it out too.
-  await owner.getByTestId("alpha-new").click();
-  await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
-  await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
-  const spreadTexts = await owner.getByTestId("alpha-spread-look").allInnerTexts();
-  check(
-    "alpha-07: Show me three new looks — none has shoes",
-    lastCatalogue.every((i) => i.category !== "shoes") && spreadTexts.length > 0 && spreadTexts.every((t) => !/boots|sneakers/i.test(t)),
-    spreadTexts.map((t) => t.replace(/\n/g, " ").slice(0, 60)).join(" || "),
-  );
-  await owner.getByTestId("alpha-spread-look").first().click();
-  await owner.getByRole("button", { name: "Explore this outfit" }).click();
-  await owner.getByTestId("alpha-empty-slot").waitFor({ timeout: 10000 });
-
   // Filling the empty tile lifts the constraint.
   await owner.getByTestId("alpha-empty-slot").click();
   await owner.getByTestId("alpha-add-sheet").waitFor({ timeout: 5000 });
@@ -858,8 +844,44 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
     (await shoeTile()) >= 0 && (await owner.getByTestId("alpha-empty-slot").count()) === 0 && !/No shoes/.test(await owner.getByTestId("alpha-memory").innerText().catch(() => "")),
   );
 
-  // Remove again, then down to one piece: the last one cannot go.
+  // Take them out again — then "Forget it" starts clean (Dominik, 10:57Z):
+  // the removal carries into More like this ONLY.
   await owner.getByTestId("alpha-piece").nth(await shoeTile()).click();
+  await owner.getByTestId("alpha-remove").click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-empty-slot").waitFor({ timeout: 5000 });
+  // The long link wraps inside 430px: no truncation, no sideways scroll.
+  const link = await owner.getByTestId("alpha-new").evaluate((el) => ({
+    text: el.innerText,
+    fits: el.scrollWidth <= el.clientWidth + 1,
+    right: el.getBoundingClientRect().right,
+    page: document.documentElement.scrollWidth,
+  }));
+  check(
+    "alpha-07: 'Forget it, show me three different new looks' wraps cleanly at 430px",
+    /Forget it, show me three different new looks · ~\d+s/.test(link.text.replace(/\n/g, " ")) && link.fits && link.right <= 430 && link.page <= 430,
+    JSON.stringify(link),
+  );
+  // Scrolled so the link clears the tab bar, which a plain scrollIntoView does not.
+  await owner.evaluate(() => window.scrollBy(0, 240));
+  await sleep(200);
+  await both3("a07-5-forget-link");
+  const beforeNew = upstream.length;
+  await owner.getByTestId("alpha-new").click();
+  await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
+  await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+  const newText = upstream.slice(beforeNew).map((r) => JSON.parse(r)).at(-1)?.messages?.[0]?.content?.[0]?.text ?? "";
+  check(
+    "alpha-07: three new looks do NOT carry the removal — shoes are back in the catalogue and the prompt is silent on them",
+    lastCatalogue.some((i) => i.category === "shoes") && !/No shoes in the look/.test(newText) && !/No shoes/.test(await owner.getByTestId("alpha-memory").innerText().catch(() => "")),
+  );
+  await owner.getByTestId("alpha-spread-look").first().click();
+  await owner.getByRole("button", { name: "Explore this outfit" }).click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  check("…so the board has no empty tile", (await owner.getByTestId("alpha-empty-slot").count()) === 0);
+
+  // Down to one piece: the last one cannot go.
+  await owner.getByTestId("alpha-piece").nth(Math.max(0, await shoeTile())).click();
   await owner.getByTestId("alpha-remove").click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await owner.getByTestId("alpha-swap-mode").click();
@@ -884,7 +906,7 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   const after = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
   check("alpha-07: Save works with empty slots — the look is what remains", after === before + 1 && Number(last.n) === onBoard && onBoard === 1, `${onBoard} on board, ${last?.n} saved`);
   const removes = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'look.remove'", args: [ownerId] })).rows[0].n);
-  check("alpha-07: each removal is a look.remove event (counts only)", removes === 3, `${removes}`);
+  check("alpha-07: each removal is a look.remove event (counts only)", removes === 4, `${removes}`);
   await owner.getByRole("button", { name: "New outfit" }).click();
   await owner.reload({ waitUntil: "networkidle" });
 }

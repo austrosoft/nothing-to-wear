@@ -708,7 +708,7 @@ export default function AlphaStylist({
             disabled={Boolean(busy)}
             onClick={() => setSheet("new")}
           >
-            Show me three new looks · ~{lastMs.spread}s
+            Forget it, show me three different new looks · ~{lastMs.spread}s
           </button>
         </div>
         <WhichPieceSheet
@@ -759,7 +759,15 @@ export default function AlphaStylist({
             // The look missed as a SET — its pieces stay available in other
             // combinations. That is the difference from "Not this" on a piece.
             const miss: MemoryEntry = { kind: "miss", value: lookSignature(look.pieces), label: `Not: ${look.name.slice(0, 32)}` };
-            const mem = [...memory, ...entries, miss];
+            // "Forget it" means forget it (alpha-07, Dominik): a piece she took
+            // out carries into More like this only. Three new looks start with
+            // every slot open again.
+            const removedHere = slotsRemoved(memory);
+            const mem = [
+              ...memory.filter((m) => !(m.kind === "no_category" && removedHere.has(m.value as OutfitSlot))),
+              ...entries,
+              miss,
+            ];
             setMemory(mem);
             void askSpread(true, mem, "new");
           }}
