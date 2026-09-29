@@ -50,8 +50,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * ---------------------------------------------------------------- */
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
-const untouched = git("diff", "--name-only", BASE_REF, "--", "src/components/StylistWorkbench.tsx", "src/app/api/style/route.ts").trim();
-check("StylistWorkbench and /api/style have no diff against the base", untouched === "", untouched);
+// StylistWorkbench is allowed one change: alpha-03 moved its `Thinking` into
+// components/Thinking.tsx so both stylists share it. The API route is not.
+const untouched = git("diff", "--name-only", BASE_REF, "--", "src/app/api/style/route.ts").trim();
+check("/api/style has no diff against the base", untouched === "", untouched);
 const stylistDiff = git("diff", "-U0", BASE_REF, "--", "src/lib/ai/stylist.ts")
   .split("\n")
   .filter((l) => /^[+-][^+-]/.test(l));
@@ -68,6 +70,8 @@ check(
  * ---------------------------------------------------------------- */
 
 let broken = false;
+/** Hold the model's answer this long, so the wait can be seen and measured. */
+let delayMs = 0;
 const upstream = [];
 function catalogueOf(text) {
   const items = [];
@@ -123,6 +127,9 @@ const stub = createServer((req, res) => {
       return;
     }
     const body = JSON.parse(raw);
+    return void setTimeout(() => respond(body), delayMs);
+  });
+  function respond(body) {
     res.end(
       JSON.stringify({
         id: "msg_stub",
@@ -135,7 +142,7 @@ const stub = createServer((req, res) => {
         usage: { input_tokens: 1, output_tokens: 1 },
       }),
     );
-  });
+  }
 });
 await new Promise((r) => stub.listen(STUB_PORT, "127.0.0.1", r));
 
@@ -275,6 +282,7 @@ const both = async (page, name) => {
   if (!SHOTS2) return;
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
+    await sleep(500);
     await page.screenshot({ path: `${SHOTS2}/${name}-${scheme}.png` });
   }
   await page.emulateMedia({ colorScheme: "light" });
@@ -347,9 +355,39 @@ check("…and stays on (stored)", (await acct(ownerId)).stylist_version === "alp
 check("no For control while nothing is tagged (wear-02: it would change nothing)", (await owner.getByTestId("wear-for").count()) === 0);
 
 await owner.getByRole("button", { name: "Cute", exact: true }).click();
-if (process.env.SHOTS) await owner.screenshot({ path: `${process.env.SHOTS}/1-ask.png` });
+const SHOTS = process.env.SHOTS;
+const both3 = async (name) => {
+  if (!SHOTS) return;
+  for (const scheme of ["light", "dark"]) {
+    await owner.emulateMedia({ colorScheme: scheme });
+    await sleep(500); // let transition-colors finish, or buttons shoot mid-fade
+    await owner.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
+  }
+  await owner.emulateMedia({ colorScheme: "light" });
+};
+await both3("a03-1-ask");
+
+/* alpha-03: one thing on screen while it works, and it visibly works. */
+delayMs = 4500;
 await owner.getByRole("button", { name: /Show me three/ }).click();
+await owner.getByTestId("alpha-waiting").waitFor({ timeout: 3000 }).catch(() => {});
+check("alpha-03: on submit the ask form is gone", (await owner.locator("#alpha-feeling").count()) === 0 && (await owner.getByRole("button", { name: /Show me three|Picking three/ }).count()) === 0);
+check("…and the waiting screen is the one thing there, echoing her request", await owner.getByTestId("alpha-waiting").isVisible().catch(() => false) && /Cute/.test(await owner.getByTestId("alpha-waiting").innerText().catch(() => "")));
+const secs = async () => Number((await owner.getByTestId("thinking-seconds").innerText().catch(() => "-1s")).replace("s", ""));
+const s1 = await secs();
+await sleep(2200);
+const s2 = await secs();
+check("…its counter climbs", s2 > s1 && s2 >= 2, `${s1}s → ${s2}s`);
+const waitBox = await owner.getByTestId("thinking").boundingBox().catch(() => null);
+check("…and it sits at the top, not below a form", Boolean(waitBox) && waitBox.y < 200, waitBox ? `top ${Math.round(waitBox.y)}px` : "missing");
+await both3("a03-2-waiting");
 await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 }).catch(() => {});
+delayMs = 0;
+const hint = owner.getByTestId("alpha-spread-hint");
+const hintBox = await hint.boundingBox().catch(() => null);
+check("alpha-03: after the answer, 'Tap the one closest…' is in the viewport", Boolean(hintBox) && hintBox.y >= 0 && hintBox.y + hintBox.height <= 932 && /Tap the one closest to what you want/.test(await hint.innerText()), hintBox ? `at ${Math.round(hintBox.y)}px` : "missing");
+check("…and no go button until one is picked (hidden, not greyed)", (await owner.getByTestId("alpha-go").count()) === 0);
+await both3("a03-3-unpicked");
 const spreadCards = await owner.getByTestId("alpha-spread-look").allInnerTexts();
 check("round 1 is a spread of three", spreadCards.length === 3, `${spreadCards.length}`);
 check("…ordered Familiar, Stretch, Wild card", /Familiar/i.test(spreadCards[0] ?? "") && /Stretch/i.test(spreadCards[1] ?? "") && /Wild card/i.test(spreadCards[2] ?? ""));
@@ -358,11 +396,13 @@ const spreadReq = JSON.parse(upstream.at(-1));
 check("the spread ran on the quick model", /sonnet/.test(spreadReq.model), spreadReq.model);
 
 const beforeWarmer = upstream.length;
-const SHOTS = process.env.SHOTS;
 const shot = async (n) => SHOTS && owner.screenshot({ path: `${SHOTS}/${n}.png` });
 await shot("2-spread");
 await owner.getByTestId("alpha-spread-look").nth(1).click();
-await owner.getByRole("button", { name: /Warmer: Stretch/ }).click();
+const goBox = await owner.getByTestId("alpha-go").boundingBox().catch(() => null);
+check("alpha-03: picking one brings the primary button, on screen", Boolean(goBox) && goBox.y + goBox.height <= 932 && /Go with Stretch/.test(await owner.getByTestId("alpha-go").innerText()), goBox ? `bottom ${Math.round(goBox.y + goBox.height)}px` : "missing");
+await both3("a03-4-picked");
+await owner.getByRole("button", { name: /Go with Stretch/ }).click();
 await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
 check("warmer opens the board on that look, no model call", upstream.length === beforeWarmer && (await owner.getByTestId("alpha-piece").count()) === 3);
 
@@ -377,7 +417,11 @@ const memoryText = await owner.getByTestId("alpha-memory").innerText().catch(() 
 check("the keep shows in the memory row", /Keep:/.test(memoryText), memoryText);
 
 const beforeRound = upstream.length;
+delayMs = 2500;
 await owner.getByRole("button", { name: /Next round/ }).click();
+await owner.getByTestId("alpha-waiting").waitFor({ timeout: 3000 }).catch(() => {});
+check("alpha-03: Next round replaces the board with the wait, at the top", (await owner.getByTestId("alpha-piece").count()) === 0 && ((await owner.getByTestId("thinking").boundingBox().catch(() => null))?.y ?? 999) < 200);
+delayMs = 0;
 await owner.waitForFunction(() => /Stub Look/.test(document.body.innerText) && !document.querySelector(".animate-pulse.opacity-60"), null, { timeout: 30000 }).catch(() => {});
 await sleep(500);
 const roundReq = upstream.slice(beforeRound).map((r) => JSON.parse(r)).at(-1);
@@ -434,7 +478,7 @@ check("Work: the memory row's first chip is the filter", /^SO FAR\s*Work/i.test(
 const lookCount = await owner.getByTestId("alpha-spread-look").count();
 check("Work: a spread came back", lookCount > 0, `${lookCount}`);
 await owner.getByTestId("alpha-spread-look").first().click();
-await owner.getByRole("button", { name: /Warmer:/ }).click();
+await owner.getByRole("button", { name: /Go with/ }).click();
 await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
 const swapRes = JSON.parse(
   (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "work", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,

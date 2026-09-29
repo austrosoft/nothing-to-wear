@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Sheet from "@/components/Sheet";
 import { ShortText } from "@/components/LongText";
+import Thinking, { LONG_STAGES } from "@/components/Thinking";
 import WearFor from "@/components/WearFor";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
@@ -48,6 +49,11 @@ class AlphaError extends Error {}
 /** Called from handlers only; module-level so the purity lint sees no render call. */
 const now = () => Date.now();
 
+/** Where the thing she is waiting for, or looking at, now lives. */
+const toTop = () => {
+  if (typeof window !== "undefined") window.scrollTo({ top: 0 });
+};
+
 export default function AlphaStylist({
   aiConfigured,
   boot,
@@ -62,7 +68,7 @@ export default function AlphaStylist({
   const [today, setToday] = useState<string[]>([]);
   const [wear, setWear] = useState<WearChoice>("any");
   const [memory, setMemory] = useState<MemoryEntry[]>([]);
-  const [busy, setBusy] = useState<"spread" | "round" | "save" | null>(null);
+  const [busy, setBusy] = useState<"spread" | "further" | "round" | "save" | null>(null);
   const [spread, setSpread] = useState<AlphaLook[]>([]);
   const [picked, setPicked] = useState<number | null>(null);
   const [look, setLook] = useState<AlphaLook | null>(null);
@@ -157,8 +163,9 @@ export default function AlphaStylist({
       sessionId.current = newStylistSessionId();
       savedOnce.current = false;
     }
-    setBusy("spread");
+    setBusy(further ? "further" : "spread");
     setNotice(null);
+    toTop();
     try {
       const answer = await call<AlphaAnswer>({
         action: "spread",
@@ -184,6 +191,7 @@ export default function AlphaStylist({
       setPicked(null);
       setRound((r) => r + 1);
       setStage("spread");
+      toTop();
     } catch (err) {
       fail(err);
     } finally {
@@ -195,6 +203,7 @@ export default function AlphaStylist({
     if (!look || busy) return;
     setBusy("round");
     setNotice(null);
+    toTop();
     const rejected = new Set(mem.filter((m) => m.kind === "reject").map((m) => m.value));
     try {
       const answer = await call<AlphaAnswer>({
@@ -214,6 +223,7 @@ export default function AlphaStylist({
         shown.current = [...shown.current, lookSignature(next.pieces)];
         setLook({ ...next, level: look.level });
         setRound((r) => r + 1);
+        toTop();
       } else {
         setNotice(
           answer.exhausted
@@ -278,7 +288,40 @@ export default function AlphaStylist({
     );
   }
 
+  /*
+   * THE WAIT REPLACES WHAT IT IS ABOUT TO REPLACE, at the top (alpha-03).
+   *
+   * Dominik: "You click and then nothing happens... Why are there two
+   * buttons?" A "Picking three…" button with a static card under it, near the
+   * bottom of a form that stayed up, read as a tap that missed. Now the form
+   * (or the looks, or the board) goes, and the one thing on screen is the
+   * wait: her request, a live seconds counter and captions that advance —
+   * the same component classic uses, so the two stylists feel the same.
+   */
+  const waiting =
+    busy === "spread" || busy === "further" || busy === "round" ? (
+      <Thinking
+        stages={LONG_STAGES}
+        blurb={
+          busy === "spread"
+            ? `Three looks, from familiar to a real risk. Usually about ${lastMs.spread} seconds.`
+            : busy === "further"
+              ? `Three new looks, further from the last ones. Usually about ${lastMs.spread} seconds.`
+              : `Changing what you asked and keeping the rest. Usually about ${lastMs.round} seconds.`
+        }
+      />
+    ) : null;
+
   /* ---------------------------- 1 · the feeling ---------------------------- */
+  if (stage === "ask" && waiting) {
+    return (
+      <div data-testid="alpha-waiting">
+        <p className="label mb-0">Dressing you for</p>
+        <p className="mt-1 text-[17px] font-semibold leading-snug">{request}</p>
+        {waiting}
+      </div>
+    );
+  }
   if (stage === "ask") {
     return (
       <form
@@ -352,9 +395,8 @@ export default function AlphaStylist({
           <WearFor value={wear} onChange={setWear} counts={boot.wearCounts} />
 
         <button className="btn-block" type="submit" disabled={Boolean(busy) || !request.trim()}>
-          {busy ? "Picking three…" : `Show me three · ~${lastMs.spread}s`}
+          Show me three · ~{lastMs.spread}s
         </button>
-        {busy && <Waiting seconds={lastMs.spread} what="Three looks, from familiar to a real risk." />}
       </form>
     );
   }
@@ -379,14 +421,18 @@ export default function AlphaStylist({
     return (
       <div className="space-y-2.5">
         {top}
+        {waiting ? <div data-testid="alpha-waiting">{waiting}</div> : (
+          <>
         {memoryRow}
         {shortfall && <Shortfall text={shortfall} />}
         {notice && <Notice text={notice} />}
         {wear !== "any" && wearGaps.length > 0 && <WearGaps wear={wear} gaps={wearGaps} />}
-        {busy ? (
-          <Waiting seconds={lastMs.spread} what="Moving further away from those three." />
-        ) : (
-          spread.map((l, i) => (
+        {spread.length > 0 && (
+          <p className="text-[14px] font-medium" data-testid="alpha-spread-hint">
+            Tap the one closest to what you want.
+          </p>
+        )}
+        {spread.map((l, i) => (
             <button
               key={lookSignature(l.pieces)}
               type="button"
@@ -409,27 +455,35 @@ export default function AlphaStylist({
               <p className="text-[14px] font-semibold leading-tight">{l.name}</p>
               <p className="text-[12px] leading-snug text-muted">{l.why}</p>
             </button>
-          ))
-        )}
-        {!busy && (
-          <div className="flex gap-2">
+          ))}
+        {/*
+          The go button is HIDDEN until a look is picked, not shown disabled.
+          A greyed button under three unpicked looks is the "I think I have to
+          click something, I have no idea" screen: it looks broken. The line
+          above the looks says what to do, and the button arrives, primary,
+          the moment she has done it.
+        */}
+        <div className="flex gap-2">
+          {picked !== null && spread[picked] && (
             <button
               type="button"
               className="btn-primary flex-1"
-              disabled={picked === null}
+              data-testid="alpha-go"
               onClick={() => {
-                if (picked === null) return;
                 setLook(spread[picked]);
                 setRound((r) => r + 1);
                 setStage("board");
+                toTop();
               }}
             >
-              {picked === null ? "Tap the warmest" : `Warmer: ${spread[picked].level ? LEVEL_LABELS[spread[picked].level!] : "this"}`}
+              Go with {spread[picked].level ? LEVEL_LABELS[spread[picked].level!] : "this one"}
             </button>
-            <button type="button" className="btn-ghost flex-1" onClick={() => setSheet("cold")}>
-              None of these
-            </button>
-          </div>
+          )}
+          <button type="button" className="btn-ghost flex-1" onClick={() => setSheet("cold")}>
+            None of these
+          </button>
+        </div>
+          </>
         )}
         <ColdSheet
           open={sheet === "cold"}
@@ -449,6 +503,14 @@ export default function AlphaStylist({
   if (stage === "board" && look) {
     const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
     const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
+    if (waiting) {
+      return (
+        <div className="space-y-2.5" data-testid="alpha-waiting">
+          {top}
+          {waiting}
+        </div>
+      );
+    }
     return (
       <div className="space-y-2.5">
         {top}
@@ -463,7 +525,7 @@ export default function AlphaStylist({
         {/* Two across is big enough to judge; past four pieces that pushes Love it
             off the screen, so three across. */}
         <div
-          className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"} ${busy ? "animate-pulse opacity-60" : ""}`}
+          className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
         >
           {look.pieces.map((p) => (
             <button
@@ -509,7 +571,6 @@ export default function AlphaStylist({
             </div>
           </div>
         )}
-        {busy && <Waiting seconds={lastMs.round} what="Staying close to this one." />}
         <div className="flex gap-2 pt-1">
           <button type="button" className="btn-primary flex-1" disabled={Boolean(busy)} onClick={() => setStage("yours")}>
             Love it
@@ -737,16 +798,6 @@ function Notice({ text }: { text: string }) {
   return <p className="card px-3 py-2.5 text-[13px] leading-relaxed">{text}</p>;
 }
 
-function Waiting({ seconds, what }: { seconds: number; what: string }) {
-  return (
-    <div className="card flex items-center gap-2 px-3 py-2.5" role="status" aria-live="polite">
-      <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />
-      <p className="text-[13px]">
-        {what} <span className="text-muted">About {seconds}s.</span>
-      </p>
-    </div>
-  );
-}
 
 /* --------------------------- 3 · none of these --------------------------- */
 
