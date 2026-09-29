@@ -5,7 +5,13 @@
  * in the whole server.
  */
 import type { BoardItem } from "@/lib/render/types";
-import { WEAR_FILTERS, WEAR_TYPE_LABELS, type OutfitSlot, type WearFilter } from "@/lib/taxonomy";
+import {
+  WEAR_FILTER_LABELS,
+  WEAR_FILTERS,
+  type OutfitSlot,
+  type WearCounts,
+  type WearFilter,
+} from "@/lib/taxonomy";
 
 /** Round 1's spread, from close to what she wears to a real risk. */
 export const ALPHA_LEVELS = ["familiar", "stretch", "wild"] as const;
@@ -23,11 +29,7 @@ export const LEVEL_LABELS: Record<AlphaLevel, string> = {
  */
 export const WEAR_CHOICES = WEAR_FILTERS;
 export type WearChoice = WearFilter;
-export const WEAR_CHOICE_LABELS: Record<WearChoice, string> = {
-  any: "Any",
-  work: WEAR_TYPE_LABELS.work,
-  non_work: WEAR_TYPE_LABELS.non_work,
-};
+export const WEAR_CHOICE_LABELS: Record<WearChoice, string> = WEAR_FILTER_LABELS;
 
 /**
  * Nudges on the whole look. Each is offered only when her closet — after the
@@ -131,7 +133,7 @@ export interface AlphaBoot {
   spreadSeconds: number;
   roundSeconds: number;
   /** What each wear chip admits, for its count. */
-  wearCounts: Record<WearChoice, number>;
+  wearCounts: WearCounts;
 }
 
 /** The same set of garments is the same look, whatever order they came in. */

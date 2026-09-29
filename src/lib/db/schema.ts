@@ -238,10 +238,17 @@ export const items = sqliteTable(
     labelAttempts: integer("label_attempts").notNull().default(0),
     labelTriedAt: integer("label_tried_at"),
     /**
-     * "work" | "non_work" | "anytime" | null — what she wears it FOR. Null is
-     * "she hasn't said", never a default. Hers only; see migration 015.
+     * "work" | "non_work" | "anytime" — what she wears it FOR. Always written
+     * since migration 019: a new garment is 'anytime'. The column stays
+     * nullable only because SQLite cannot tighten one in place.
      */
     wearType: text("wear_type"),
+    /**
+     * 'her' | 'default' — who chose `wear_type`. 'default' is the app's
+     * Anytime, written because nothing else had; 'her' is the form or Select
+     * mode. Migration 019. Nothing but a person moves it to 'her'.
+     */
+    wearTypeSource: text("wear_type_source"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**

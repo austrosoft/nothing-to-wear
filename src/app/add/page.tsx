@@ -14,7 +14,7 @@ import { describeFile, log, logOnce, PAGE_ID } from "@/lib/debug";
 import { VERSION } from "@/lib/version";
 import DiagnosticsCard from "@/components/DiagnosticsCard";
 import type { GarmentAnalysis } from "@/lib/ai/schemas";
-import type { Category, Season } from "@/lib/taxonomy";
+import { DEFAULT_WEAR_TYPE, type Category, type Season } from "@/lib/taxonomy";
 
 /**
  * Capture-first. Cataloguing a wardrobe means doing this forty times in a row,
@@ -1267,7 +1267,9 @@ function toFormValues(a: GarmentAnalysis): ItemFormValues {
     status: "owned",
     notes: "",
     styleDescription: a.styleDescription,
-    // Never from the model: what a garment is FOR is hers to say.
-    wearType: "",
+    // Never from the model: what a garment is FOR is hers to say. Until she
+    // changes it, it is the app's Anytime and is not sent.
+    wearType: DEFAULT_WEAR_TYPE,
+    wearTypeChosen: false,
   };
 }

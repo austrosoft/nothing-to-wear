@@ -344,7 +344,7 @@ await sw.click();
 await owner.getByText("How do you want to feel?").waitFor({ timeout: 20000 }).catch(() => {});
 check("switching on shows the alpha's first screen", await owner.getByText("How do you want to feel?").isVisible());
 check("…and stays on (stored)", (await acct(ownerId)).stylist_version === "alpha");
-check("the Any · Work · Non-work chips are on the first screen", /Any · 7/.test(await owner.getByTestId("alpha-wear").innerText().catch(() => "")));
+check("no For control while nothing is tagged (wear-02: it would change nothing)", (await owner.getByTestId("wear-for").count()) === 0);
 
 await owner.getByRole("button", { name: "Cute", exact: true }).click();
 if (process.env.SHOTS) await owner.screenshot({ path: `${process.env.SHOTS}/1-ask.png` });
@@ -404,19 +404,25 @@ check("the saved screen says rounds and time", /3 rounds/.test(await owner.getBy
 
 const idByName = async (name) =>
   (await db.execute({ sql: "select id from items where account_id = ? and name = ?", args: [ownerId, name] })).rows[0].id;
+// Since migration 019 an untagged garment is Anytime, so the pieces kept OUT
+// of Work have to be tagged Not for work to stay out.
 const WORK = ["Navy tee", "White shirt", "Grey jeans"];
 const ANYTIME = ["White sneakers"];
+const NOT_WORK = ["Burgundy knit", "Green skirt", "Tan boots"];
 const workIds = await Promise.all(WORK.map(idByName));
 const anyIds = await Promise.all(ANYTIME.map(idByName));
+const notWorkIds = await Promise.all(NOT_WORK.map(idByName));
 await api(owner, "/api/items/wear-type", { ids: workIds, wearType: "work" });
 await api(owner, "/api/items/wear-type", { ids: anyIds, wearType: "anytime" });
+await api(owner, "/api/items/wear-type", { ids: notWorkIds, wearType: "non_work" });
 const admitted = new Set([...workIds, ...anyIds]);
 
 await owner.getByRole("button", { name: "Done" }).click();
 await owner.reload({ waitUntil: "networkidle" });
-const chips = await owner.getByTestId("alpha-wear").innerText();
-check("wear chips count Work as work + anytime", /Work · 4/.test(chips) && /Non-work · 1/.test(chips), chips.replace(/\n/g, " "));
-await owner.getByRole("button", { name: /^Work ·/ }).click();
+const forControl = owner.getByTestId("wear-for");
+const chips = (await forControl.getByRole("radio").allInnerTexts()).join("|");
+check("the For control offers Anything | Work | Not work once she has tagged", chips === "Anything|Work|Not work", chips);
+await forControl.locator('[data-value="work"]').click();
 await owner.getByRole("button", { name: "Sharp", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
 await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 }).catch(() => {});
@@ -437,17 +443,20 @@ check("Work: swap candidates are work + anytime only", swapRes.ok && swapRes.dat
 const anySwaps = JSON.parse(
   (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "any", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
 );
-check("…while Any offers the untagged top too (negative control)", anySwaps.data.some((p) => !admitted.has(p.itemId)));
+check("…while Any offers the not-for-work top too (negative control)", anySwaps.data.some((p) => !admitted.has(p.itemId)));
 const nudgeText = await owner.locator("body").innerText();
-check("Work: no nudge a filtered-out piece would need (only one other shoe is untagged → no Swap the shoes)", !/Swap the shoes/.test(nudgeText));
+check("Work: no nudge a filtered-out piece would need (the other shoe is not for work → no Swap the shoes)", !/Swap the shoes/.test(nudgeText));
 
+// Not work with no top: tag the one not-for-work top Work only.
+await api(owner, "/api/items/wear-type", { ids: [await idByName("Burgundy knit")], wearType: "work" });
 await owner.getByRole("button", { name: "Start over" }).click();
-await owner.getByRole("button", { name: /^Non-work ·/ }).click();
+await owner.reload({ waitUntil: "networkidle" });
+await owner.getByTestId("wear-for").locator('[data-value="non_work"]').click();
 await owner.getByRole("button", { name: "Cosy", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
 await owner.getByTestId("alpha-wear-gaps").waitFor({ timeout: 30000 }).catch(() => {});
 const gaps = await owner.getByTestId("alpha-wear-gaps").innerText().catch(() => "");
-check("Non-work with no tops or bottoms tagged: it says so and links to Select", /No non-work top or bottom tagged yet/i.test(gaps) && (await owner.locator('[data-testid="alpha-wear-gaps"] a[href^="/closet?select=1"]').count()) === 1, gaps.replace(/\n/g, " "));
+check("Not work with no top: it says so and links to Select", /No top for outside work yet/i.test(gaps) && (await owner.locator('[data-testid="alpha-wear-gaps"] a[href^="/closet?select=1"]').count()) === 1, gaps.replace(/\n/g, " "));
 
 // Abandonment arrives by sendBeacon, which the browser delivers when it likes.
 let events = {};

@@ -55,7 +55,10 @@ export const ItemWriteSchema = z.object({
   care: z.string().max(500).nullish(),
   styleDescription: z.string().max(2000).nullish(),
   primaryImageId: z.string().nullish(),
-  /** Hers alone. Null clears it back to "not said". */
+  /**
+   * Present only when she changed it — its presence is what marks
+   * `wear_type_source = 'her'`. Null resets to the app's Anytime (019).
+   */
   wearType: z.enum([...WEAR_TYPES]).nullish(),
   /** Cleared to 0 the moment a human confirms the AI's guesses. */
   aiGenerated: z.number().int().min(0).max(1).optional(),
