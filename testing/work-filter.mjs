@@ -13,7 +13,8 @@
  *            distinguishable from her answer (wear_type_source, migration 019);
  *            saving the form untouched does not make it hers. The UI is three
  *            quiet controls: a segmented control under Name, the stylist's
- *            segmented "For" (absent until she has tagged something), and
+ *            segmented "For" (always shown; an option greys out until she has
+ *            tagged something for it — wear-03), and
  *            Select as a header action with a two-decision bar, Reset and Undo.
  * stylist-05 Work is a HARD filter: the catalogue the model sees holds only
  *            work + anytime; an answer naming anything else is rejected and
@@ -220,7 +221,21 @@ await page.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
 // its loading state past the default wait, and the question here is only
 // whether the rendered page carries the control.
 await page.locator("#vibe").waitFor({ state: "attached", timeout: 60000 });
-check("the stylist shows NO For control while nothing is tagged", (await page.getByTestId("wear-for").count()) === 0);
+// wear-03: hidden read as removed, so it is always there, greyed where it cannot act.
+{
+  const wf = page.getByTestId("wear-for");
+  check("an untagged closet STILL shows the For control", (await wf.count()) === 1);
+  check(
+    "…with Work and Not work disabled and Anything on",
+    (await wf.locator('[data-value="work"]').isDisabled()) &&
+      (await wf.locator('[data-value="non_work"]').isDisabled()) &&
+      !(await wf.locator('[data-value="any"]').isDisabled()) &&
+      (await wf.locator('[aria-checked="true"]').getAttribute("data-value")) === "any",
+  );
+  const hint = wf.getByTestId("wear-for-hint");
+  check("…and a line that says why, and links to Select mode", /Everything is Anytime for now/.test(await hint.innerText()) && (await hint.getAttribute("href")) === "/closet?select=1");
+  check("…whose link is a real tap target", (await hint.evaluate((e) => e.getBoundingClientRect().height)) >= 44);
+}
 
 // Select mode is a HEADER action, driven through the screen: "Zadig" → Select → Select all → Work only.
 await page.goto(`${BASE}/closet?q=Zadig`);
@@ -261,6 +276,17 @@ await page.getByRole("button", { name: /^Select all 1$/ }).click();
 await page.getByTestId("select-bar").getByRole("button", { name: "Reset to Anytime" }).click();
 check("Reset to Anytime returns a garment to the DEFAULT", (await wearIs(U2, "anytime", "default")) === true, `${await wearOf(U2)}/${await sourceOf(U2)}`);
 
+// Work tagged, nothing Not for work yet: only that option greys out, and the line names it.
+await page.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+{
+  const wf = page.getByTestId("wear-for");
+  await wf.waitFor({ timeout: 60000 });
+  check(
+    "with only Work tagged, Work is enabled and Not work is still greyed",
+    !(await wf.locator('[data-value="work"]').isDisabled()) && (await wf.locator('[data-value="non_work"]').isDisabled()),
+  );
+  check("…and the line names only the missing one", /^Tag pieces Not for work in your Closet to use it\.$/.test((await wf.getByTestId("wear-for-hint").innerText()).trim()));
+}
 await api("/api/items/wear-type", { ids: [A1, A2], wearType: "anytime" });
 await api("/api/items/wear-type", { ids: [N1, N2], wearType: "non_work" });
 const stranger = await api("/api/items/wear-type", { ids: ["notmygarment"], wearType: "work" });
@@ -345,8 +371,9 @@ await page.goto(`${BASE}/stylist`);
 const forControl = page.getByTestId("wear-for");
 await forControl.waitFor({ timeout: 60000 }); // a cold /stylist compile can exceed the default
 const opts = (await forControl.getByRole("radio").allInnerTexts()).join("|");
-check("once she has tagged, the For control appears: Anything | Work | Not work", opts === "Anything|Work|Not work", opts);
+check("once she has tagged, the For control offers Anything | Work | Not work", opts === "Anything|Work|Not work", opts);
 check("…it defaults to Anything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
+check("…both options live, and the line gone", (await forControl.getByRole("radio").evaluateAll((els) => els.every((e) => !e.disabled))) && (await forControl.getByTestId("wear-for-hint").count()) === 0);
 const [forTop, exTop] = await Promise.all([
   page.getByTestId("wear-for").evaluate((e) => e.getBoundingClientRect().top),
   page.getByRole("button", { name: "Dress me" }).evaluate((e) => e.getBoundingClientRect().top),

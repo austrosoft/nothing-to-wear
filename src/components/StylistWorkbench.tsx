@@ -374,7 +374,7 @@ export default function StylistWorkbench({
 
           {/* A hard filter she states, not a hint — see `suggestOutfits` — and
               it stays set across every rerun of the brief. See WearFor for why
-              it is a select and why it is often absent. */}
+              it is segmented and why an option can be greyed out. */}
           <WearFor value={wear} onChange={setWear} counts={wearCounts} disabled={Boolean(loading)} />
 
           {/* Wrapped, not a scroll-row. These examples are how someone who has

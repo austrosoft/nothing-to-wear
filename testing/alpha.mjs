@@ -352,7 +352,11 @@ await sw.click();
 await owner.getByText("How do you want to feel?").waitFor({ timeout: 20000 }).catch(() => {});
 check("switching on shows the alpha's first screen", await owner.getByText("How do you want to feel?").isVisible());
 check("…and stays on (stored)", (await acct(ownerId)).stylist_version === "alpha");
-check("no For control while nothing is tagged (wear-02: it would change nothing)", (await owner.getByTestId("wear-for").count()) === 0);
+check(
+  "the For control is there with nothing tagged, Work and Not work greyed (wear-03)",
+  (await owner.getByTestId("wear-for").count()) === 1 &&
+    (await owner.getByTestId("wear-for").locator('[data-value="work"]').isDisabled()),
+);
 
 await owner.getByRole("button", { name: "Cute", exact: true }).click();
 const SHOTS = process.env.SHOTS;
