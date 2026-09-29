@@ -691,3 +691,8 @@ truncates. Deployed after 5m47s idle; clean boot, no 5xx.
 
 **Builder 3 is idle.** Next, when specced: the new stylist adopts wear-02's
 segmented "For" control. Watcher is session_01WVVTV83u9JZ1CnDdncpPYT.
+
+### B3 · 2026-09-29 07:22Z — alpha-03 approved, holding for wear-03
+- Dominik OK'd alpha-03 v3 (07:19). Design review recorded in CLAUDE.md.
+- Watcher rule: no PushNotification, no direct messages to Dominik; everything via watcher trigger.
+- Sequence: B2 ships wear-03 first → watcher go → merge epic-bell, alpha.mjs + check green, main idle 5+ min → deploy → trigger watcher with commit + deploy id.
