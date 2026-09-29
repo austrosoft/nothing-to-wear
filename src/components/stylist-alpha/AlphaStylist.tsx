@@ -536,7 +536,7 @@ export default function AlphaStylist({
           </div>
         ))}
         <button type="button" className="btn-ghost w-full" data-testid="alpha-none" onClick={() => setSheet("cold")}>
-          None of these
+          None of these, try again
         </button>
           </>
         )}

@@ -506,10 +506,18 @@ await shot("2-spread");
   const noneBox = await owner.getByTestId("alpha-none").boundingBox();
   const lastCard = await cards.nth(2).boundingBox();
   check("alpha-08: None of these sits after all three, alone", noneBox.y > lastCard.y + lastCard.height && noneBox.width > 380);
+  // alpha-08b: the label says what it does, on ONE line at 430px.
+  const none = await owner.getByTestId("alpha-none").evaluate((el) => ({
+    text: el.innerText.trim(),
+    fits: el.scrollWidth <= el.clientWidth + 1,
+    height: el.getBoundingClientRect().height,
+  }));
+  check("alpha-08b: 'None of these, try again' on one line", none.text === "None of these, try again" && none.fits && none.height < 56, JSON.stringify(none));
   await owner.getByTestId("alpha-none").scrollIntoViewIfNeeded();
   await owner.evaluate(() => window.scrollBy(0, 200));
   await sleep(200);
   await both3("a08-3-bottom");
+  await both3("a08-4-bottom");
   await owner.evaluate(() => window.scrollTo(0, 0));
 }
 await owner.getByTestId("alpha-spread-look").nth(1).click();
