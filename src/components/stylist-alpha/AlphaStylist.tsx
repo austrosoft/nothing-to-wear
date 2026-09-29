@@ -10,7 +10,7 @@ import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import { WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
-  LEVEL_LABELS,
+  levelLabel,
   NUDGE_LABELS,
   REASONS,
   REASON_LABELS,
@@ -479,7 +479,7 @@ export default function AlphaStylist({
               }`}
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                {l.level && <LevelTag level={l.level} />}
+                {l.level && <LevelTag look={l} />}
                 {l.newPairing && <NewPairing />}
               </div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -583,7 +583,7 @@ export default function AlphaStylist({
         {notice && <Notice text={notice} />}
         {wear !== "any" && wearGaps.length > 0 && <WearGaps wear={wear} gaps={wearGaps} />}
         <div className="flex flex-wrap items-center gap-1.5">
-          {look.level && <LevelTag level={look.level} />}
+          {look.level && <LevelTag look={look} />}
           {look.newPairing && <NewPairing />}
         </div>
         {/* Two across is big enough to judge; past four pieces that pushes Love it
@@ -796,7 +796,10 @@ function MemoryRow({
   );
 }
 
-function LevelTag({ level }: { level: keyof typeof LEVEL_LABELS }) {
+/** "Familiar" only when a saved outfit proves it; otherwise the same look is
+ *  "Safe" (alpha-05, levelLabel). */
+function LevelTag({ look }: { look: AlphaLook }) {
+  const level = look.level!;
   const tone =
     level === "familiar"
       ? "text-accent bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
@@ -806,7 +809,7 @@ function LevelTag({ level }: { level: keyof typeof LEVEL_LABELS }) {
         : "text-ink bg-sunk";
   return (
     <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tone}`}>
-      {LEVEL_LABELS[level]}
+      {levelLabel(look)}
     </span>
   );
 }

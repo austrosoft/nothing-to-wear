@@ -430,10 +430,11 @@ check("…and no go button until one is picked (hidden, not greyed)", (await own
 await both3("a03-3-unpicked");
 const spreadCards = await owner.getByTestId("alpha-spread-look").allInnerTexts();
 check("round 1 is a spread of three", spreadCards.length === 3, `${spreadCards.length}`);
-check("…ordered Safe, Bolder, Wild card (alpha-05)", /^Safe/i.test(spreadCards[0] ?? "") && /^Bolder/i.test(spreadCards[1] ?? "") && /^Wild card/i.test(spreadCards[2] ?? ""), spreadCards.map((c) => c.split("\n")[0]).join(" | "));
-await both3("a05-1-pick");
+// alpha-05: nothing saved, so nothing can be PROVEN familiar — the safe look reads Safe.
+check("…ordered Safe, Stretch, Wild card with nothing saved (alpha-05)", /^Safe/i.test(spreadCards[0] ?? "") && /^Stretch/i.test(spreadCards[1] ?? "") && /^Wild card/i.test(spreadCards[2] ?? ""), spreadCards.map((c) => c.split("\n")[0]).join(" | "));
+await both3("a05-1-safe");
 check("…and no 'Familiar' anywhere on the pick screen", !/familiar/i.test(await owner.locator("body").innerText()));
-check("…and no New pairing badge with nothing saved: every pairing is new, so it says nothing", (await owner.getByTestId("alpha-new-pairing").count()) === 0);
+check("…with the New pairing badge (nothing saved yet)", (await owner.getByTestId("alpha-new-pairing").count()) === 3);
 const spreadReq = JSON.parse(upstream.at(-1));
 check("the spread ran on the quick model", /sonnet/.test(spreadReq.model), spreadReq.model);
 
@@ -531,25 +532,19 @@ await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {
 const outfitsAfter = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 check("save writes one outfit, to the same table classic uses", outfitsAfter === outfitsBefore + 1, `${outfitsBefore} → ${outfitsAfter}`);
 await shot("8-saved");
-// alpha-05: "New pairing" appears only once there is a history to be new
-// against — NEW_PAIRING_MIN_SAVED (5) saved outfits. The walk above saved one.
+// alpha-05: "Familiar" is EARNED — a saved outfit sharing two main pieces.
+// Save every top+bottom of this closet, so any look proves out, then ask again.
 {
   const ownItems = (await db.execute({ sql: "select id, category from items where account_id = ?", args: [ownerId] })).rows;
-  const t0 = ownItems.find((i) => i.category === "top");
-  const b0 = ownItems.find((i) => i.category === "bottom");
-  const saveOne = (n) =>
-    api(owner, "/api/outfits", { name: `b3-threshold ${n}`, pieces: [{ itemId: t0.id, slot: "top" }, { itemId: b0.id, slot: "bottom" }] });
-  const saved = async () => Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
-  const badges = async () => {
-    const r = JSON.parse((await api(owner, "/api/stylist-alpha", { action: "spread", request: "b3 threshold", wear: "any", memory: [], shown: [] })).text);
-    return r.data.looks.map((l) => l.newPairing);
-  };
-  while ((await saved()) < 4) await saveOne(await saved());
-  const at4 = await badges();
-  check("alpha-05: 4 saved outfits — no New pairing badge on any look", at4.length > 0 && at4.every((b) => b === false), `${await saved()} saved, ${JSON.stringify(at4)}`);
-  await saveOne(5);
-  const at5 = await badges();
-  check("alpha-05: 5 saved — the badge comes back where the pairing really is new", at5.some((b) => b === true), `${await saved()} saved, ${JSON.stringify(at5)}`);
+  const tops = ownItems.filter((i) => i.category === "top");
+  const bottoms = ownItems.filter((i) => i.category === "bottom");
+  for (const t of tops)
+    for (const b of bottoms)
+      await api(owner, "/api/outfits", { name: `b3-history ${t.id}`, pieces: [{ itemId: t.id, slot: "top" }, { itemId: b.id, slot: "bottom" }] });
+  const r = JSON.parse((await api(owner, "/api/stylist-alpha", { action: "spread", request: "b3 history", wear: "any", memory: [], shown: [] })).text);
+  const fam = r.data.looks.find((l) => l.level === "familiar");
+  check("alpha-05: a saved outfit sharing two main pieces makes the safe look verified", fam?.verifiedFamiliar === true, JSON.stringify(r.data.looks.map((l) => [l.level, l.verifiedFamiliar, l.newPairing])));
+  check("…and no card is both verified and New pairing", r.data.looks.every((l) => !(l.verifiedFamiliar && l.newPairing)));
 }
 check("the saved screen says rounds and time", /3 rounds/.test(await owner.getByTestId("alpha-saved").innerText()));
 
@@ -573,6 +568,19 @@ await api(owner, "/api/items/wear-type", { ids: notWorkIds, wearType: "non_work"
 const admitted = new Set([...workIds, ...anyIds]);
 
 await owner.getByRole("button", { name: "New outfit" }).click();
+await owner.reload({ waitUntil: "networkidle" }); // a fresh ask: "Cute" is a toggle and may still be on
+await owner.getByRole("button", { name: "Cute", exact: true }).click();
+await owner.getByRole("button", { name: /Show me three/ }).click();
+await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 }).catch(() => {});
+await sleep(400);
+const famCards = await owner.getByTestId("alpha-spread-look").allInnerTexts();
+check("alpha-05: with a matching saved outfit the safe look reads Familiar", /^Familiar/i.test(famCards[0] ?? ""), famCards.map((c) => c.split("\n")[0]).join(" | "));
+check(
+  "…and the Familiar card carries no New pairing badge",
+  (await owner.getByTestId("alpha-spread-look").first().getByTestId("alpha-new-pairing").count()) === 0,
+);
+await both3("a05-2-familiar");
+await owner.getByRole("button", { name: "Start over" }).click();
 await owner.reload({ waitUntil: "networkidle" });
 const forControl = owner.getByTestId("wear-for");
 const chips = (await forControl.getByRole("radio").allInnerTexts()).join("|");

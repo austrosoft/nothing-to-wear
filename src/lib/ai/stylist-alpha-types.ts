@@ -17,11 +17,8 @@ import {
 export const ALPHA_LEVELS = ["familiar", "stretch", "wild"] as const;
 export type AlphaLevel = (typeof ALPHA_LEVELS)[number];
 export const LEVEL_LABELS: Record<AlphaLevel, string> = {
-  /* alpha-05: the ids stay familiar/stretch/wild so stylist_events and the
-     history stay comparable; the WORDS describe the look, not her history.
-     "Familiar" claimed to know what she wears from one saved outfit. */
-  familiar: "Safe",
-  stretch: "Bolder",
+  familiar: "Familiar",
+  stretch: "Stretch",
   wild: "Wild card",
 };
 
@@ -116,8 +113,13 @@ export interface AlphaLook {
   /** Which of her asks gave way, in one sentence, or null. */
   gaveWay: string | null;
   pieces: AlphaPiece[];
-  /** No saved outfit has ever held these main pieces together. */
+  /** No saved outfit has ever held these main pieces together. Never true
+   *  on a verified-familiar look. */
   newPairing: boolean;
+  /** A saved outfit shares at least two of its main pieces. Level-free, so it
+   *  survives an adjusted round, which keeps the level it came from; the
+   *  screen says "Familiar" only for level familiar AND this (alpha-05). */
+  verifiedFamiliar: boolean;
   /** Up to four, each one the closet can satisfy. */
   nudges: NudgeId[];
 }
@@ -148,4 +150,54 @@ export function lookSignature(pieces: { itemId: string }[]): string {
     .map((p) => p.itemId)
     .sort()
     .join("+");
+}
+
+/* ------------------------------------------------------------------ *
+ * What is new to her, and what is really familiar — computed, never guessed
+ * ------------------------------------------------------------------ */
+
+/** The pieces a pairing is judged on. Bags, shoes and jewellery do not make
+ *  two outfits "the same kind of thing". */
+export const CORE_SLOTS: ReadonlySet<OutfitSlot> = new Set(["top", "bottom", "dress", "outerwear"]);
+
+/** Every unordered pair of main pieces in a look, as "a+b" with a < b. */
+export function corePairs(pieces: { itemId: string; slot: OutfitSlot }[]): string[] {
+  const core = pieces.filter((p) => CORE_SLOTS.has(p.slot)).map((p) => p.itemId).sort();
+  const pairs: string[] = [];
+  for (let i = 0; i < core.length; i++) for (let j = i + 1; j < core.length; j++) pairs.push(`${core[i]}+${core[j]}`);
+  return pairs;
+}
+
+/** Some pair of main pieces here has never been saved together. */
+export function isNewPairing(pieces: { itemId: string; slot: OutfitSlot }[], saved: ReadonlySet<string>): boolean {
+  return corePairs(pieces).some((p) => !saved.has(p));
+}
+
+/**
+ * The look shares at least two main pieces with an outfit she has saved (or
+ * worn — a wearing is of a saved outfit). Dominik: "if there's nothing
+ * familiar, how are you figuring out it is familiar?" The model's level is a
+ * guess about the look; this is the evidence the word "Familiar" needs.
+ * Two pieces in one saved outfit is exactly one saved pair, so it reads the
+ * same pair data isNewPairing does.
+ */
+export function isVerifiedFamiliar(pieces: { itemId: string; slot: OutfitSlot }[], saved: ReadonlySet<string>): boolean {
+  return corePairs(pieces).some((p) => saved.has(p));
+}
+
+/** The two flags a card carries. "Familiar" and "New pairing" never share a
+ *  card: once a look is proven familiar, calling it new would contradict it. */
+export function pairingFlags(
+  pieces: { itemId: string; slot: OutfitSlot }[],
+  saved: ReadonlySet<string>,
+): { verifiedFamiliar: boolean; newPairing: boolean } {
+  const verifiedFamiliar = isVerifiedFamiliar(pieces, saved);
+  return { verifiedFamiliar, newPairing: !verifiedFamiliar && isNewPairing(pieces, saved) };
+}
+
+/** What the level tag says. An unproven familiar look is only "Safe". */
+export function levelLabel(look: { level: AlphaLevel | null; verifiedFamiliar: boolean }): string | null {
+  if (!look.level) return null;
+  if (look.level === "familiar" && !look.verifiedFamiliar) return "Safe";
+  return LEVEL_LABELS[look.level];
 }
