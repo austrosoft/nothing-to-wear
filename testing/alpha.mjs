@@ -545,6 +545,34 @@ const classicEvents = Number((await db.execute({ sql: "select count(*) n from st
 check("…and none of B's classic calls were tagged alpha", classicEvents === 0);
 
 /* ---------------------------------------------------------------- *
+ * alpha-03: a clip of the wait, because a still cannot show motion.
+ * VIDEO=<dir> to record; skipped otherwise.
+ * ---------------------------------------------------------------- */
+
+if (process.env.VIDEO) {
+  const vctx = await browser.newContext({
+    viewport: { width: 430, height: 932 },
+    colorScheme: "dark",
+    storageState: await oc.storageState(),
+    recordVideo: { dir: process.env.VIDEO, size: { width: 430, height: 932 } },
+  });
+  const vp = await vctx.newPage();
+  await vp.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await vp.getByRole("button", { name: "Interesting", exact: true }).click().catch(() => {});
+  await sleep(600);
+  delayMs = 9000;
+  await vp.getByTestId("alpha-show-three").click().catch(() => {});
+  await sleep(6000);
+  const moving = await vp.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="thinking"] *')].filter((el) => getComputedStyle(el).animationName !== "none").length,
+  );
+  check("alpha-03: the wait is visibly animated (dot ring, staggered pieces, sweep)", moving >= 6, `${moving} animated elements`);
+  await vctx.close();
+  delayMs = 0;
+  await sleep(3500); // let that request land before the next section
+}
+
+/* ---------------------------------------------------------------- *
  * 5. It falls back
  * ---------------------------------------------------------------- */
 

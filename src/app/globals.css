@@ -216,3 +216,36 @@ select {
     @apply text-[17px] font-semibold tracking-tight;
   }
 }
+
+/* The waiting block's sheen (components/Thinking.tsx): a soft band of light
+   sweeping across the flat-lay so the wait visibly moves. Gone entirely under
+   reduced motion, where the pieces' opacity pulse is enough. */
+@keyframes thinking-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.thinking-sweep {
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    var(--sheen, color-mix(in srgb, var(--surface) 55%, transparent)) 50%,
+    transparent 80%
+  );
+  animation: thinking-sweep 1.8s ease-in-out infinite;
+}
+/* In dark the surface is darker than the tile, so a surface-coloured band
+   would dim rather than shine: a faint light band instead. */
+@media (prefers-color-scheme: dark) {
+  .thinking-sweep {
+    --sheen: color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-sweep {
+    display: none;
+  }
+}

@@ -53,10 +53,12 @@ export default function Thinking({
           only honest part of this screen below the fold. */}
       <div className="space-y-1.5 p-3.5">
         <div className="flex items-center gap-2">
-          <span
-            className="size-2 animate-pulse rounded-full bg-accent"
-            aria-hidden
-          />
+          {/* A dot with a ring that keeps ringing: motion you notice from
+              across a room, not just a number changing. */}
+          <span className="relative flex size-2.5 shrink-0" aria-hidden>
+            <span className="absolute inline-flex size-full rounded-full bg-accent opacity-60 motion-safe:animate-ping" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-accent motion-reduce:animate-pulse" />
+          </span>
           <p
             className="text-[15px] font-medium"
             role="status"
@@ -75,26 +77,51 @@ export default function Thinking({
       </div>
 
       {/* The shape of the answer, so the wait has somewhere to land. Purely
-          decorative — a suggestion of a flat-lay, not a reading of the board. */}
+          decorative — a suggestion of a flat-lay, not a reading of the board.
+
+          VISIBLY MOVING (alpha-03): "there should be an animation there... so
+          that it's clear that something is going on." The pieces pulse one
+          after another, as if being picked up in turn, and a sheen sweeps
+          across. Under prefers-reduced-motion the sweep is gone and only the
+          gentle opacity pulse remains. */}
       <div
-        className="relative w-full animate-pulse border-t border-edge bg-sunk"
+        className="relative w-full overflow-hidden border-t border-edge bg-sunk"
         style={{ aspectRatio: "3 / 4" }}
         aria-hidden
       >
-        <Ghost x={30} y={6} w={40} h={32} />
-        <Ghost x={4} y={12} w={22} h={34} />
-        <Ghost x={30} y={42} w={40} h={38} />
-        <Ghost x={36} y={83} w={28} h={12} />
+        <Ghost x={30} y={6} w={40} h={32} delay={0} />
+        <Ghost x={4} y={12} w={22} h={34} delay={0.3} />
+        <Ghost x={30} y={42} w={40} h={38} delay={0.6} />
+        <Ghost x={36} y={83} w={28} h={12} delay={0.9} />
+        <div className="thinking-sweep pointer-events-none absolute inset-0" />
       </div>
     </div>
   );
 }
 
-function Ghost({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
+function Ghost({
+  x,
+  y,
+  w,
+  h,
+  delay,
+}: {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  delay: number;
+}) {
   return (
     <div
-      className="absolute rounded-xl bg-edge/60"
-      style={{ left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` }}
+      className="absolute animate-pulse rounded-xl bg-edge/70"
+      style={{
+        left: `${x}%`,
+        top: `${y}%`,
+        width: `${w}%`,
+        height: `${h}%`,
+        animationDelay: `${delay}s`,
+      }}
     />
   );
 }
