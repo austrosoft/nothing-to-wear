@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import SegmentedChoice from "./SegmentedChoice";
-import { WEAR_FILTER_LABELS, WEAR_FILTERS, type WearCounts, type WearFilter } from "@/lib/taxonomy";
+import { WEAR_FILTER_LABELS, WEAR_FILTERS, WEAR_TYPE_LABELS, type WearCounts, type WearFilter } from "@/lib/taxonomy";
 
 /**
  * "For  [ Anything | Work | Not work ]" — the stylist's work filter, as one
@@ -15,10 +16,13 @@ import { WEAR_FILTER_LABELS, WEAR_FILTERS, type WearCounts, type WearFilter } fr
  *
  * It sits under the request, above the examples: it modifies THIS request.
  *
- * Shown only once she has tagged something Work only or Not for work. Before
- * that every garment is Anytime and every option admits the whole closet, so
- * the control would change nothing — and a knob that does nothing is one more
- * thing to lose her in. An option whose pool is empty is left out.
+ * ALWAYS RENDERED (wear-03). It used to be hidden until she had tagged
+ * something, on the reasoning that a knob that changes nothing is one more
+ * thing to lose her in — and hidden read as REMOVED. Dominik, 29 Sep, looking
+ * for it on a closet with no tags: "how else am I supposed to switch it on?
+ * ... grayed out so people know ... otherwise they are not aware." So an
+ * option with none of its own tag behind it is shown DISABLED, and one line
+ * underneath says why and where to fix it.
  *
  * Shared by classic and the alpha, so the two cannot drift.
  */
@@ -33,15 +37,32 @@ export default function WearFor({
   counts: WearCounts;
   disabled?: boolean;
 }) {
-  if (!counts.tagged) return null;
-  const options = WEAR_FILTERS.filter((w) => w === "any" || w === value || counts[w] > 0).map((w) => ({
-    value: w,
-    label: WEAR_FILTER_LABELS[w],
-  }));
+  const off = (w: WearFilter) => w !== "any" && !counts.tagged[w];
+  const options = WEAR_FILTERS.map((w) => ({ value: w, label: WEAR_FILTER_LABELS[w], disabled: off(w) }));
+  const missing = (["work", "non_work"] as const).filter(off);
   return (
-    <div className="flex items-center gap-3" data-testid="wear-for">
-      <span className="shrink-0 text-[15px] font-medium">For</span>
-      <SegmentedChoice label="What the look is for" options={options} value={value} onChange={onChange} disabled={disabled} />
+    <div data-testid="wear-for">
+      <div className="flex items-center gap-3">
+        <span className="shrink-0 text-[15px] font-medium">For</span>
+        <SegmentedChoice label="What the look is for" options={options} value={value} onChange={onChange} disabled={disabled} />
+      </div>
+      {missing.length > 0 && (
+        // The whole line is the link: a one-word inline link at 13px is a
+        // target no thumb hits, and the line is only ever an instruction.
+        <Link
+          href="/closet?select=1"
+          className="tap -mb-2 flex items-center text-[13px] leading-snug text-muted active:opacity-60"
+          data-testid="wear-for-hint"
+        >
+          <span>
+            {missing.length === 2
+              ? "Everything is Anytime for now. Tag pieces Work only or Not for work in your "
+              : `Tag pieces ${WEAR_TYPE_LABELS[missing[0]]} in your `}
+            <span className="font-medium text-accent">Closet</span>
+            {missing.length === 2 ? " to use this." : " to use it."}
+          </span>
+        </Link>
+      )}
     </div>
   );
 }

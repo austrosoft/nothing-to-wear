@@ -347,8 +347,8 @@ export default function AlphaStylist({
           It holds for every look, swap and nudge this session, and it is the
           first chip in "So far" so it is never out of sight.
         */}
-          {/* The same control as classic (wear-02): a select, shown only once
-              she has tagged something, so it never reads as another chip. */}
+          {/* The same control as classic (wear-02/03): always shown, with an
+              option greyed out until she has tagged something for it. */}
           <WearFor value={wear} onChange={setWear} counts={boot.wearCounts} />
 
         <button className="btn-block" type="submit" disabled={Boolean(busy) || !request.trim()}>

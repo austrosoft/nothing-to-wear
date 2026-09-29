@@ -166,10 +166,13 @@ export function wearGapTitle(wear: Exclude<WearFilter, "any">, slots: string): s
 
 /**
  * What the stylist's "For" control needs: how many garments each filter
- * admits, and how many she has tagged Work only or Not for work herself. With
- * none tagged the control changes nothing, so it is not shown.
+ * admits, and how many she has tagged Work only or Not for work herself. A
+ * filter with none of its own tag behind it admits exactly what Anything does,
+ * so its option is shown DISABLED rather than offered.
  */
-export type WearCounts = Record<WearFilter, number> & { tagged: number };
+export type WearCounts = Record<WearFilter, number> & {
+  tagged: Record<Exclude<WearFilter, "any">, number>;
+};
 
 export function wearTypesFor(filter: WearFilter): readonly WearType[] | null {
   if (filter === "work") return ["work", "anytime"];

@@ -19,7 +19,8 @@ export default function SegmentedChoice<T extends string>({
 }: {
   /** Names the group for assistive tech; the visible label is the caller's. */
   label: string;
-  options: readonly { value: T; label: string }[];
+  /** `disabled` greys one option out while leaving it on screen. */
+  options: readonly { value: T; label: string; disabled?: boolean }[];
   value: T;
   onChange: (v: T) => void;
   disabled?: boolean;
@@ -36,9 +37,10 @@ export default function SegmentedChoice<T extends string>({
             role="radio"
             aria-checked={on}
             data-value={o.value}
-            disabled={disabled}
+            disabled={disabled || o.disabled}
+            aria-disabled={disabled || o.disabled || undefined}
             onClick={() => onChange(o.value)}
-            className={`min-h-11 min-w-0 flex-1 rounded-xl px-1 text-[13px] font-medium transition-colors disabled:opacity-60 ${
+            className={`min-h-11 min-w-0 flex-1 rounded-xl px-1 text-[13px] font-medium transition-colors disabled:cursor-default disabled:opacity-40 ${
               on ? "bg-accent text-accent-ink" : "text-muted active:bg-surface"
             }`}
           >

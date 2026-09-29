@@ -760,8 +760,12 @@ clothes" into the prompt, because nothing else could say it.
     under the request and above the examples (`WearFor`, shared by classic
     and the alpha; `SegmentedChoice` is the track both controls use). The
     three chips it replaced sat under "Dress me" in the example prompts'
-    shape and read as more prompts. **It is not rendered until she has tagged
-    something Work only or Not for work** — before that it changes nothing.
+    shape and read as more prompts. **It is ALWAYS rendered, and an option
+    with none of its own tag behind it is DISABLED**, with one line under the
+    track saying why and linking to Select mode. It used to be hidden until
+    she had tagged something, and hidden read as removed — Dominik, 29 Sep:
+    *"how else am I supposed to switch it on? ... grayed out so people know...
+    otherwise they are not aware."* (wear-03)
     Not persisted across reloads; kept across reruns; the collapsed request
     says "· Work". Why segmented and not a dropdown or chips:
     `coordination/ux/knowledge-base.md` §4 on the watcher branch.
