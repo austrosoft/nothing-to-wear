@@ -92,7 +92,10 @@ export type MemoryEntry =
   | { kind: "no_category"; value: string; label: string }
   | { kind: "reason"; value: ReasonId; label: string }
   | { kind: "nudge"; value: NudgeId; label: string }
-  | { kind: "note"; value: string; label: string };
+  | { kind: "note"; value: string; label: string }
+  /** "Something new" on a look: the whole SET missed, value = its signature.
+   *  Not a reject of each piece — the trousers may be right with another top. */
+  | { kind: "miss"; value: string; label: string };
 
 /** A piece, with the tags its "Not this, because…" chips are built from. */
 export interface AlphaPiece extends BoardItem {

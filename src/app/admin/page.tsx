@@ -151,6 +151,13 @@ export default async function AdminPage() {
           <p className="mt-1.5 text-[11px] text-muted">
             Saved: sessions ending in a saved look. Rounds and time: median to the first save.
           </p>
+          {stylist
+            .filter((v) => v.adjusts + v.news > 0)
+            .map((v) => (
+              <p key={v.version} className="mt-1 text-[13px] tabular-nums" data-testid={`moves-${v.version}`}>
+                <span className="capitalize">{v.version}</span>, after a look: Adjust this one {v.adjusts} · Something new {v.news}
+              </p>
+            ))}
           <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-edge pt-2.5 text-[13px] tabular-nums" data-testid="switch-summary">
             <dt>Switched to the new stylist</dt>
             <dd className="text-right">{switches.optedIn}</dd>

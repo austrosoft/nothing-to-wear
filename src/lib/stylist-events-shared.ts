@@ -19,6 +19,13 @@ export const STYLIST_EVENTS = [
    * a flip belongs to no styling session. Counts only, like every other row.
    */
   "version.switch",
+  /**
+   * The alpha's two ways on from a look (alpha-04): "Adjust this one" (keep
+   * most of it, change a piece or two) and "Something new" (that look missed,
+   * show three fresh ones). Recorded beside round.reaction, not instead of it.
+   */
+  "round.adjust",
+  "round.new",
 ] as const;
 
 /** Where a flip came from — the only two switches there are. */

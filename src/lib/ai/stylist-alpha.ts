@@ -374,6 +374,11 @@ function serialiseMemory(memory: MemoryEntry[], byId: Map<string, Item>): string
         return `- ${NUDGE_LABELS[m.value]}`;
       case "note":
         return `- In their words: "${m.value}"`;
+      case "miss":
+        return `- This whole look missed — do not come back near it: ${m.value
+          .split("+")
+          .map((id) => byId.get(id)?.name ?? "a piece")
+          .join(", ")}`;
     }
   });
   return `\n\nWhat they have said this session (every line still applies):\n${lines.join("\n")}`;
@@ -394,6 +399,19 @@ export interface AlphaAsk {
   base?: string[];
   /** "None of these": move further away than the last spread did. */
   further?: boolean;
+  /** Adjust: the whole current look. The answer must share all but two of it. */
+  anchor?: string[];
+}
+
+/**
+ * How much of the anchor an adjusted look must keep: all but two pieces, and
+ * at least one — but never a piece she has rejected since. ENFORCED here, not
+ * only asked for: "stay close" as a prompt rule alone is the shape of
+ * instruction the shortfall bench measured the model ignoring.
+ */
+export function anchorShareNeeded(anchor: string[], rejected: Set<string>): number {
+  const keepable = anchor.filter((id) => !rejected.has(id)).length;
+  return Math.min(keepable, Math.max(1, anchor.length - 2));
 }
 
 export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
@@ -420,6 +438,9 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const shown = new Set(ask.shown);
   const keepIds = keeps.map((k) => k.id);
   const want = ask.kind === "spread" ? 3 : 1;
+  const anchorNeed = ask.anchor?.length
+    ? anchorShareNeeded(ask.anchor, new Set(ask.memory.filter((m) => m.kind === "reject").map((m) => m.value)))
+    : 0;
   const chars = descriptionAllowance(catalogue.length);
   const client = getClient();
   const accountForCost = await currentAccountId();
@@ -456,6 +477,10 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
       if (!outfit) continue;
       const ids = new Set(outfit.pieces.map((p) => p.itemId));
       if (keepIds.some((k) => !ids.has(k))) continue; // a keep that went missing
+      if (ask.kind === "round" && ask.anchor?.length) {
+        const shared = ask.anchor.filter((id) => ids.has(id)).length;
+        if (shared < anchorNeed) continue; // not "this, slightly different"
+      }
       const sig = lookSignature(outfit.pieces);
       if (shown.has(sig)) continue; // never the same set twice in a session
       shown.add(sig);
@@ -503,7 +528,9 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
         ? ask.further
           ? "\n\nNone of the last three worked. Move FURTHER away from them than they were from each other — a cold round should jump, not creep. Give a spread of three."
           : "\n\nGive a spread of three: familiar, stretch, wild."
-        : "\n\nThey liked this look. Stay close: change what they asked to change and not much else. Give one look.";
+        : ask.anchor?.length
+          ? `\n\nThey want THIS look, slightly different. Keep at least ${anchorNeed} of its pieces exactly and change one or two — only what they asked to change. Give one look.`
+          : "\n\nThey liked this look. Stay close: change what they asked to change and not much else. Give one look.";
     return `${serialiseProfile(profile)}${serialiseWear(ask.wear)}Their closet (${catalogue.length} of ${owned.length} garments):\n\n${catalogue
       .map((i) => serialiseItem(i, chars))
       .join("\n")}${serialiseWearNotes(notes)}${serialiseMemory(ask.memory, byId)}${base}${avoid}\n\nHow they want to feel: "${ask.request}"${direction}`;
