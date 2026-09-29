@@ -29,7 +29,7 @@ import {
 /**
  * The alpha stylist — the sketch's screens 1–8.
  *
- *   ask → spread (three looks) → board (one look, rounds 2+) → make it yours → saved
+ *   ask → spread (three looks) → board (one look, rounds 2+; swaps in place) → saved
  *
  * Everything she says lives in `memory` and is sent with EVERY round, not just
  * the next; the server enforces the hard parts (keep, not this, no colour, no
@@ -86,11 +86,7 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "change" | "which" | { piece: AlphaPiece }>("none");
-  /** alpha-06: two board layouts to compare, chosen by a DEV-ONLY ?board= flag. */
-  const board = boot.board ?? "b";
-  /** Swap mode: the badges pulse once and the hint says what a tap does. */
-  const [swapMode, setSwapMode] = useState(0);
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "which" | { piece: AlphaPiece }>("none");
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
   const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
     spread: boot.spreadSeconds,
@@ -611,7 +607,7 @@ export default function AlphaStylist({
                 kept={kept.has(p.itemId)}
                 dropped={rejected.has(p.itemId)}
                 mine={yours.includes(p.itemId)}
-                swap={swapMode}
+                swap
               />
             </button>
           ))}
@@ -624,8 +620,8 @@ export default function AlphaStylist({
             {look.gaveWay}
           </p>
         )}
-        <p className={`text-[12px] ${swapMode ? "font-semibold text-ink" : "text-muted"}`} data-testid="alpha-board-hint">
-          {swapMode ? "Tap the piece to swap." : "Tap any piece to swap it for something of yours."}
+        <p className="text-[12px] text-muted" data-testid="alpha-board-hint">
+          Tap any piece to swap it for something of yours.
         </p>
         {/*
           THREE INTENTS ON A LOOK (alpha-06). Dominik: "one is keep it, one is I
@@ -633,11 +629,10 @@ export default function AlphaStylist({
           when I'm going to do something with it, either I'm going to swap
           something out myself or you're going to find me something." Saving is
           direct — the separate "Make it yours" screen is gone; the board is
-          where a look becomes hers. Two layouts are built to compare, behind a
-          dev-only flag: A folds "do something with it" into one sheet, B shows
-          all four with "something new" as a quiet link.
+          where a look becomes hers. Two layouts were compared and he chose B:
+          all four intents on screen, "something new" as a quiet link.
         */}
-        <div className="space-y-2 pt-1" data-testid={`alpha-board-${board}`}>
+        <div className="space-y-2 pt-1" data-testid="alpha-board">
           <button
             type="button"
             className="btn-primary w-full"
@@ -647,72 +642,41 @@ export default function AlphaStylist({
           >
             {busy === "save" ? "Saving…" : "Save this look"}
           </button>
-          {board === "a" ? (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="text-center">
-                <button
-                  type="button"
-                  className="btn-ghost w-full"
-                  data-testid="alpha-change"
-                  disabled={Boolean(busy)}
-                  onClick={() => setSheet("change")}
-                >
-                  Change this look
-                </button>
-                <p className="mt-0.5 text-[11px] text-muted">Swap a piece, or find similar</p>
-              </div>
-              <div className="text-center">
-                <button
-                  type="button"
-                  className="btn-ghost w-full"
-                  data-testid="alpha-new"
-                  disabled={Boolean(busy)}
-                  onClick={() => setSheet("new")}
-                >
-                  Something new
-                </button>
-                <p className="mt-0.5 text-[11px] text-muted">Three looks · ~{lastMs.spread}s</p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="text-center">
-                  <button
-                    type="button"
-                    className="btn-ghost w-full"
-                    data-testid="alpha-swap-mode"
-                    disabled={Boolean(busy)}
-                    onClick={() => setSheet("which")}
-                  >
-                    Swap a piece
-                  </button>
-                  <p className="mt-0.5 text-[11px] text-muted">From your closet, no waiting</p>
-                </div>
-                <div className="text-center">
-                  <button
-                    type="button"
-                    className="btn-ghost w-full"
-                    data-testid="alpha-adjust"
-                    disabled={Boolean(busy)}
-                    onClick={() => setSheet("adjust")}
-                  >
-                    More like this · ~{lastMs.round}s
-                  </button>
-                  <p className="mt-0.5 text-[11px] text-muted">A piece or two changed</p>
-                </div>
-              </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="text-center">
               <button
                 type="button"
-                className="tap w-full text-center text-[13px] font-medium text-accent active:opacity-70"
-                data-testid="alpha-new"
+                className="btn-ghost w-full"
+                data-testid="alpha-swap-mode"
                 disabled={Boolean(busy)}
-                onClick={() => setSheet("new")}
+                onClick={() => setSheet("which")}
               >
-                Show me three new looks · ~{lastMs.spread}s
+                Swap a piece
               </button>
-            </>
-          )}
+              <p className="mt-0.5 text-[11px] text-muted">From your closet, no waiting</p>
+            </div>
+            <div className="text-center">
+              <button
+                type="button"
+                className="btn-ghost w-full"
+                data-testid="alpha-adjust"
+                disabled={Boolean(busy)}
+                onClick={() => setSheet("adjust")}
+              >
+                More like this · ~{lastMs.round}s
+              </button>
+              <p className="mt-0.5 text-[11px] text-muted">A piece or two changed</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="tap w-full text-center text-[13px] font-medium text-accent active:opacity-70"
+            data-testid="alpha-new"
+            disabled={Boolean(busy)}
+            onClick={() => setSheet("new")}
+          >
+            Show me three new looks · ~{lastMs.spread}s
+          </button>
         </div>
         <WhichPieceSheet
           open={sheet === "which"}
@@ -720,19 +684,8 @@ export default function AlphaStylist({
           onClose={() => setSheet("none")}
           onPick={(p) => setSheet({ piece: p })}
         />
-        <ChangeSheet
-          open={sheet === "change"}
-          roundSeconds={lastMs.round}
-          onClose={() => setSheet("none")}
-          onSwap={() => {
-            setSheet("none");
-            setSwapMode((n) => n + 1);
-          }}
-          onSimilar={() => setSheet("adjust")}
-        />
         <AdjustSheet
           open={sheet === "adjust"}
-          title={board === "b" ? "More like this" : "Adjust this look"}
           nudges={look.nudges}
           onClose={() => setSheet("none")}
           onGo={(entries) => {
@@ -778,7 +731,6 @@ export default function AlphaStylist({
               // not ours, and the why line gives way.
               setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === sheet.piece.itemId ? next : p)) });
               setYours([...yours.filter((id) => id !== sheet.piece.itemId), next.itemId]);
-              setSwapMode(0);
               setSheet("none");
               void call({ action: "swap", session: sess(round) }).catch(() => {});
             }}
@@ -895,8 +847,8 @@ function Tile({
   kept?: boolean;
   dropped?: boolean;
   mine?: boolean;
-  /** On the board: show the ⇄ badge; a new number pulses it once (swap mode). */
-  swap?: number;
+  /** On the board: show the ⇄ badge — a tap swaps. */
+  swap?: boolean;
 }) {
   return (
     // The badge sits on this outer box, NOT inside the clipped one: its halo
@@ -929,14 +881,11 @@ function Tile({
           <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
         )}
       </div>
-      {swap !== undefined && !kept && (
+      {swap && !kept && (
         <span
-          key={swap}
           aria-hidden
           data-testid="alpha-swap-badge"
-          className={`absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-edge bg-surface text-[13px] text-ink shadow-sm ${
-            swap ? "swap-pulse" : ""
-          }`}
+          className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-edge bg-surface text-[13px] text-ink shadow-sm"
         >
           ⇄
         </span>
@@ -984,7 +933,7 @@ function Notice({ text }: { text: string }) {
 }
 
 
-/* --------------------------- 6 · which piece? (board B) --------------------------- */
+/* --------------------------- 6 · which piece? --------------------------- */
 
 /**
  * B's "Swap a piece": name the piece first, then its swaps (alpha-06 review).
@@ -1027,67 +976,16 @@ function WhichPieceSheet({
   );
 }
 
-/* --------------------------- 6 · change this look (board A) --------------------------- */
-
-function ChangeSheet({
-  open,
-  roundSeconds,
-  onClose,
-  onSwap,
-  onSimilar,
-}: {
-  open: boolean;
-  roundSeconds: number;
-  onClose: () => void;
-  onSwap: () => void;
-  onSimilar: () => void;
-}) {
-  return (
-    <Sheet open={open} label="Change this look" onClose={onClose} head={<p className="text-[17px] font-semibold">Change this look</p>}>
-      <div className="space-y-2" data-testid="alpha-change-sheet">
-        <ChangeRow testId="alpha-change-swap" title="Swap a piece myself" sub="Pick from your closet, no waiting." onClick={onSwap} />
-        <ChangeRow
-          testId="alpha-change-similar"
-          title="Find me something like this"
-          sub={`Same style, a piece or two changed · ~${roundSeconds}s`}
-          onClick={onSimilar}
-        />
-      </div>
-    </Sheet>
-  );
-}
-
-function ChangeRow({ title, sub, onClick, testId }: { title: string; sub: string; onClick: () => void; testId: string }) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      className="card flex w-full min-h-16 items-center justify-between gap-3 px-3.5 py-3 text-left active:opacity-70"
-    >
-      <span>
-        <span className="block text-[15px] font-semibold">{title}</span>
-        <span className="block text-[13px] text-muted">{sub}</span>
-      </span>
-      <span aria-hidden className="text-[17px] text-muted">›</span>
-    </button>
-  );
-}
-
 /* --------------------------- 6 · adjust this one --------------------------- */
 
 function AdjustSheet({
   open,
   nudges,
-  title,
   onClose,
   onGo,
 }: {
   open: boolean;
   nudges: NudgeId[];
-  /** "More like this" on board B, "Adjust this look" on A — the sheet is named
-   *  after the button that opened it. */
-  title: string;
   onClose: () => void;
   onGo: (entries: MemoryEntry[]) => void;
 }) {
@@ -1100,11 +998,11 @@ function AdjustSheet({
   return (
     <Sheet
       open={open}
-      label={title}
+      label="More like this"
       onClose={onClose}
       head={
         <div>
-          <p className="text-[17px] font-semibold">{title}</p>
+          <p className="text-[17px] font-semibold">More like this</p>
           <p className="text-[13px] text-muted">We&apos;ll keep most of it and change a piece or two.</p>
         </div>
       }

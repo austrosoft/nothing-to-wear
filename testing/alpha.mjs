@@ -361,8 +361,7 @@ check("/admin: tapping again revokes", (await acct(bId)).alpha_access === 0);
  * 4. The alpha, end to end, on the owner
  * ---------------------------------------------------------------- */
 
-// Board A (dev-only ?board=a) for the main walk; B is the default and is walked below.
-await owner.goto(`${BASE}/stylist?board=a`, { waitUntil: "networkidle" });
+await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
 const sw = owner.getByTestId("alpha-switch");
 check("the owner sees the switch, off", (await sw.getAttribute("aria-checked")) === "false");
 await sw.click();
@@ -481,33 +480,24 @@ const memoryText = await owner.getByTestId("alpha-memory").innerText().catch(() 
 check("the keep shows in the memory row", /Keep:/.test(memoryText), memoryText);
 
 const beforeRound = upstream.length;
-// alpha-06 (board A, the default): Save this look full width; Change this look | Something new under it.
+// alpha-06 (board B, chosen): Save this look full width; Swap a piece | More like this; a quiet link.
 const saveBox = await owner.getByTestId("alpha-save").boundingBox();
-const chgBox = await owner.getByTestId("alpha-change").boundingBox();
+const swpBox = await owner.getByTestId("alpha-swap-mode").boundingBox();
+const adjBox = await owner.getByTestId("alpha-adjust").boundingBox();
 const newBox = await owner.getByTestId("alpha-new").boundingBox();
 check(
-  "alpha-06 A: Save this look full width, Change this look | Something new side by side under it",
-  saveBox.width > 380 && Math.abs(chgBox.y - newBox.y) < 2 && chgBox.y > saveBox.y && newBox.x > chgBox.x &&
-    (await owner.getByText("Love it").count()) === 0 && (await owner.getByTestId("alpha-swap-badge").count()) >= 1,
+  "alpha-06: Save this look full width, Swap a piece | More like this under it, three new looks below",
+  saveBox.width > 380 && Math.abs(swpBox.y - adjBox.y) < 2 && swpBox.y > saveBox.y && adjBox.x > swpBox.x && newBox.y > adjBox.y &&
+    (await owner.getByText("Love it").count()) === 0 && (await owner.getByText("Change this look").count()) === 0 &&
+    (await owner.getByTestId("alpha-swap-badge").count()) >= 1,
   `save ${Math.round(saveBox.width)}px, badges ${await owner.getByTestId("alpha-swap-badge").count()}`,
 );
 check("…and the hint says a tap swaps", /Tap any piece to swap it for something of yours/.test(await owner.getByTestId("alpha-board-hint").innerText()));
-await both3("a06a-1-board");
-await owner.getByTestId("alpha-change").click();
-await owner.getByTestId("alpha-change-sheet").waitFor({ timeout: 5000 });
-await sleep(600);
-const changeText = await owner.locator('[role="dialog"]').innerText();
-check(
-  "alpha-06 A: Change this look offers Swap a piece myself and Find me something like this",
-  /Change this look/.test(changeText) && /Swap a piece myself/.test(changeText) && /Pick from your closet, no waiting/.test(changeText) && /Find me something like this/.test(changeText) && /a piece or two changed · ~\d+s/.test(changeText),
-  changeText.replace(/\n/g, " | "),
-);
-await both3("a06a-2-change-sheet");
-await owner.getByTestId("alpha-change-similar").click();
+await owner.getByTestId("alpha-adjust").click();
 await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
 await sleep(600);
 const adjustText = await owner.locator('[role="dialog"]').innerText();
-check("alpha-04: the Adjust sheet says what happens next", /Adjust this look/.test(adjustText) && /keep most of it and change a piece or two/.test(adjustText) && /Show me the adjusted look/.test(adjustText), adjustText.replace(/\n/g, " | ").slice(0, 160));
+check("alpha-04/06: the More like this sheet says what happens next", /^More like this/.test(adjustText.trim()) && /keep most of it and change a piece or two/.test(adjustText) && /Show me the adjusted look/.test(adjustText), adjustText.replace(/\n/g, " | ").slice(0, 160));
 const nudgeChip = owner.locator('[data-testid="alpha-adjust-sheet"] .chip').first();
 if (await nudgeChip.count()) await nudgeChip.click();
 await both3("a04-5-adjust-sheet");
@@ -538,15 +528,12 @@ check("round dots advanced to 3 — exploring again after Back is not a round", 
 // alpha-06: swap a piece herself, on the board — in place, no model call.
 const beforeSwap = upstream.length;
 const whyBefore = await owner.getByTestId("alpha-why").count();
-await owner.getByTestId("alpha-change").click();
-await owner.getByTestId("alpha-change-swap").click();
-await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
-check("alpha-06 A: Swap a piece myself puts the board in swap mode", /^Tap the piece to swap\.$/.test((await owner.getByTestId("alpha-board-hint").innerText()).trim()) && (await owner.locator(".swap-pulse").count()) >= 1);
+// A direct tile tap is the shortcut; "Swap a piece" → Which piece? is walked below.
 await owner.getByTestId("alpha-piece").nth(1).click();
 await owner.getByTestId("alpha-swap-for").waitFor({ timeout: 10000 });
 await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
 await sleep(500);
-await both3("a06a-3-piece-sheet");
+
 const piecesBefore = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
 await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
 await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
@@ -558,13 +545,13 @@ check(
   `${piecesBefore.join(",")} → ${piecesAfter.join(",")}`,
 );
 check("…marks the piece as hers, and drops the now-stale why line", /yours/.test(piecesAfter.join(" ")) && whyBefore === 1 && (await owner.getByTestId("alpha-why").count()) === 0);
-await both3("a06a-4-after-swap");
+await both3("a06-4-after-swap");
 const outfitsBefore = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 await owner.getByTestId("alpha-save").click();
 await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {});
 const outfitsAfter = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 check("save writes one outfit, to the same table classic uses", outfitsAfter === outfitsBefore + 1, `${outfitsBefore} → ${outfitsAfter}`);
-await both3("a06a-5-saved");
+await both3("a06-5-saved");
 const swapEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'look.swap' and version = 'alpha'", args: [ownerId] })).rows[0].n);
 check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapEvents === 1, `${swapEvents}`);
 // alpha-05: "Familiar" is EARNED — a saved outfit sharing two main pieces.
@@ -653,8 +640,7 @@ const anySwaps = JSON.parse(
   (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "any", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
 );
 check("…while Any offers the not-for-work top too (negative control)", anySwaps.data.some((p) => !admitted.has(p.itemId)));
-await owner.getByTestId("alpha-change").click();
-await owner.getByTestId("alpha-change-similar").click();
+await owner.getByTestId("alpha-adjust").click();
 await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
 const nudgeText = await owner.getByTestId("alpha-adjust-sheet").innerText();
 check("Work: no nudge a filtered-out piece would need (the other shoe is not for work → no Swap the shoes)", !/Swap the shoes/.test(nudgeText));
@@ -729,11 +715,11 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.getByRole("button", { name: "Explore this outfit" }).click();
   await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
   await sleep(300);
-  const bText = await owner.getByTestId("alpha-board-b").innerText();
+  const bText = await owner.getByTestId("alpha-board").innerText();
   check(
     "alpha-06 B is the default: Save this look, then Swap a piece | More like this, then Show me three new looks",
     /Save this look/.test(bText) && /Swap a piece/.test(bText) && /More like this · ~\d+s/.test(bText) && /Show me three new looks · ~\d+s/.test(bText) &&
-      (await owner.getByTestId("alpha-change").count()) === 0,
+      (await owner.getByText("Change this look").count()) === 0,
     bText.replace(/\n/g, " | "),
   );
   // One source for every "~Ns": the server's p75 per kind, so one look never
@@ -745,7 +731,7 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.getByTestId("alpha-which-sheet").waitFor({ timeout: 5000 });
   await sleep(500);
   const whichText = await owner.locator('[role="dialog"]').innerText();
-  check("alpha-06 B: Swap a piece asks Which piece?, listing the look's pieces", /Which piece\?/.test(whichText) && (await owner.getByTestId("alpha-which-piece").count()) === (await owner.getByTestId("alpha-piece").count()) && (await owner.locator(".swap-pulse").count()) === 0, whichText.replace(/\n/g, " | "));
+  check("alpha-06 B: Swap a piece asks Which piece?, listing the look's pieces", /Which piece\?/.test(whichText) && (await owner.getByTestId("alpha-which-piece").count()) === (await owner.getByTestId("alpha-piece").count()), whichText.replace(/\n/g, " | "));
   await both3("a06b-2-which-piece");
   await owner.getByTestId("alpha-which-piece").nth(1).click();
   await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
