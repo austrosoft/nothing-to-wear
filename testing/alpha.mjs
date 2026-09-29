@@ -26,7 +26,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { rmSync, openSync } from "node:fs";
+import { rmSync, openSync, readFileSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { chromium } from "playwright";
 import { signIn, TEST_INVITE } from "./session.mjs";
@@ -54,15 +54,33 @@ const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 // components/Thinking.tsx so both stylists share it. The API route is not.
 const untouched = git("diff", "--name-only", BASE_REF, "--", "src/app/api/style/route.ts").trim();
 check("/api/style has no diff against the base", untouched === "", untouched);
-const stylistDiff = git("diff", "-U0", BASE_REF, "--", "src/lib/ai/stylist.ts")
-  .split("\n")
-  .filter((l) => /^[+-][^+-]/.test(l));
-const minus = stylistDiff.filter((l) => l.startsWith("-")).map((l) => l.slice(1));
-const plus = stylistDiff.filter((l) => l.startsWith("+")).map((l) => l.slice(1).replace(/^export /, ""));
+/*
+ * alpha-07 added ONE rule to validateOutfits — `removedSlots`, optional, which
+ * classic never passes. So: outside validateOutfits, only `export` keywords
+ * may differ; inside it, anything may, as long as nothing in the file passes
+ * `removedSlots` (classic's call sites stay exactly as they were). The runtime
+ * byte-identical check above is the real guarantee; this keeps the file honest.
+ */
+const stylistSrc = readFileSync("src/lib/ai/stylist.ts", "utf8").split("\n");
+const vStart = stylistSrc.findIndex((l) => /^export function validateOutfits\(/.test(l)) + 1;
+const vEnd = vStart + stylistSrc.slice(vStart).findIndex((l) => /^}/.test(l)) + 1;
+const hunks = [...git("diff", "-U0", BASE_REF, "--", "src/lib/ai/stylist.ts").matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({
+  start: Number(m[3]),
+  count: m[4] === undefined ? 1 : Number(m[4]),
+  oldCount: m[2] === undefined ? 1 : Number(m[2]),
+}));
+const outside = hunks.filter((h) => h.count > 0 && (h.start < vStart || h.start + h.count - 1 > vEnd));
+const exportOnly = outside.every((h) => h.count === 1 && h.oldCount === 1);
+const passesRemoved = stylistSrc.some((l, i) => (i + 1 < vStart || i + 1 > vEnd) && /removedSlots/.test(l));
 check(
-  "stylist.ts differs from the base only by `export` keywords",
-  JSON.stringify(minus) === JSON.stringify(plus),
-  `${stylistDiff.length} changed lines`,
+  "stylist.ts: only `export` keywords outside validateOutfits, and classic never passes removedSlots",
+  exportOnly && !passesRemoved && outside.every((h) => {
+    // A one-line change outside validateOutfits must be exactly an `export` added or removed.
+    const old = git("show", `${BASE_REF}:src/lib/ai/stylist.ts`).split("\n")[h.start - 1] ?? "";
+    const now = stylistSrc[h.start - 1] ?? "";
+    return old.replace(/^export /, "") === now.replace(/^export /, "");
+  }),
+  `${hunks.length} hunks, ${outside.length} outside validateOutfits (lines ${vStart}-${vEnd})`,
 );
 
 /* ---------------------------------------------------------------- *
@@ -109,10 +127,11 @@ function answer(body) {
     pieces: [
       pc(keptTop ?? tops[(alphaCall + n) % tops.length]),
       pc(bottoms[(alphaCall * 3 + n) % bottoms.length]),
-      pc(shoes[(n + alphaCall) % shoes.length]),
+      // alpha-07: a removed slot is absent from the catalogue, so no shoes.
+      ...(shoes.length ? [pc(shoes[(n + alphaCall) % shoes.length])] : []),
     ],
   });
-  if (!tops.length || !bottoms.length || !shoes.length) return { shortfall: null, looks: [] };
+  if (!tops.length || !bottoms.length) return { shortfall: null, looks: [] };
   if (/Give a spread of three/.test(user)) {
     return { shortfall: null, looks: [look(0, "wild"), look(1, "familiar"), look(2, "stretch")] };
   }
@@ -127,6 +146,12 @@ function answer(body) {
     const byIdCat = new Map(cat.map((i) => [i.id, i]));
     const kept = base.map((id) => byIdCat.get(id)).filter((i) => i && i.category !== "shoes");
     const shoe = shoes.find((s) => !base.includes(s.id)) ?? shoes[0];
+    // No shoes in the catalogue (removed): change the bottom instead.
+    if (!shoe) {
+      const other = bottoms.find((b) => !base.includes(b.id));
+      const keptNoBottom = kept.filter((i) => i.category !== "bottom" || !other);
+      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
+    }
     return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
   }
   return { shortfall: null, looks: [look(0)] };
@@ -474,7 +499,7 @@ await sleep(800);
 const sheetText = await owner.locator('[role="dialog"]').innerText();
 await shot("5-sheet");
 check("alpha-06: the piece sheet leads with Swap for", sheetText.toLowerCase().indexOf("swap for") >= 0 && sheetText.toLowerCase().indexOf("swap for") < sheetText.indexOf("Keep this"), sheetText.replace(/\n/g, " | ").slice(0, 120));
-check("tapping a piece offers keep, swaps, and reasons from its tags", /Keep this/.test(sheetText) && /Not this, because/i.test(sheetText) && /No tops today/.test(sheetText), sheetText.replace(/\n/g, " | ").slice(0, 200));
+check("tapping a piece offers keep, swaps, and reasons from its tags", /Keep this/.test(sheetText) && /Not this, because/i.test(sheetText) && /Remove from look/.test(sheetText), sheetText.replace(/\n/g, " | ").slice(0, 200));
 await owner.getByRole("button", { name: /Keep this/ }).click();
 const memoryText = await owner.getByTestId("alpha-memory").innerText().catch(() => "");
 check("the keep shows in the memory row", /Keep:/.test(memoryText), memoryText);
@@ -756,6 +781,115 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
 }
 
 /* ---------------------------------------------------------------- *
+ * alpha-07: take a piece OUT — an empty slot she can fill or leave, and
+ * the next generation must not bring that slot back.
+ * ---------------------------------------------------------------- */
+{
+  const pieceNames = async () => owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText));
+  const shoeTile = async () => (await pieceNames()).findIndex((t) => /boots|sneakers/i.test(t));
+  // The piece sheet offers Remove, in words.
+  await owner.getByTestId("alpha-piece").nth(await shoeTile()).click();
+  await owner.getByTestId("alpha-remove").waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 }).catch(() => {});
+  await sleep(400);
+  check("alpha-07: the piece sheet offers × Remove from look", /× Remove from look/.test(await owner.getByTestId("alpha-remove").innerText()));
+  check("…and the old 'No <category> today' chip is gone (one control, one meaning)", !/No \w+ today/.test(await owner.locator('[role="dialog"]').innerText()));
+  await both3("a07-1-piece-sheet");
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  // From "Which piece?": a × on every row.
+  await owner.getByTestId("alpha-swap-mode").click();
+  await owner.getByTestId("alpha-which-sheet").waitFor({ timeout: 5000 });
+  await sleep(400);
+  check("alpha-07: Which piece? has a Remove on every row", (await owner.getByTestId("alpha-which-remove").count()) === (await owner.getByTestId("alpha-which-piece").count()));
+  await both3("a07-2-which-piece");
+  const rows = await owner.getByTestId("alpha-which-piece").allInnerTexts();
+  const beforeRemove = upstream.length;
+  await owner.getByTestId("alpha-which-remove").nth(rows.findIndex((t) => /shoes/i.test(t))).click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const emptyText = await owner.getByTestId("alpha-empty-slot").innerText().catch(() => "");
+  check(
+    "alpha-07: removing leaves an empty 'No shoes' tile, no model call, and a 'No shoes' chip",
+    /No shoes/.test(emptyText) && upstream.length === beforeRemove && (await shoeTile()) === -1 && /No shoes/.test(await owner.getByTestId("alpha-memory").innerText()),
+    emptyText.replace(/\n/g, " "),
+  );
+  await both3("a07-3-empty-slot");
+
+  // More like this keeps it out.
+  const beforeMore = upstream.length;
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction(() => /Stub Adjusted/.test(document.body.innerText) && document.querySelector('[data-testid="alpha-piece"]'), null, { timeout: 30000 }).catch(() => {});
+  await sleep(300);
+  const moreReq = upstream.slice(beforeMore).map((r) => JSON.parse(r)).at(-1);
+  check(
+    "alpha-07: More like this — the prompt says the slot is out, the catalogue has no shoes, and none come back",
+    /No shoes in the look — they took it out/.test(moreReq?.messages?.[0]?.content?.[0]?.text ?? "") &&
+      lastCatalogue.every((i) => i.category !== "shoes") && (await shoeTile()) === -1 && (await owner.getByTestId("alpha-empty-slot").count()) === 1,
+    (await pieceNames()).join(" | "),
+  );
+  // Three new looks keep it out too.
+  await owner.getByTestId("alpha-new").click();
+  await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
+  await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+  const spreadTexts = await owner.getByTestId("alpha-spread-look").allInnerTexts();
+  check(
+    "alpha-07: Show me three new looks — none has shoes",
+    lastCatalogue.every((i) => i.category !== "shoes") && spreadTexts.length > 0 && spreadTexts.every((t) => !/boots|sneakers/i.test(t)),
+    spreadTexts.map((t) => t.replace(/\n/g, " ").slice(0, 60)).join(" || "),
+  );
+  await owner.getByTestId("alpha-spread-look").first().click();
+  await owner.getByRole("button", { name: "Explore this outfit" }).click();
+  await owner.getByTestId("alpha-empty-slot").waitFor({ timeout: 10000 });
+
+  // Filling the empty tile lifts the constraint.
+  await owner.getByTestId("alpha-empty-slot").click();
+  await owner.getByTestId("alpha-add-sheet").waitFor({ timeout: 5000 });
+  await owner.locator('[data-testid="alpha-add-sheet"] button').first().waitFor({ timeout: 10000 });
+  await sleep(400);
+  check("alpha-07: the empty tile opens 'Add shoes', listing her shoes", /^Add shoes/.test((await owner.locator('[role="dialog"]').innerText()).trim()) && (await owner.locator('[data-testid="alpha-add-sheet"] button').count()) >= 1);
+  await both3("a07-4-add-sheet");
+  await owner.locator('[data-testid="alpha-add-sheet"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  check(
+    "alpha-07: adding one back fills the slot and lifts 'No shoes'",
+    (await shoeTile()) >= 0 && (await owner.getByTestId("alpha-empty-slot").count()) === 0 && !/No shoes/.test(await owner.getByTestId("alpha-memory").innerText().catch(() => "")),
+  );
+
+  // Remove again, then down to one piece: the last one cannot go.
+  await owner.getByTestId("alpha-piece").nth(await shoeTile()).click();
+  await owner.getByTestId("alpha-remove").click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-swap-mode").click();
+  await owner.getByTestId("alpha-which-sheet").waitFor({ timeout: 5000 });
+  await owner.getByTestId("alpha-which-remove").nth(1).click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-swap-mode").click();
+  await owner.getByTestId("alpha-which-sheet").waitFor({ timeout: 5000 });
+  check("alpha-07: with one piece left there is no Remove", (await owner.getByTestId("alpha-which-piece").count()) === 1 && (await owner.getByTestId("alpha-which-remove").count()) === 0);
+  await owner.getByTestId("alpha-which-piece").first().click();
+  await owner.locator('[data-testid="alpha-swap-for"]').waitFor({ timeout: 5000 });
+  check("…and the piece sheet says it is the last piece", (await owner.getByTestId("alpha-remove").count()) === 0 && /last piece/.test(await owner.locator('[role="dialog"]').innerText()));
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+
+  // Save with empty slots: the saved look is whatever is left.
+  const onBoard = await owner.getByTestId("alpha-piece").count();
+  const before = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
+  await owner.getByTestId("alpha-save").click();
+  await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {});
+  const last = (await db.execute({ sql: "select o.id, count(oi.item_id) n from outfits o join outfit_items oi on oi.outfit_id = o.id where o.account_id = ? group by o.id order by o.created_at desc, o.rowid desc limit 1", args: [ownerId] })).rows[0];
+  const after = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
+  check("alpha-07: Save works with empty slots — the look is what remains", after === before + 1 && Number(last.n) === onBoard && onBoard === 1, `${onBoard} on board, ${last?.n} saved`);
+  const removes = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'look.remove'", args: [ownerId] })).rows[0].n);
+  check("alpha-07: each removal is a look.remove event (counts only)", removes === 3, `${removes}`);
+  await owner.getByRole("button", { name: "New outfit" }).click();
+  await owner.reload({ waitUntil: "networkidle" });
+}
+
+/* ---------------------------------------------------------------- *
  * alpha-03: a clip of the wait, because a still cannot show motion.
  * VIDEO=<dir> to record; skipped otherwise.
  * ---------------------------------------------------------------- */
@@ -788,7 +922,7 @@ if (process.env.VIDEO) {
  * ---------------------------------------------------------------- */
 
 broken = true;
-await owner.getByRole("button", { name: "Start over" }).click();
+if (await owner.getByRole("button", { name: "Start over" }).count()) await owner.getByRole("button", { name: "Start over" }).click();
 await owner.getByRole("button", { name: "Sharp", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
 await owner.getByTestId("alpha-fallback").waitFor({ timeout: 30000 }).catch(() => {});

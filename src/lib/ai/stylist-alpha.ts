@@ -154,7 +154,14 @@ async function pool(wear: WearChoice, memory: MemoryEntry[]): Promise<Pool> {
     if (keepIds.has(item.id)) return true; // a keep outranks a colour/category no
     const colour = primaryColour(item);
     if (colour && rules.noColour.has(colour)) return false;
-    if (rules.noCategory.has(itemNoun(item)) || rules.noCategory.has(item.category)) return false;
+    // By noun, category, or SLOT: "Remove from look" writes the slot, so taking
+    // out a top also keeps an activewear top from coming back (alpha-07).
+    if (
+      rules.noCategory.has(itemNoun(item)) ||
+      rules.noCategory.has(item.category) ||
+      rules.noCategory.has(CATEGORY_TO_SLOT[item.category as Category] ?? "")
+    )
+      return false;
     return true;
   });
   return { owned, allowed, keeps: her.kept, wearGaps: her.wearGaps };
@@ -222,26 +229,38 @@ export function nudgesFor(look: AlphaPiece[], allowed: Item[]): NudgeId[] {
  * formality and warmth first — a swap should change the piece, not the look.
  * `limit` 3 for the sheet (screen 5); more for Make it yours (screen 7).
  */
+/** Slots she took out of the look: "Remove from look" writes a no_category
+ *  whose value is a SLOT (alpha-07). The same entry, not a second mechanism. */
+export function removedSlotsOf(memory: MemoryEntry[]): Set<OutfitSlot> {
+  const slots = new Set<OutfitSlot>();
+  for (const m of memory)
+    if (m.kind === "no_category" && (OUTFIT_SLOTS as readonly string[]).includes(m.value)) slots.add(m.value as OutfitSlot);
+  return slots;
+}
+
 export async function swapCandidates(input: {
   wear: WearChoice;
   memory: MemoryEntry[];
-  itemId: string;
+  /** The piece being swapped — or, for an empty slot, the slot to fill. */
+  itemId?: string;
+  slot?: OutfitSlot;
   look: string[];
   limit: number;
 }): Promise<AlphaPiece[]> {
   const { owned, allowed } = await pool(input.wear, input.memory);
-  const current = owned.find((i) => i.id === input.itemId);
-  if (!current) return [];
-  const slot = CATEGORY_TO_SLOT[current.category as Category];
+  const current = input.itemId ? owned.find((i) => i.id === input.itemId) : undefined;
+  const slot = current ? CATEGORY_TO_SLOT[current.category as Category] : input.slot;
+  if (!slot) return [];
   const inLook = new Set(input.look);
   return allowed
     .filter((i) => CATEGORY_TO_SLOT[i.category as Category] === slot && !inLook.has(i.id))
     .map((i) => ({
       item: i,
-      score:
-        -Math.abs(i.formality - current.formality) -
-        0.5 * Math.abs(i.warmth - current.warmth) +
-        (primaryColour(i) !== primaryColour(current) ? 0.3 : 0),
+      score: current
+        ? -Math.abs(i.formality - current.formality) -
+          0.5 * Math.abs(i.warmth - current.warmth) +
+          (primaryColour(i) !== primaryColour(current) ? 0.3 : 0)
+        : 0,
     }))
     .sort((a, b) => b.score - a.score)
     .slice(0, input.limit)
@@ -365,7 +384,9 @@ function serialiseMemory(memory: MemoryEntry[], byId: Map<string, Item>): string
       case "no_colour":
         return `- No ${m.value} today`;
       case "no_category":
-        return `- No ${m.value} today`;
+        return (OUTFIT_SLOTS as readonly string[]).includes(m.value)
+          ? `- No ${m.value} in the look — they took it out. Leave that slot empty.`
+          : `- No ${m.value} today`;
       case "reason":
         return `- ${REASON_LABELS[m.value]}`;
       case "nudge":
@@ -443,6 +464,7 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const shown = new Set(ask.shown);
   const keepIds = keeps.map((k) => k.id);
   const want = ask.kind === "spread" ? 3 : 1;
+  const removedSlots = removedSlotsOf(ask.memory);
   const anchorNeed = ask.anchor?.length
     ? anchorShareNeeded(ask.anchor, new Set(ask.memory.filter((m) => m.kind === "reject").map((m) => m.value)))
     : 0;
@@ -477,6 +499,9 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
         { shortfall: null, outfits: [{ name: proposal.name, rationale: proposal.why, pieces: proposal.pieces }] },
         catalogue,
         1,
+        // A removed slot rejects the look IN CODE, not by prompt alone; the
+        // pool already leaves those pieces out, this is the second lock.
+        { removedSlots, required: keepIds },
       );
       const outfit = outfits[0];
       if (!outfit) continue;

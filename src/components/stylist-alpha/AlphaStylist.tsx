@@ -8,7 +8,7 @@ import Thinking, { LONG_STAGES } from "@/components/Thinking";
 import WearFor from "@/components/WearFor";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
-import { WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
+import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
   levelLabel,
   NUDGE_LABELS,
@@ -86,7 +86,7 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "which" | { piece: AlphaPiece }>("none");
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "which" | { piece: AlphaPiece } | { add: OutfitSlot }>("none");
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
   const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
     spread: boot.spreadSeconds,
@@ -540,6 +540,24 @@ export default function AlphaStylist({
     const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
     const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
     const swappedIn = look.pieces.some((p) => yours.includes(p.itemId));
+    /* Slots she took out (alpha-07), from the one place that says so — the
+       no_category entries in memory. Forget the "No bags" chip and the empty
+       tile goes with it; there is no second copy to fall out of step. */
+    const removed = [...slotsRemoved(memory)].filter((slot) => !look.pieces.some((p) => p.slot === slot));
+    const removePiece = (piece: AlphaPiece) => {
+      if (look.pieces.length <= 1) return; // never an empty look
+      const entry: MemoryEntry = { kind: "no_category", value: piece.slot, label: `No ${plural(piece.slot)}` };
+      setMemory([
+        ...memory.filter(
+          (m) => !((m.kind === "keep" || m.kind === "reject") && m.value === piece.itemId) && !(m.kind === "no_category" && m.value === piece.slot),
+        ),
+        entry,
+      ]);
+      setLook({ ...look, pieces: look.pieces.filter((p) => p.itemId !== piece.itemId) });
+      setYours(yours.filter((id) => id !== piece.itemId));
+      setSheet("none");
+      void call({ action: "remove", slot: piece.slot, session: sess(round) }).catch(() => {});
+    };
     if (waiting) {
       return (
         <div className="space-y-2.5" data-testid="alpha-waiting">
@@ -590,7 +608,7 @@ export default function AlphaStylist({
         {/* Two across is big enough to judge; past four pieces that pushes Love it
             off the screen, so three across. */}
         <div
-          className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
+          className={`grid gap-2 ${look.pieces.length + removed.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
         >
           {look.pieces.map((p) => (
             <button
@@ -609,6 +627,21 @@ export default function AlphaStylist({
                 mine={yours.includes(p.itemId)}
                 swap
               />
+            </button>
+          ))}
+          {removed.map((slot) => (
+            <button
+              key={`empty-${slot}`}
+              type="button"
+              data-testid="alpha-empty-slot"
+              disabled={Boolean(busy)}
+              onClick={() => setSheet({ add: slot })}
+              className="grid aspect-square place-items-center rounded-xl border-2 border-dashed border-edge text-center active:opacity-70"
+            >
+              <span>
+                <span className="block text-[14px] font-semibold text-muted">No {slot}</span>
+                <span className="block text-[12px] text-accent">+ Add one</span>
+              </span>
             </button>
           ))}
         </div>
@@ -683,7 +716,28 @@ export default function AlphaStylist({
           pieces={look.pieces}
           onClose={() => setSheet("none")}
           onPick={(p) => setSheet({ piece: p })}
+          onRemove={look.pieces.length > 1 ? removePiece : null}
         />
+        {typeof sheet === "object" && "add" in sheet && (
+          <AddSheet
+            slot={sheet.add}
+            wear={wear}
+            // Her no for this slot is what she is undoing: without dropping it
+            // here, the list would be empty by construction.
+            memory={memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add))}
+            look={look}
+            onClose={() => setSheet("none")}
+            onPick={(piece) => {
+              // Putting one back LIFTS the constraint: the slot is hers again.
+              setMemory(memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add)));
+              setLook({ ...look, pieces: [...look.pieces, piece] });
+              setYours([...yours, piece.itemId]);
+              setSheet("none");
+              void call({ action: "swap", session: sess(round) }).catch(() => {});
+            }}
+            onFail={fail}
+          />
+        )}
         <AdjustSheet
           open={sheet === "adjust"}
           nudges={look.nudges}
@@ -710,7 +764,7 @@ export default function AlphaStylist({
             void askSpread(true, mem, "new");
           }}
         />
-        {typeof sheet === "object" && (
+        {typeof sheet === "object" && "piece" in sheet && (
           <PieceSheet
             piece={sheet.piece}
             wear={wear}
@@ -734,6 +788,7 @@ export default function AlphaStylist({
               setSheet("none");
               void call({ action: "swap", session: sess(round) }).catch(() => {});
             }}
+            onRemove={look.pieces.length > 1 ? () => removePiece(sheet.piece) : null}
             onFail={fail}
           />
         )}
@@ -933,6 +988,52 @@ function Notice({ text }: { text: string }) {
 }
 
 
+/* --------------------------- 6 · add a piece to an empty slot --------------------------- */
+
+function AddSheet({
+  slot,
+  wear,
+  memory,
+  look,
+  onClose,
+  onPick,
+  onFail,
+}: {
+  slot: OutfitSlot;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  look: AlphaLook;
+  onClose: () => void;
+  onPick: (piece: AlphaPiece) => void;
+  onFail: (err: unknown) => void;
+}) {
+  const options = useSwaps(slot, wear, memory, look, 9, onFail);
+  const title = `Add ${withArticle(slot)}`;
+  return (
+    <Sheet open label={title} onClose={onClose} head={<p className="text-[17px] font-semibold">{title}</p>}>
+      <div data-testid="alpha-add-sheet">
+        {options === null ? (
+          <div className="grid grid-cols-3 gap-2">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="aspect-square animate-pulse rounded-xl bg-sunk" />
+            ))}
+          </div>
+        ) : options.length ? (
+          <div className="grid grid-cols-3 gap-2">
+            {options.map((o) => (
+              <button key={o.itemId} type="button" className="text-left active:opacity-70" onClick={() => onPick(o)}>
+                <Tile piece={o} big />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] text-muted">Nothing of yours goes here under what you&apos;ve said so far.</p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 /* --------------------------- 6 · which piece? --------------------------- */
 
 /**
@@ -944,32 +1045,46 @@ function WhichPieceSheet({
   pieces,
   onClose,
   onPick,
+  onRemove,
 }: {
   open: boolean;
   pieces: AlphaPiece[];
   onClose: () => void;
   onPick: (piece: AlphaPiece) => void;
+  /** Null when only one piece is left — a look cannot be emptied. */
+  onRemove: ((piece: AlphaPiece) => void) | null;
 }) {
   return (
     <Sheet open={open} label="Which piece?" onClose={onClose} head={<p className="text-[17px] font-semibold">Which piece?</p>}>
       <div className="space-y-2" data-testid="alpha-which-sheet">
         {pieces.map((p) => (
-          <button
-            key={p.itemId}
-            type="button"
-            data-testid="alpha-which-piece"
-            onClick={() => onPick(p)}
-            className="card flex w-full min-h-14 items-center gap-3 px-2 py-2 text-left active:opacity-70"
-          >
-            <span className="w-12 shrink-0">
-              <Tile piece={p} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-medium">{p.name}</span>
-              <span className="block text-[12px] capitalize text-muted">{p.slot}</span>
-            </span>
-            <span aria-hidden className="text-[17px] text-muted">›</span>
-          </button>
+          <div key={p.itemId} className="card flex items-center gap-1 pr-1">
+            <button
+              type="button"
+              data-testid="alpha-which-piece"
+              onClick={() => onPick(p)}
+              className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left active:opacity-70"
+            >
+              <span className="w-12 shrink-0">
+                <Tile piece={p} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium">{p.name}</span>
+                <span className="block text-[12px] capitalize text-muted">{p.slot} · swap</span>
+              </span>
+            </button>
+            {onRemove && (
+              <button
+                type="button"
+                data-testid="alpha-which-remove"
+                aria-label={`Remove ${p.name} from the look`}
+                onClick={() => onRemove(p)}
+                className="tap grid min-w-11 place-items-center rounded-lg px-2 text-[13px] font-medium text-muted active:opacity-70"
+              >
+                × Remove
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </Sheet>
@@ -1095,6 +1210,23 @@ function ColdSheet({
 
 /* --------------------------- 5 · tap a piece --------------------------- */
 
+/** The slots she removed: the no_category entries whose value is a slot. */
+function slotsRemoved(memory: MemoryEntry[]): Set<OutfitSlot> {
+  return new Set(
+    memory
+      .filter((m) => m.kind === "no_category" && (OUTFIT_SLOTS as readonly string[]).includes(m.value))
+      .map((m) => m.value as OutfitSlot),
+  );
+}
+
+/** "a bag", "an accessory", "shoes", "outerwear" — an empty slot's sheet
+ *  title read "Add a shoes" before this. */
+function withArticle(slot: OutfitSlot): string {
+  if (slot === "shoes" || slot === "outerwear") return slot;
+  if (slot === "jewelry") return "jewellery";
+  return `${/^[aeiou]/.test(slot) ? "an" : "a"} ${slot}`;
+}
+
 const PLURAL: Record<string, string> = { dress: "dresses", jewelry: "jewellery", other: "others" };
 const plural = (noun: string) => PLURAL[noun] ?? (noun.endsWith("s") ? noun : `${noun}s`);
 
@@ -1108,6 +1240,7 @@ function PieceSheet({
   onRemember,
   onUnkeep,
   onSwap,
+  onRemove,
   onFail,
 }: {
   piece: AlphaPiece;
@@ -1119,6 +1252,8 @@ function PieceSheet({
   onRemember: (entries: MemoryEntry[]) => void;
   onUnkeep: () => void;
   onSwap: (next: AlphaPiece) => void;
+  /** Null when this is the last piece: a look cannot be emptied. */
+  onRemove: (() => void) | null;
   onFail: (err: unknown) => void;
 }) {
   const swaps = useSwaps(piece, wear, memory, look, 6, onFail);
@@ -1126,11 +1261,13 @@ function PieceSheet({
   const short = piece.name.length > 28 ? noun : piece.name;
   const reject: MemoryEntry = { kind: "reject", value: piece.itemId, label: `Not: ${short}` };
   const because: { label: string; entries: MemoryEntry[] }[] = [
-    { label: `This ${noun}`, entries: [reject] },
+    { label: `${noun.endsWith("s") && noun !== "dress" ? "These" : "This"} ${noun}`, entries: [reject] },
     ...(piece.colour
       ? [{ label: `No ${piece.colour} today`, entries: [reject, { kind: "no_colour" as const, value: piece.colour, label: `No ${piece.colour}` }] }]
       : []),
-    { label: `No ${plural(noun)} today`, entries: [reject, { kind: "no_category" as const, value: noun, label: `No ${plural(noun)}` }] },
+    /* "No <category> today" used to live here. It is "Remove from look" now
+       (alpha-07): out of this look AND out of every later round — one control
+       with one meaning, not two that sound the same and differ. */
     piece.formality >= 3
       ? { label: "Too formal", entries: [reject, { kind: "reason" as const, value: "too_formal" as const, label: "Too formal" }] }
       : { label: "Too casual", entries: [reject, { kind: "reason" as const, value: "too_casual" as const, label: "Too casual" }] },
@@ -1163,6 +1300,22 @@ function PieceSheet({
           )}
         </div>
 
+        {/* Take it out, and keep it out (alpha-07): "you generated a purse, but
+            I don't want a purse". Words with the ×, never an icon alone. */}
+        {onRemove ? (
+          <button
+            type="button"
+            data-testid="alpha-remove"
+            className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-edge px-3 text-left active:opacity-70"
+            onClick={onRemove}
+          >
+            <span className="text-[14px] font-semibold">× Remove from look</span>
+            <span className="text-[12px] text-muted">no {piece.slot} in later looks</span>
+          </button>
+        ) : (
+          <p className="text-[12px] text-muted">This is the last piece — swap it, or start over.</p>
+        )}
+
         <button
           type="button"
           className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-accent px-3 text-left text-accent active:opacity-70"
@@ -1190,7 +1343,8 @@ function PieceSheet({
 }
 
 function useSwaps(
-  piece: AlphaPiece,
+  /** The piece to swap, or (alpha-07) the empty slot to fill. */
+  target: AlphaPiece | OutfitSlot,
   wear: WearChoice,
   memory: MemoryEntry[],
   look: AlphaLook,
@@ -1204,7 +1358,7 @@ function useSwaps(
     action: "swaps",
     wear,
     memory,
-    itemId: piece.itemId,
+    ...(typeof target === "string" ? { slot: target } : { itemId: target.itemId }),
     look: look.pieces.map((p) => p.itemId),
     limit,
   });

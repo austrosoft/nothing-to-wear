@@ -28,6 +28,8 @@ export const STYLIST_EVENTS = [
   "round.new",
   /** alpha-06: she swapped a piece herself on the board. No model call. */
   "look.swap",
+  /** alpha-07: she took a piece out of the look (its slot stays empty). */
+  "look.remove",
 ] as const;
 
 /** Where a flip came from — the only two switches there are. */

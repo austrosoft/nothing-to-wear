@@ -834,6 +834,13 @@ export function validateOutfits(
     forbidden?: Set<string>;
     /** Garments she kept: every look must contain all of them, or it is rejected. */
     required?: string[];
+    /**
+     * Slots she took OUT of the look (the alpha's "Remove from look"): a
+     * proposal with a piece in one is rejected whole, and a removed top or
+     * bottom counts as covered — "I don't need pants, I'll put on leggings"
+     * must not make every top-only look unwearable. Classic never passes it.
+     */
+    removedSlots?: ReadonlySet<OutfitSlot>;
   } = {},
 ): { outfits: StylistOutfit[]; warnings: string[]; rejected: number } {
   const byId = new Map(catalogue.map((item) => [item.id, item]));
@@ -849,6 +856,17 @@ export function validateOutfits(
     if (
       rules.required?.length &&
       !rules.required.every((id) => proposal.pieces.some((p) => p.itemId === id))
+    ) {
+      rejected += 1;
+      continue;
+    }
+    if (
+      rules.removedSlots?.size &&
+      proposal.pieces.some((p) => {
+        const item = byId.get(p.itemId);
+        const slot = item ? CATEGORY_TO_SLOT[item.category as Category] : null;
+        return slot !== null && rules.removedSlots!.has(slot) && !rules.required?.includes(p.itemId);
+      })
     ) {
       rejected += 1;
       continue;
@@ -897,9 +915,10 @@ export function validateOutfits(
       });
     }
 
+    const covered = (slot: OutfitSlot) => usedSlots.has(slot) || Boolean(rules.removedSlots?.has(slot));
     const wearable =
       usedSlots.has("dress") ||
-      (usedSlots.has("top") && usedSlots.has("bottom"));
+      (usedSlots.size > 0 && covered("top") && covered("bottom"));
     if (!wearable) {
       /*
        * Names the gap, not the discarded proposal.

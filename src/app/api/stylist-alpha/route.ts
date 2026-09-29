@@ -59,7 +59,9 @@ const Body = z.discriminatedUnion("action", [
     action: z.literal("swaps"),
     wear: Wear,
     memory: Memory,
-    itemId: Id,
+    // A piece to swap, or (alpha-07) an empty slot to fill.
+    itemId: Id.optional(),
+    slot: z.enum([...OUTFIT_SLOTS]).optional(),
     look: z.array(Id).max(12),
     limit: z.number().int().min(1).max(40).default(3),
   }),
@@ -79,6 +81,7 @@ const Body = z.discriminatedUnion("action", [
     session: StylistSessionSchema.optional(),
   }),
   z.object({ action: z.literal("swap"), session: StylistSessionSchema.optional() }),
+  z.object({ action: z.literal("remove"), slot: z.enum([...OUTFIT_SLOTS]), session: StylistSessionSchema.optional() }),
   z.object({
     action: z.literal("delight"),
     what: z.enum(["combination", "forgotten", "today"]),
@@ -144,6 +147,17 @@ export async function POST(request: Request) {
         body.session ? { ...body.session, version: "alpha" } : undefined,
         "look.swap",
       );
+      return ok({ recorded: true });
+    }
+
+    if (body.action === "remove") {
+      // The slot is a taxonomy word, not hers; still only a count in the table.
+      await recordStylistEvent(
+        await currentAccountId(),
+        body.session ? { ...body.session, version: "alpha" } : undefined,
+        "look.remove",
+      );
+      console.warn(`[alpha] remove slot=${body.slot}`);
       return ok({ recorded: true });
     }
 
