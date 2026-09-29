@@ -78,6 +78,7 @@ const Body = z.discriminatedUnion("action", [
     seconds: z.number().int().min(0).max(24 * 3600),
     session: StylistSessionSchema.optional(),
   }),
+  z.object({ action: z.literal("swap"), session: StylistSessionSchema.optional() }),
   z.object({
     action: z.literal("delight"),
     what: z.enum(["combination", "forgotten", "today"]),
@@ -134,6 +135,16 @@ export async function POST(request: Request) {
 
     if (body.action === "swaps") {
       return ok(await swapCandidates(body));
+    }
+
+    if (body.action === "swap") {
+      // Counts only: which piece, and for what, stay on the phone.
+      await recordStylistEvent(
+        await currentAccountId(),
+        body.session ? { ...body.session, version: "alpha" } : undefined,
+        "look.swap",
+      );
+      return ok({ recorded: true });
     }
 
     if (body.action === "delight") {

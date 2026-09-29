@@ -15,7 +15,14 @@ export const metadata = {
   description: "Describe a vibe and get outfits from the clothes you already own.",
 };
 
-export default async function StylistPage() {
+export default async function StylistPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  // alpha-06: two board layouts to compare. Dev servers only — production
+  // always gets "a", so this cannot become a toggle anybody ships.
+  const board = process.env.NODE_ENV !== "production" && (await searchParams).board === "b" ? "b" : "a";
   // Owned only, deliberately: the stylist dresses you from what is in the
   // wardrobe, not from what you archived or put on a wishlist.
   const owned = await listItems({ status: "owned", labelledOnly: true });
@@ -63,6 +70,7 @@ export default async function StylistPage() {
                 spreadSeconds: estimateSeconds("spread"),
                 roundSeconds: estimateSeconds("round"),
                 wearCounts,
+                board,
               }}
             />
           ) : (

@@ -473,24 +473,36 @@ await owner.getByText("Swap for").waitFor({ timeout: 10000 });
 await sleep(800);
 const sheetText = await owner.locator('[role="dialog"]').innerText();
 await shot("5-sheet");
+check("alpha-06: the piece sheet leads with Swap for", sheetText.toLowerCase().indexOf("swap for") >= 0 && sheetText.toLowerCase().indexOf("swap for") < sheetText.indexOf("Keep this"), sheetText.replace(/\n/g, " | ").slice(0, 120));
 check("tapping a piece offers keep, swaps, and reasons from its tags", /Keep this/.test(sheetText) && /Not this, because/i.test(sheetText) && /No tops today/.test(sheetText), sheetText.replace(/\n/g, " | ").slice(0, 200));
 await owner.getByRole("button", { name: /Keep this/ }).click();
 const memoryText = await owner.getByTestId("alpha-memory").innerText().catch(() => "");
 check("the keep shows in the memory row", /Keep:/.test(memoryText), memoryText);
 
 const beforeRound = upstream.length;
-// alpha-04: the board's two ways on, both visible under the one primary.
-const loveBox = await owner.getByTestId("alpha-love").boundingBox();
-const adjBox = await owner.getByTestId("alpha-adjust").boundingBox();
+// alpha-06 (board A, the default): Save this look full width; Change this look | Something new under it.
+const saveBox = await owner.getByTestId("alpha-save").boundingBox();
+const chgBox = await owner.getByTestId("alpha-change").boundingBox();
 const newBox = await owner.getByTestId("alpha-new").boundingBox();
 check(
-  "alpha-04: Love it full width, Adjust this one | Something new side by side under it",
-  loveBox.width > 380 && Math.abs(adjBox.y - newBox.y) < 2 && adjBox.y > loveBox.y && newBox.x > adjBox.x &&
-    (await owner.getByText("Or nudge").count()) === 0,
-  `love ${Math.round(loveBox.width)}px`,
+  "alpha-06 A: Save this look full width, Change this look | Something new side by side under it",
+  saveBox.width > 380 && Math.abs(chgBox.y - newBox.y) < 2 && chgBox.y > saveBox.y && newBox.x > chgBox.x &&
+    (await owner.getByText("Love it").count()) === 0 && (await owner.getByTestId("alpha-swap-badge").count()) >= 1,
+  `save ${Math.round(saveBox.width)}px, badges ${await owner.getByTestId("alpha-swap-badge").count()}`,
 );
-await both3("a04-4-board-actions");
-await owner.getByTestId("alpha-adjust").click();
+check("…and the hint says a tap swaps", /Tap any piece to swap it for something of yours/.test(await owner.getByTestId("alpha-board-hint").innerText()));
+await both3("a06a-1-board");
+await owner.getByTestId("alpha-change").click();
+await owner.getByTestId("alpha-change-sheet").waitFor({ timeout: 5000 });
+await sleep(600);
+const changeText = await owner.locator('[role="dialog"]').innerText();
+check(
+  "alpha-06 A: Change this look offers Swap a piece myself and Find me something like this",
+  /Change this look/.test(changeText) && /Swap a piece myself/.test(changeText) && /Pick from your closet, no waiting/.test(changeText) && /Find me something like this/.test(changeText) && /a piece or two changed · ~\d+s/.test(changeText),
+  changeText.replace(/\n/g, " | "),
+);
+await both3("a06a-2-change-sheet");
+await owner.getByTestId("alpha-change-similar").click();
 await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
 await sleep(600);
 const adjustText = await owner.locator('[role="dialog"]').innerText();
@@ -522,16 +534,38 @@ check("…and it is shown as Exploring: the adjusted look", /^Exploring: Stub Ad
 await both3("a04-6-adjusted");
 check("round dots advanced to 3 — exploring again after Back is not a round", /Round 3/.test((await owner.getByTestId("alpha-round").getAttribute("aria-label")) ?? ""));
 
-await owner.getByRole("button", { name: "Love it, make it yours" }).click();
-await owner.getByText("Make it yours").waitFor({ timeout: 10000 });
-await shot("7-yours");
-check("love it leads to Make it yours, all ours", /3 of 3 ours/.test(await owner.getByTestId("alpha-ours").innerText()));
+// alpha-06: swap a piece herself, on the board — in place, no model call.
+const beforeSwap = upstream.length;
+const whyBefore = await owner.getByTestId("alpha-why").count();
+await owner.getByTestId("alpha-change").click();
+await owner.getByTestId("alpha-change-swap").click();
+await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+check("alpha-06 A: Swap a piece myself puts the board in swap mode", /^Tap the piece to swap\.$/.test((await owner.getByTestId("alpha-board-hint").innerText()).trim()) && (await owner.locator(".swap-pulse").count()) >= 1);
+await owner.getByTestId("alpha-piece").nth(1).click();
+await owner.getByTestId("alpha-swap-for").waitFor({ timeout: 10000 });
+await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+await sleep(500);
+await both3("a06a-3-piece-sheet");
+const piecesBefore = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
+await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+await sleep(400);
+const piecesAfter = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
+check(
+  "alpha-06: a swap changes the look in place, with no model call",
+  upstream.length === beforeSwap && piecesAfter.length === piecesBefore.length && piecesAfter.filter((n, k) => n !== piecesBefore[k]).length === 1,
+  `${piecesBefore.join(",")} → ${piecesAfter.join(",")}`,
+);
+check("…marks the piece as hers, and drops the now-stale why line", /yours/.test(piecesAfter.join(" ")) && whyBefore === 1 && (await owner.getByTestId("alpha-why").count()) === 0);
+await both3("a06a-4-after-swap");
 const outfitsBefore = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
-await owner.getByRole("button", { name: "Save look" }).click();
+await owner.getByTestId("alpha-save").click();
 await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {});
 const outfitsAfter = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 check("save writes one outfit, to the same table classic uses", outfitsAfter === outfitsBefore + 1, `${outfitsBefore} → ${outfitsAfter}`);
-await shot("8-saved");
+await both3("a06a-5-saved");
+const swapEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'look.swap' and version = 'alpha'", args: [ownerId] })).rows[0].n);
+check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapEvents === 1, `${swapEvents}`);
 // alpha-05: "Familiar" is EARNED — a saved outfit sharing two main pieces.
 // Save every top+bottom of this closet, so any look proves out, then ask again.
 {
@@ -618,7 +652,8 @@ const anySwaps = JSON.parse(
   (await api(owner, "/api/stylist-alpha", { action: "swaps", wear: "any", memory: [], itemId: workIds[0], look: [workIds[0]], limit: 10 })).text,
 );
 check("…while Any offers the not-for-work top too (negative control)", anySwaps.data.some((p) => !admitted.has(p.itemId)));
-await owner.getByTestId("alpha-adjust").click();
+await owner.getByTestId("alpha-change").click();
+await owner.getByTestId("alpha-change-similar").click();
 await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
 const nudgeText = await owner.getByTestId("alpha-adjust-sheet").innerText();
 check("Work: no nudge a filtered-out piece would need (the other shoe is not for work → no Swap the shoes)", !/Swap the shoes/.test(nudgeText));
@@ -676,6 +711,47 @@ const costRows = Number((await db.execute({ sql: "select count(*) n from model_c
 check("every alpha model call is a cost row (style_alpha)", costRows >= 4, `${costRows}`);
 const classicEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and version = 'alpha' and event != 'version.switch'", args: [bId] })).rows[0].n);
 check("…and none of B's classic calls were tagged alpha", classicEvents === 0);
+
+/* ---------------------------------------------------------------- *
+ * alpha-06 board B, behind the dev-only ?board=b flag: all four intents,
+ * "something new" as a quiet link.
+ * ---------------------------------------------------------------- */
+{
+  await owner.goto(`${BASE}/stylist?board=b`, { waitUntil: "networkidle" });
+  // Not "Sharp": the fallback section below toggles that one on.
+  await owner.getByRole("button", { name: "Cosy", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await owner.getByTestId("alpha-spread-look").first().click();
+  await owner.getByRole("button", { name: "Explore this outfit" }).click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  await sleep(300);
+  const bText = await owner.getByTestId("alpha-board-b").innerText();
+  check(
+    "alpha-06 B: Save this look, then Swap a piece | More like this, then a quiet link",
+    /Save this look/.test(bText) && /Swap a piece/.test(bText) && /More like this · ~\d+s/.test(bText) && /None of these\? Show me something new/.test(bText) &&
+      (await owner.getByTestId("alpha-change").count()) === 0,
+    bText.replace(/\n/g, " | "),
+  );
+  await both3("a06b-1-board");
+  await owner.getByTestId("alpha-swap-mode").click();
+  await sleep(150);
+  check("alpha-06 B: Swap a piece enters swap mode — badges pulse, the hint says tap", (await owner.locator(".swap-pulse").count()) >= 1 && /^Tap the piece to swap\.$/.test((await owner.getByTestId("alpha-board-hint").innerText()).trim()));
+  await both3("a06b-2-swap-mode");
+  await owner.getByTestId("alpha-piece").nth(1).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await sleep(500);
+  await both3("a06b-3-piece-sheet");
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-sheet").waitFor({ timeout: 5000 });
+  await sleep(500);
+  await both3("a06b-4-more-like-this");
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  // Left on the board: the fallback section below starts with Start over.
+}
 
 /* ---------------------------------------------------------------- *
  * alpha-03: a clip of the wait, because a still cannot show motion.
