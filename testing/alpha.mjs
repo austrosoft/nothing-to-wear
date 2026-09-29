@@ -681,13 +681,17 @@ await owner.getByRole("button", { name: "Skip, just show three new ones" }).clic
 await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
 const newReq = JSON.parse(upstream.at(-1) ?? "{}");
 check(
-  "…and comes back as a fresh spread to pick from, with the look recorded as a miss",
+  // alpha-07 "Forget it": no miss line any more — the look it left is kept out by
+  // the shown signatures ("Already shown… propose different SETS").
+  "…and comes back as a fresh spread to pick from; the left look is in 'shown', not a miss",
   upstream.length > beforeNew && (await owner.getByTestId("alpha-piece").count()) === 0 &&
     // The Work closet here is four garments, so the stub can run out of unseen
     // sets: a spread OR the "every new combination" notice both mean it went
     // back to the pick screen rather than handing over one look.
     ((await owner.getByTestId("alpha-spread-look").count()) >= 1 || /every new combination/.test(await owner.locator("body").innerText())) &&
-    /This whole look missed/.test(newReq.messages?.[0]?.content?.[0]?.text ?? "") && /FURTHER/.test(newReq.messages?.[0]?.content?.[0]?.text ?? ""),
+    !/This whole look missed/.test(newReq.messages?.[0]?.content?.[0]?.text ?? "") &&
+    /Already shown this session/.test(newReq.messages?.[0]?.content?.[0]?.text ?? "") &&
+    /FURTHER/.test(newReq.messages?.[0]?.content?.[0]?.text ?? ""),
   `calls ${beforeNew} → ${upstream.length}, looks ${await owner.getByTestId("alpha-spread-look").count()}, board ${await owner.getByTestId("alpha-piece").count()}, prompt tail ${(newReq.messages?.[0]?.content?.[0]?.text ?? "").slice(-400).replace(/\n/g, " / ")}`,
 );
 const moves = (
@@ -874,6 +878,11 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
   await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
   const newText = upstream.slice(beforeNew).map((r) => JSON.parse(r)).at(-1)?.messages?.[0]?.content?.[0]?.text ?? "";
+  check(
+    "alpha-07: 'Forget it' carries nothing from the brief's memory — no 'what they have said' block, and So far is empty",
+    !/What they have said this session/.test(newText) && (await owner.getByTestId("alpha-memory").count()) === 0,
+    (await owner.getByTestId("alpha-memory").innerText().catch(() => "(no So far row)")).replace(/\n/g, " "),
+  );
   check(
     "alpha-07: three new looks do NOT carry the removal — shoes are back in the catalogue and the prompt is silent on them",
     lastCatalogue.some((i) => i.category === "shoes") && !/No shoes in the look/.test(newText) && !/No shoes/.test(await owner.getByTestId("alpha-memory").innerText().catch(() => "")),

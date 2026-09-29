@@ -758,16 +758,18 @@ export default function AlphaStylist({
             setSheet("none");
             // The look missed as a SET — its pieces stay available in other
             // combinations. That is the difference from "Not this" on a piece.
-            const miss: MemoryEntry = { kind: "miss", value: lookSignature(look.pieces), label: `Not: ${look.name.slice(0, 32)}` };
-            // "Forget it" means forget it (alpha-07, Dominik): a piece she took
-            // out carries into More like this only. Three new looks start with
-            // every slot open again.
-            const removedHere = slotsRemoved(memory);
-            const mem = [
-              ...memory.filter((m) => !(m.kind === "no_category" && removedHere.has(m.value as OutfitSlot))),
-              ...entries,
-              miss,
-            ];
+            /*
+             * "FORGET IT" MEANS FORGET IT (alpha-07). Every keep, "not this",
+             * colour, reason, nudge, note, removal and earlier miss is dropped:
+             * three new looks start from the brief alone. What stays is what is
+             * not advice — the brief, the For filter, and the `shown`
+             * signatures, which is what guarantees no combination repeats
+             * (`miss` only steered AWAY from similar looks; exact repeats never
+             * depended on it). The one exception is what she answers in THIS
+             * sheet: it asks "what was off?", and ignoring the answer to the
+             * question on screen would make the sheet a lie.
+             */
+            const mem = entries;
             setMemory(mem);
             void askSpread(true, mem, "new");
           }}
