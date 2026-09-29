@@ -1962,6 +1962,39 @@ thing that VARIES is the thing that is loudest. His words: "It's looking
 better, but we gotta work on some polish here. Like you really need to think
 about the user experience."
 
+**The design review he approved, and it is the one to repeat.** alpha-03 went
+round three times; v3 got *"This is significantly better… that's the kind of
+strategies you need to deploy on this… I like the fact you have light mode and
+dark mode and then the separator. It's a clear call to action."* What v3 did
+that v1 and v2 did not:
+
+- **Show before building past a sketch: light AND dark, at 430x932, committed
+  under `coordination/ux/<task>/`.** Dark is not a courtesy — v2's loading
+  sheen was invisible in dark and only the dark shot said so. Let the
+  transition finish (~500ms after `emulateMedia`) or the shot is mid-fade.
+- **One action per screen gets the solid accent, and nothing else does.** v1
+  drew the selected chips in the same fill as "Show me three", so four things
+  looked pressable-now and none looked like THE button. Selected chips are an
+  outline or a tint; settings (segmented controls like `For`) are raised
+  neutral. The fill means "this is the next tap".
+- **Separate configuring from committing.** Everything that shapes the ask
+  sits above a hairline (`border-t border-edge`) and 24px+ of space; the CTA
+  sits alone below it, 52px tall, with its cost inline (`· ~4s`).
+- **An action that is not possible yet is HIDDEN, not greyed** — "Go with …"
+  appears once something is picked — and the screen says in one line what to
+  do instead ("Tap the one closest to what you want."). Greying is for an
+  option that exists but is unavailable for a reason worth stating (the
+  `WearFor` rule), not for "you have not done step one".
+- **A wait replaces the content at the top of the screen**, scrolled there,
+  naming what it is doing ("Dressing you for …"), with a live seconds counter
+  and staged captions. A wait that just greys a button below the fold reads as
+  a dead tap.
+- **Motion has to be visible and it has to be proven.** A ping dot, staggered
+  pulse on the ghost pieces, a sheen sweep — and `motion-reduce` turns each
+  off. A still screenshot cannot show animation, so record a clip
+  (Playwright `recordVideo`) and assert that animated elements exist; "it
+  animates" without a clip is a claim.
+
 To review the UI at real device sizes:
 
 ```bash

@@ -680,3 +680,24 @@ new-stylist spread, 3 looks in 7.9s. NOT verified from here: a test account's
 header rendering and the version.switch row in production — this container
 cannot reach the production host or its database. testing/alpha.mjs asserts
 both locally.
+
+## outfit-01 — Builder 3 (28 Sep) — LIVE at b74a74c (deploy 0895a4df, 21:28 UTC)
+
+/outfits/[id]: her full request under "You asked" at the top of the "Why this
+works" card (wrapped, never clamped; the card shows only that when there is no
+rationale). Header subtitle is always "Saved <date>"; the duplicate Saved line
+under the board is gone. PageHeader untouched; the /outfits list card still
+truncates. Deployed after 5m47s idle; clean boot, no 5xx.
+
+**Builder 3 is idle.** Next, when specced: the new stylist adopts wear-02's
+segmented "For" control. Watcher is session_01WVVTV83u9JZ1CnDdncpPYT.
+
+### B3 · 2026-09-29 07:22Z — alpha-03 approved, holding for wear-03
+- Dominik OK'd alpha-03 v3 (07:19). Design review recorded in CLAUDE.md.
+- Watcher rule: no PushNotification, no direct messages to Dominik; everything via watcher trigger.
+- Sequence: B2 ships wear-03 first → watcher go → merge epic-bell, alpha.mjs + check green, main idle 5+ min → deploy → trigger watcher with commit + deploy id.
+
+### B3 · 2026-09-29 07:35Z — alpha-03 ready, deploy push blocked
+- Merged epic-bell 8c1549c; alpha.mjs, work-filter, npm run check all green; WearFor/SegmentedChoice identical to epic-bell.
+- Deploy commit a2a5ecd (squash on 8c1549c, no coordination/ux binaries) built locally; main idle (0 http since 07:28Z).
+- Push to claude/epic-bell-s9yydk denied by the session permission classifier. Not live.

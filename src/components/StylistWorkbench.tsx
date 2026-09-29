@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
+import SharedThinking, { LONG_STAGES } from "@/components/Thinking";
 import { ShortText } from "@/components/LongText";
 import {
   WEAR_FILTER_LABELS,
@@ -911,13 +912,10 @@ const QUICK_STAGES = [
   { at: 8, text: "Taking longer than usual — still going." },
 ];
 
-const STAGES = [
-  { at: 0, text: "Reading your closet…" },
-  { at: 5, text: "Holding pieces up against each other…" },
-  { at: 14, text: "Writing up why each look works…" },
-  { at: 30, text: "Still going. A good answer is worth the wait." },
-];
-
+/*
+ * The wait itself is shared with the new stylist (components/Thinking.tsx), so
+ * the two feel the same; the depth decides the captions and the promise.
+ */
 function Thinking({
   request,
   depth,
@@ -925,17 +923,6 @@ function Thinking({
   request: string;
   depth: StylistDepth;
 }) {
-  const [elapsed, setElapsed] = useState(0);
-
-  useEffect(() => {
-    const started = Date.now();
-    const id = setInterval(
-      () => setElapsed(Math.floor((Date.now() - started) / 1000)),
-      1000,
-    );
-    return () => clearInterval(id);
-  }, []);
-
   /*
    * A three-second wait and a twenty-second wait are not the same screen.
    * Telling someone "this usually takes 20-40 seconds" and answering in three
@@ -943,51 +930,15 @@ function Thinking({
    * doing — and the stage captions would flash past unread.
    */
   const quick = DEPTH_FACTS[depth].outfits === 1;
-  const stage = quick
-    ? (QUICK_STAGES.filter((s) => elapsed >= s.at).at(-1) ?? QUICK_STAGES[0])
-    : (STAGES.filter((s) => elapsed >= s.at).at(-1) ?? STAGES[0]);
-
   return (
-    <div className="card mt-3 overflow-hidden">
-      {/* The words come first. A full-height skeleton above them would push the
-          only honest part of this screen below the fold. */}
-      <div className="space-y-1.5 p-3.5">
-        <div className="flex items-center gap-2">
-          <span
-            className="size-2 animate-pulse rounded-full bg-accent"
-            aria-hidden
-          />
-          <p
-            className="text-[15px] font-medium"
-            role="status"
-            aria-live="polite"
-          >
-            {stage.text}
-          </p>
-          <span className="ml-auto text-[12px] tabular-nums text-muted">
-            {elapsed}s
-          </span>
-        </div>
-        <p className="text-[13px] leading-relaxed text-muted">
-          {quick
-            ? `Dressing you for “${request}”. A few seconds — one look, the first good answer.`
-            : `Dressing you for “${request}”. This usually takes 20–40 seconds: it reads every garment in your closet before it commits to a look.`}
-        </p>
-      </div>
-
-      {/* The shape of the answer, so the wait has somewhere to land. Purely
-          decorative — a suggestion of a flat-lay, not a reading of the board. */}
-      <div
-        className="relative w-full animate-pulse border-t border-edge bg-sunk"
-        style={{ aspectRatio: "3 / 4" }}
-        aria-hidden
-      >
-        <Ghost x={30} y={6} w={40} h={32} />
-        <Ghost x={4} y={12} w={22} h={34} />
-        <Ghost x={30} y={42} w={40} h={38} />
-        <Ghost x={36} y={83} w={28} h={12} />
-      </div>
-    </div>
+    <SharedThinking
+      stages={quick ? QUICK_STAGES : LONG_STAGES}
+      blurb={
+        quick
+          ? `Dressing you for “${request}”. A few seconds — one look, the first good answer.`
+          : `Dressing you for “${request}”. This usually takes 20–40 seconds: it reads every garment in your closet before it commits to a look.`
+      }
+    />
   );
 }
 
@@ -1019,14 +970,6 @@ function EmptyHanger() {
   );
 }
 
-function Ghost({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
-  return (
-    <div
-      className="absolute rounded-xl bg-edge/60"
-      style={{ left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` }}
-    />
-  );
-}
 
 function NeedsKey() {
   return (
