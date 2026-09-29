@@ -19,7 +19,9 @@ import {
   ALPHA_LEVELS,
   NUDGE_LABELS,
   REASON_LABELS,
+  corePairs,
   lookSignature,
+  pairingFlags,
   type AlphaAnswer,
   type AlphaLevel,
   type AlphaLook,
@@ -55,7 +57,6 @@ const MAX_TOKENS = { spread: 3500, round: 2000 } as const;
 const RETRIES = 1;
 
 /** Main pieces, for "New pairing". A new bag is not a new outfit. */
-const CORE_SLOTS: ReadonlySet<OutfitSlot> = new Set(["top", "bottom", "dress", "outerwear"]);
 
 /** Colours that do not make a look bolder, however much of them there is. */
 const NEUTRALS = new Set([
@@ -84,7 +85,13 @@ function recordTiming(kind: Kind, ms: number) {
  */
 export function estimateSeconds(kind: Kind): number {
   const list = [...timings[kind]].sort((a, b) => a - b);
-  if (!list.length) return kind === "spread" ? 12 : 6;
+  if (!list.length) {
+    // Unmeasured: one look is never MORE work than three, so a round that has
+    // not run yet borrows the spread's number rather than a fixed guess that
+    // read "~6s" beside a measured "~5s" for three looks (alpha-06 review).
+    if (kind === "round" && timings.spread.length) return estimateSeconds("spread");
+    return kind === "spread" ? 12 : 6;
+  }
   const p75 = list[Math.min(list.length - 1, Math.floor(list.length * 0.75))];
   return Math.max(1, Math.ceil(p75 / 1000));
 }
@@ -157,22 +164,13 @@ async function pool(wear: WearChoice, memory: MemoryEntry[]): Promise<Pool> {
  * What is new to her
  * ------------------------------------------------------------------ */
 
-/** Every pair of main pieces that has ever been saved together. */
+/** Every pair of main pieces that has ever been saved together — the one
+ *  history both isNewPairing and isVerifiedFamiliar are measured against.
+ *  A worn outfit is a saved outfit, so wearings are covered too. */
 async function savedPairs(): Promise<Set<string>> {
   const pairs = new Set<string>();
-  for (const outfit of await listOutfits(500)) {
-    const core = outfit.pieces.filter((p) => CORE_SLOTS.has(p.slot)).map((p) => p.itemId).sort();
-    for (let i = 0; i < core.length; i++)
-      for (let j = i + 1; j < core.length; j++) pairs.add(`${core[i]}+${core[j]}`);
-  }
+  for (const outfit of await listOutfits(500)) for (const pair of corePairs(outfit.pieces)) pairs.add(pair);
   return pairs;
-}
-
-function isNewPairing(pieces: AlphaPiece[], pairs: Set<string>): boolean {
-  const core = pieces.filter((p) => CORE_SLOTS.has(p.slot)).map((p) => p.itemId).sort();
-  for (let i = 0; i < core.length; i++)
-    for (let j = i + 1; j < core.length; j++) if (!pairs.has(`${core[i]}+${core[j]}`)) return true;
-  return false;
 }
 
 /* ------------------------------------------------------------------ *
@@ -281,7 +279,7 @@ const PieceSchema = z.object({
 function lookSchema(withLevel: boolean) {
   return z.object({
     ...(withLevel
-      ? { level: z.enum(ALPHA_LEVELS).describe("familiar, stretch or wild — one look of each.") }
+      ? { level: z.enum(ALPHA_LEVELS).describe("familiar = the safe look, stretch = one real move, wild = the wild card — one of each.") }
       : {}),
     // The same field description classic's quick path was fixed with — see
     // `suggestionSchema` in stylist.ts. Flat names are a description problem.
@@ -324,7 +322,7 @@ function answerSchema(kind: Kind) {
       .array(lookSchema(kind === "spread"))
       .describe(
         kind === "spread"
-          ? "Exactly three looks: one familiar, one stretch, one wild. Three different SETS of garments."
+          ? "Exactly three looks: one safe (level familiar), one stretch, one wild. Three different SETS of garments."
           : "Exactly one look.",
       ),
   });
@@ -342,10 +340,10 @@ Rules:
 - One piece per slot, except accessory and jewelry. A piece's slot follows its category. Each garment at most once in a look.
 - When the request is about temperature, sort on the warmth numbers.
 
-A SPREAD is three looks at three distances from what they usually wear:
-- familiar: close to what they wear already — pairings that have been saved before are a fair guide. Safe, but still good.
-- stretch: one real move — a pairing they have never saved, a piece they rarely reach for, a colour combination that is new to them. Still obviously them.
-- wild: a real risk that still answers the request. The piece they forgot they own, the unexpected proportion, the colour that should not work and does.
+A SPREAD is three looks at three levels of risk. The levels describe the LOOK, not their history — you are not shown what they usually wear, so never say a look is familiar to them or what they "usually" do (the app checks their saved outfits itself):
+- familiar: the safe one — an easy, proven kind of combination: classic proportions, colours that plainly go together. Safe, but still good.
+- stretch: one real move — an unexpected pairing, a less obvious piece, a colour combination with some tension. Still easy to wear.
+- wild: a real risk that still answers the request. The unexpected proportion, the colour that should not work and does.
 The three must be three different SETS of garments, and the wild one should not be the stretch one with a single swap.
 
 A ROUND after the first works on ONE look they reacted to. Stay close to it unless told to move further: change what they asked to change and not much else.
@@ -427,7 +425,14 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   const allowedIds = new Set(catalogue.map((i) => i.id));
 
   if (!catalogue.length) {
-    return { looks: [], shortfall: null, ms: 0, exhausted: false, wearGaps };
+    return {
+      looks: [],
+      shortfall: null,
+      ms: 0,
+      exhausted: false,
+      wearGaps,
+      estimates: { spread: estimateSeconds("spread"), round: estimateSeconds("round") },
+    };
   }
 
   const [profile, notes, pairs] = await Promise.all([
@@ -493,13 +498,13 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
         why: proposal.why,
         gaveWay: proposal.gaveWay?.trim() || null,
         pieces,
-        newPairing: isNewPairing(pieces, pairs),
+        ...pairingFlags(pieces, pairs),
         nudges: nudgesFor(pieces, allowed),
       });
     }
   }
 
-  // Familiar, stretch, wild — in that order on screen, whatever order came back.
+  // Familiar/safe, stretch, wild — in that order on screen, whatever order came back.
   looks.sort(
     (a, b) => ALPHA_LEVELS.indexOf(a.level ?? "familiar") - ALPHA_LEVELS.indexOf(b.level ?? "familiar"),
   );
@@ -508,7 +513,17 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
   console.warn(
     `[alpha] ${ask.kind} looks=${looks.length} memory=${ask.memory.length} further=${ask.further ? "yes" : "no"} ms=${ms}`,
   );
-  return { looks, shortfall, ms, exhausted: looks.length === 0 && ask.shown.length > 0, wearGaps };
+  return {
+    looks,
+    shortfall,
+    ms,
+    exhausted: looks.length === 0 && ask.shown.length > 0,
+    wearGaps,
+    // ONE source for every "~Ns" on screen: the server's measured p75 per
+    // kind, rounded up — never the last call's own time for one button and
+    // the boot estimate for the other.
+    estimates: { spread: estimateSeconds("spread"), round: estimateSeconds("round") },
+  };
 
   function userText() {
     const base = ask.base?.length
@@ -527,7 +542,7 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
       ask.kind === "spread"
         ? ask.further
           ? "\n\nNone of the last three worked. Move FURTHER away from them than they were from each other — a cold round should jump, not creep. Give a spread of three."
-          : "\n\nGive a spread of three: familiar, stretch, wild."
+          : "\n\nGive a spread of three: familiar (safe), stretch, wild."
         : ask.anchor?.length
           ? `\n\nThey want THIS look, slightly different. Keep at least ${anchorNeed} of its pieces exactly and change one or two — only what they asked to change. Give one look.`
           : "\n\nThey liked this look. Stay close: change what they asked to change and not much else. Give one look.";

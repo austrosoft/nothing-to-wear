@@ -96,7 +96,14 @@ export default function Sheet({
 
         <div
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
-          style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 1.25rem)" }}
+          /*
+           * The home indicator's inset PLUS the gutter — and never less than
+           * two gutters. A browser that reports no inset (desktop, some
+           * in-app views) otherwise left the last row of chips 20px from the
+           * edge, which on a phone is where the home indicator sits (alpha-06).
+           */
+          style={{ paddingBottom: "calc(max(env(safe-area-inset-bottom), 1.25rem) + 1.25rem)" }}
+          data-sheet-body
         >
           {children}
         </div>

@@ -10,7 +10,7 @@ import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import { WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
-  LEVEL_LABELS,
+  levelLabel,
   NUDGE_LABELS,
   REASONS,
   REASON_LABELS,
@@ -40,7 +40,7 @@ import {
  * one line — the alpha never draws its own error screen.
  */
 
-type Stage = "ask" | "spread" | "board" | "yours" | "saved";
+type Stage = "ask" | "spread" | "board" | "saved";
 
 const FEELINGS = ["Cute", "Sharp", "Cosy", "Interesting", "Off-duty", "Formal, not stuffy"];
 const TODAY = ["Walking a lot", "Cold out", "Warm out", "Rain"];
@@ -86,7 +86,11 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | { piece: AlphaPiece }>("none");
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "change" | "which" | { piece: AlphaPiece }>("none");
+  /** alpha-06: two board layouts to compare, chosen by a DEV-ONLY ?board= flag. */
+  const board = boot.board ?? "b";
+  /** Swap mode: the badges pulse once and the hint says what a tap does. */
+  const [swapMode, setSwapMode] = useState(0);
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
   const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
     spread: boot.spreadSeconds,
@@ -190,7 +194,7 @@ export default function AlphaStylist({
         session: sess(round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
-      setLastMs((m) => ({ ...m, spread: Math.ceil(answer.ms / 1000) }));
+      if (answer.estimates) setLastMs(answer.estimates);
       shown.current = [...shown.current, ...answer.looks.map((l) => lookSignature(l.pieces))];
       setShortfall(answer.shortfall);
       if (!answer.looks.length) {
@@ -233,7 +237,7 @@ export default function AlphaStylist({
         session: sess(round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
-      setLastMs((m) => ({ ...m, round: Math.ceil(answer.ms / 1000) }));
+      if (answer.estimates) setLastMs(answer.estimates);
       setShortfall(answer.shortfall);
       const next = answer.looks[0];
       if (next) {
@@ -321,7 +325,7 @@ export default function AlphaStylist({
         stages={LONG_STAGES}
         blurb={
           busy === "spread"
-            ? `Three looks, from familiar to a real risk. Usually about ${lastMs.spread} seconds.`
+            ? `Three looks, from safe to a real risk. Usually about ${lastMs.spread} seconds.`
             : busy === "further"
               ? `Three new looks, further from the last ones. Usually about ${lastMs.spread} seconds.`
               : `Changing what you asked and keeping the rest. Usually about ${lastMs.round} seconds.`
@@ -479,7 +483,7 @@ export default function AlphaStylist({
               }`}
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                {l.level && <LevelTag level={l.level} />}
+                {l.level && <LevelTag look={l} />}
                 {l.newPairing && <NewPairing />}
               </div>
               <div className="grid grid-cols-4 gap-1.5">
@@ -539,6 +543,7 @@ export default function AlphaStylist({
   if (stage === "board" && look) {
     const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
     const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
+    const swappedIn = look.pieces.some((p) => yours.includes(p.itemId));
     if (waiting) {
       return (
         <div className="space-y-2.5" data-testid="alpha-waiting">
@@ -583,7 +588,7 @@ export default function AlphaStylist({
         {notice && <Notice text={notice} />}
         {wear !== "any" && wearGaps.length > 0 && <WearGaps wear={wear} gaps={wearGaps} />}
         <div className="flex flex-wrap items-center gap-1.5">
-          {look.level && <LevelTag level={look.level} />}
+          {look.level && <LevelTag look={look} />}
           {look.newPairing && <NewPairing />}
         </div>
         {/* Two across is big enough to judge; past four pieces that pushes Love it
@@ -600,63 +605,134 @@ export default function AlphaStylist({
               onClick={() => setSheet({ piece: p })}
               className="text-left active:opacity-70"
             >
-              <Tile piece={p} big kept={kept.has(p.itemId)} dropped={rejected.has(p.itemId)} />
+              <Tile
+                piece={p}
+                big
+                kept={kept.has(p.itemId)}
+                dropped={rejected.has(p.itemId)}
+                mine={yours.includes(p.itemId)}
+                swap={swapMode}
+              />
             </button>
           ))}
         </div>
-        <p className="text-[13px] leading-snug text-muted">{look.why}</p>
+        {/* After a swap of hers the sentence describes a look that is no longer
+            on screen — dropped rather than left stale (alpha-06). */}
+        {!swappedIn && <p className="text-[13px] leading-snug text-muted" data-testid="alpha-why">{look.why}</p>}
         {look.gaveWay && (
           <p className="rounded-lg bg-[color-mix(in_srgb,var(--attention)_22%,transparent)] px-2.5 py-1.5 text-[12px] leading-snug">
             {look.gaveWay}
           </p>
         )}
-        <p className="text-[12px] text-muted">Tap a piece to keep, swap or drop it.</p>
+        <p className={`text-[12px] ${swapMode ? "font-semibold text-ink" : "text-muted"}`} data-testid="alpha-board-hint">
+          {swapMode ? "Tap the piece to swap." : "Tap any piece to swap it for something of yours."}
+        </p>
         {/*
-          TWO WAYS ON, BOTH VISIBLE (alpha-04). Dominik: "Adjust is a signal for
-          'this but slightly different', while the other says 'ya roll the dice
-          again, but this I didn't like'." One button with a hidden menu would
-          make her discover the second meaning; two quiet buttons under the
-          one primary say both before the tap.
+          THREE INTENTS ON A LOOK (alpha-06). Dominik: "one is keep it, one is I
+          want to do something with it, and one is I want something new. And
+          when I'm going to do something with it, either I'm going to swap
+          something out myself or you're going to find me something." Saving is
+          direct — the separate "Make it yours" screen is gone; the board is
+          where a look becomes hers. Two layouts are built to compare, behind a
+          dev-only flag: A folds "do something with it" into one sheet, B shows
+          all four with "something new" as a quiet link.
         */}
-        <div className="space-y-2 pt-1">
+        <div className="space-y-2 pt-1" data-testid={`alpha-board-${board}`}>
           <button
             type="button"
             className="btn-primary w-full"
-            data-testid="alpha-love"
+            data-testid="alpha-save"
             disabled={Boolean(busy)}
-            onClick={() => setStage("yours")}
+            onClick={() => void save()}
           >
-            Love it, make it yours
+            {busy === "save" ? "Saving…" : "Save this look"}
           </button>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="text-center">
-              <button
-                type="button"
-                className="btn-ghost w-full"
-                data-testid="alpha-adjust"
-                disabled={Boolean(busy)}
-                onClick={() => setSheet("adjust")}
-              >
-                Adjust this one
-              </button>
-              <p className="mt-0.5 text-[11px] text-muted">One look · ~{lastMs.round}s</p>
+          {board === "a" ? (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="text-center">
+                <button
+                  type="button"
+                  className="btn-ghost w-full"
+                  data-testid="alpha-change"
+                  disabled={Boolean(busy)}
+                  onClick={() => setSheet("change")}
+                >
+                  Change this look
+                </button>
+                <p className="mt-0.5 text-[11px] text-muted">Swap a piece, or find similar</p>
+              </div>
+              <div className="text-center">
+                <button
+                  type="button"
+                  className="btn-ghost w-full"
+                  data-testid="alpha-new"
+                  disabled={Boolean(busy)}
+                  onClick={() => setSheet("new")}
+                >
+                  Something new
+                </button>
+                <p className="mt-0.5 text-[11px] text-muted">Three looks · ~{lastMs.spread}s</p>
+              </div>
             </div>
-            <div className="text-center">
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="text-center">
+                  <button
+                    type="button"
+                    className="btn-ghost w-full"
+                    data-testid="alpha-swap-mode"
+                    disabled={Boolean(busy)}
+                    onClick={() => setSheet("which")}
+                  >
+                    Swap a piece
+                  </button>
+                  <p className="mt-0.5 text-[11px] text-muted">From your closet, no waiting</p>
+                </div>
+                <div className="text-center">
+                  <button
+                    type="button"
+                    className="btn-ghost w-full"
+                    data-testid="alpha-adjust"
+                    disabled={Boolean(busy)}
+                    onClick={() => setSheet("adjust")}
+                  >
+                    More like this · ~{lastMs.round}s
+                  </button>
+                  <p className="mt-0.5 text-[11px] text-muted">A piece or two changed</p>
+                </div>
+              </div>
               <button
                 type="button"
-                className="btn-ghost w-full"
+                className="tap w-full text-center text-[13px] font-medium text-accent active:opacity-70"
                 data-testid="alpha-new"
                 disabled={Boolean(busy)}
                 onClick={() => setSheet("new")}
               >
-                Something new
+                Show me three new looks · ~{lastMs.spread}s
               </button>
-              <p className="mt-0.5 text-[11px] text-muted">Three looks · ~{lastMs.spread}s</p>
-            </div>
-          </div>
+            </>
+          )}
         </div>
+        <WhichPieceSheet
+          open={sheet === "which"}
+          pieces={look.pieces}
+          onClose={() => setSheet("none")}
+          onPick={(p) => setSheet({ piece: p })}
+        />
+        <ChangeSheet
+          open={sheet === "change"}
+          roundSeconds={lastMs.round}
+          onClose={() => setSheet("none")}
+          onSwap={() => {
+            setSheet("none");
+            setSwapMode((n) => n + 1);
+          }}
+          onSimilar={() => setSheet("adjust")}
+        />
         <AdjustSheet
           open={sheet === "adjust"}
+          title={board === "b" ? "More like this" : "Adjust this look"}
           nudges={look.nudges}
           onClose={() => setSheet("none")}
           onGo={(entries) => {
@@ -698,35 +774,18 @@ export default function AlphaStylist({
               setSheet("none");
             }}
             onSwap={(next) => {
+              // In place, no model call. Hers from now on: counted on save as
+              // not ours, and the why line gives way.
               setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === sheet.piece.itemId ? next : p)) });
+              setYours([...yours.filter((id) => id !== sheet.piece.itemId), next.itemId]);
+              setSwapMode(0);
               setSheet("none");
+              void call({ action: "swap", session: sess(round) }).catch(() => {});
             }}
             onFail={fail}
           />
         )}
       </div>
-    );
-  }
-
-  /* ---------------------------- 7 · make it yours ---------------------------- */
-  if (stage === "yours" && look) {
-    const ours = look.pieces.filter((p) => !yours.includes(p.itemId)).length;
-    return (
-      <MakeItYours
-        look={look}
-        yours={yours}
-        ours={ours}
-        wear={wear}
-        memory={memory}
-        busy={busy === "save"}
-        onBack={() => setStage("board")}
-        onSwap={(from, to) => {
-          setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === from ? to : p)) });
-          setYours([...yours.filter((id) => id !== from), to.itemId]);
-        }}
-        onSave={() => void save()}
-        onFail={fail}
-      />
     );
   }
 
@@ -796,16 +855,21 @@ function MemoryRow({
   );
 }
 
-function LevelTag({ level }: { level: keyof typeof LEVEL_LABELS }) {
+/** "Familiar" only when a saved outfit proves it; otherwise the same look is
+ *  "Safe" (alpha-05, levelLabel). */
+function LevelTag({ look }: { look: AlphaLook }) {
+  const level = look.level!;
   const tone =
     level === "familiar"
       ? "text-accent bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]"
       : level === "stretch"
-        ? "text-attention-ink bg-[color-mix(in_srgb,var(--attention)_30%,transparent)]"
-        : "text-ink bg-sunk";
+        ? // Ink-mixed so it flips with the theme: --attention-ink is near-black in both, and vanished on dark.
+          "text-[color-mix(in_srgb,var(--attention)_45%,var(--ink))] bg-[color-mix(in_srgb,var(--attention)_30%,transparent)]"
+        : // Ink-tinted with an edge: bg-sunk alone vanished on a dark card.
+          "text-ink bg-[color-mix(in_srgb,var(--ink)_16%,transparent)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--ink)_30%,transparent)]";
   return (
     <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${tone}`}>
-      {LEVEL_LABELS[level]}
+      {levelLabel(look)}
     </span>
   );
 }
@@ -824,39 +888,58 @@ function Tile({
   kept = false,
   dropped = false,
   mine = false,
+  swap,
 }: {
   piece: AlphaPiece;
   big?: boolean;
   kept?: boolean;
   dropped?: boolean;
   mine?: boolean;
+  /** On the board: show the ⇄ badge; a new number pulses it once (swap mode). */
+  swap?: number;
 }) {
   return (
-    <div
-      className={`relative aspect-square overflow-hidden rounded-xl bg-sunk ${
-        kept ? "ring-2 ring-accent" : ""
-      } ${dropped ? "opacity-35" : ""}`}
-    >
-      {piece.imageId && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={imageUrl(piece.imageId, "card")}
-          alt={piece.name}
-          loading="lazy"
-          decoding="async"
-          className="size-full object-contain p-1"
-        />
-      )}
-      {kept && (
-        <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-bold text-accent-ink">
-          ✓
+    // The badge sits on this outer box, NOT inside the clipped one: its halo
+    // was being cut off at the rounded corner (alpha-06 review).
+    <div className="relative">
+      <div
+        className={`relative aspect-square overflow-hidden rounded-xl bg-sunk ${
+          kept ? "ring-2 ring-accent" : ""
+        } ${dropped ? "opacity-35" : ""}`}
+      >
+        {piece.imageId && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imageUrl(piece.imageId, "card")}
+            alt={piece.name}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-contain p-1"
+          />
+        )}
+        {kept && (
+          <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-accent text-[11px] font-bold text-accent-ink">
+            ✓
+          </span>
+        )}
+        {mine && (
+          <span className="absolute left-1.5 top-1.5 rounded bg-ink px-1 text-[11px] font-bold text-canvas">yours</span>
+        )}
+        {big && (
+          <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
+        )}
+      </div>
+      {swap !== undefined && !kept && (
+        <span
+          key={swap}
+          aria-hidden
+          data-testid="alpha-swap-badge"
+          className={`absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-edge bg-surface text-[13px] text-ink shadow-sm ${
+            swap ? "swap-pulse" : ""
+          }`}
+        >
+          ⇄
         </span>
-      )}
-      {mine && (
-        <span className="absolute right-1.5 top-1.5 rounded bg-ink px-1 text-[11px] font-bold text-canvas">yours</span>
-      )}
-      {big && (
-        <span className="absolute inset-x-1.5 bottom-1 truncate text-center text-[11px] text-muted">{piece.name}</span>
       )}
     </div>
   );
@@ -901,16 +984,110 @@ function Notice({ text }: { text: string }) {
 }
 
 
+/* --------------------------- 6 · which piece? (board B) --------------------------- */
+
+/**
+ * B's "Swap a piece": name the piece first, then its swaps (alpha-06 review).
+ * A pulsing "mode" asked her to find the badge; a list asks one question.
+ */
+function WhichPieceSheet({
+  open,
+  pieces,
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  pieces: AlphaPiece[];
+  onClose: () => void;
+  onPick: (piece: AlphaPiece) => void;
+}) {
+  return (
+    <Sheet open={open} label="Which piece?" onClose={onClose} head={<p className="text-[17px] font-semibold">Which piece?</p>}>
+      <div className="space-y-2" data-testid="alpha-which-sheet">
+        {pieces.map((p) => (
+          <button
+            key={p.itemId}
+            type="button"
+            data-testid="alpha-which-piece"
+            onClick={() => onPick(p)}
+            className="card flex w-full min-h-14 items-center gap-3 px-2 py-2 text-left active:opacity-70"
+          >
+            <span className="w-12 shrink-0">
+              <Tile piece={p} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">{p.name}</span>
+              <span className="block text-[12px] capitalize text-muted">{p.slot}</span>
+            </span>
+            <span aria-hidden className="text-[17px] text-muted">›</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+/* --------------------------- 6 · change this look (board A) --------------------------- */
+
+function ChangeSheet({
+  open,
+  roundSeconds,
+  onClose,
+  onSwap,
+  onSimilar,
+}: {
+  open: boolean;
+  roundSeconds: number;
+  onClose: () => void;
+  onSwap: () => void;
+  onSimilar: () => void;
+}) {
+  return (
+    <Sheet open={open} label="Change this look" onClose={onClose} head={<p className="text-[17px] font-semibold">Change this look</p>}>
+      <div className="space-y-2" data-testid="alpha-change-sheet">
+        <ChangeRow testId="alpha-change-swap" title="Swap a piece myself" sub="Pick from your closet, no waiting." onClick={onSwap} />
+        <ChangeRow
+          testId="alpha-change-similar"
+          title="Find me something like this"
+          sub={`Same style, a piece or two changed · ~${roundSeconds}s`}
+          onClick={onSimilar}
+        />
+      </div>
+    </Sheet>
+  );
+}
+
+function ChangeRow({ title, sub, onClick, testId }: { title: string; sub: string; onClick: () => void; testId: string }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="card flex w-full min-h-16 items-center justify-between gap-3 px-3.5 py-3 text-left active:opacity-70"
+    >
+      <span>
+        <span className="block text-[15px] font-semibold">{title}</span>
+        <span className="block text-[13px] text-muted">{sub}</span>
+      </span>
+      <span aria-hidden className="text-[17px] text-muted">›</span>
+    </button>
+  );
+}
+
 /* --------------------------- 6 · adjust this one --------------------------- */
 
 function AdjustSheet({
   open,
   nudges,
+  title,
   onClose,
   onGo,
 }: {
   open: boolean;
   nudges: NudgeId[];
+  /** "More like this" on board B, "Adjust this look" on A — the sheet is named
+   *  after the button that opened it. */
+  title: string;
   onClose: () => void;
   onGo: (entries: MemoryEntry[]) => void;
 }) {
@@ -923,11 +1100,11 @@ function AdjustSheet({
   return (
     <Sheet
       open={open}
-      label="Adjust this look"
+      label={title}
       onClose={onClose}
       head={
         <div>
-          <p className="text-[17px] font-semibold">Adjust this look</p>
+          <p className="text-[17px] font-semibold">{title}</p>
           <p className="text-[13px] text-muted">We&apos;ll keep most of it and change a piece or two.</p>
         </div>
       }
@@ -1046,7 +1223,7 @@ function PieceSheet({
   onSwap: (next: AlphaPiece) => void;
   onFail: (err: unknown) => void;
 }) {
-  const swaps = useSwaps(piece, wear, memory, look, 3, onFail);
+  const swaps = useSwaps(piece, wear, memory, look, 6, onFail);
   const noun = (piece.subcategory || piece.category).toLowerCase();
   const short = piece.name.length > 28 ? noun : piece.name;
   const reject: MemoryEntry = { kind: "reject", value: piece.itemId, label: `Not: ${short}` };
@@ -1067,19 +1244,8 @@ function PieceSheet({
   return (
     <Sheet open label={piece.name} onClose={onClose} head={<p className="truncate text-[17px] font-semibold">{piece.name}</p>}>
       <div className="space-y-3">
-        <button
-          type="button"
-          className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-accent px-3 text-left text-accent active:opacity-70"
-          onClick={() =>
-            kept ? onUnkeep() : onRemember([{ kind: "keep", value: piece.itemId, label: `Keep: ${short}` }])
-          }
-        >
-          <span className="text-[14px] font-semibold">{kept ? "Kept" : "Keep this"}</span>
-          <span className="text-[12px] text-muted">every round builds around it</span>
-        </button>
-
-        <div>
-          <p className="label">Swap for</p>
+        <div data-testid="alpha-swap-for">
+          <p className="label">Swap for one of yours</p>
           {swaps === null ? (
             <div className="grid grid-cols-3 gap-2">
               {[0, 1, 2].map((i) => (
@@ -1098,6 +1264,17 @@ function PieceSheet({
             <p className="text-[13px] text-muted">Nothing else in your closet goes in this slot.</p>
           )}
         </div>
+
+        <button
+          type="button"
+          className="tap flex w-full items-center justify-between gap-2 rounded-xl border border-accent px-3 text-left text-accent active:opacity-70"
+          onClick={() =>
+            kept ? onUnkeep() : onRemember([{ kind: "keep", value: piece.itemId, label: `Keep: ${short}` }])
+          }
+        >
+          <span className="text-[14px] font-semibold">{kept ? "Kept" : "Keep this"}</span>
+          <span className="text-[12px] text-muted">every round builds around it</span>
+        </button>
 
         <div>
           <p className="label">Not this, because…</p>
@@ -1154,101 +1331,6 @@ function useSwaps(
     };
   }, []);
   return swaps;
-}
-
-/* --------------------------- 7 · make it yours --------------------------- */
-
-function MakeItYours({
-  look,
-  yours,
-  ours,
-  wear,
-  memory,
-  busy,
-  onBack,
-  onSwap,
-  onSave,
-  onFail,
-}: {
-  look: AlphaLook;
-  yours: string[];
-  ours: number;
-  wear: WearChoice;
-  memory: MemoryEntry[];
-  busy: boolean;
-  onBack: () => void;
-  onSwap: (from: string, to: AlphaPiece) => void;
-  onSave: () => void;
-  onFail: (err: unknown) => void;
-}) {
-  const [slotPiece, setSlotPiece] = useState<AlphaPiece>(look.pieces[0]);
-  const current = look.pieces.find((p) => p.slot === slotPiece.slot) ?? look.pieces[0];
-  return (
-    <div className="space-y-2.5">
-      <div className="flex min-h-11 items-center gap-2">
-        <button type="button" onClick={onBack} className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70">
-          ← Back to the look
-        </button>
-        <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">Make it yours</p>
-        <span className="w-12" />
-      </div>
-      <div className={`grid gap-2 ${look.pieces.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
-        {look.pieces.map((p) => (
-          <button
-            key={p.itemId}
-            type="button"
-            onClick={() => setSlotPiece(p)}
-            aria-pressed={p.slot === current.slot}
-            className={`rounded-xl text-left active:opacity-70 ${p.slot === current.slot ? "ring-2 ring-ink" : ""}`}
-          >
-            <Tile piece={p} big mine={yours.includes(p.itemId)} />
-          </button>
-        ))}
-      </div>
-      <p className="label">{current.slot} · your closet</p>
-      <SlotRow key={current.itemId} piece={current} wear={wear} memory={memory} look={look} onPick={(to) => onSwap(current.itemId, to)} onFail={onFail} />
-      <p className="text-[13px]">
-        <span className="rounded-md bg-attention px-1.5 py-0.5 text-[11px] font-bold text-attention-ink" data-testid="alpha-ours">
-          {ours} of {look.pieces.length} ours
-        </span>{" "}
-        <span className="text-muted">Swap in anything of yours — half ours still counts.</span>
-      </p>
-      <button type="button" className="btn-block" disabled={busy} onClick={onSave}>
-        {busy ? "Saving…" : "Save look"}
-      </button>
-    </div>
-  );
-}
-
-function SlotRow({
-  piece,
-  wear,
-  memory,
-  look,
-  onPick,
-  onFail,
-}: {
-  piece: AlphaPiece;
-  wear: WearChoice;
-  memory: MemoryEntry[];
-  look: AlphaLook;
-  onPick: (to: AlphaPiece) => void;
-  onFail: (err: unknown) => void;
-}) {
-  // Her own closet here, not the session's "no"s: she is choosing by hand.
-  const options = useSwaps(piece, wear, memory.filter((m) => m.kind === "keep"), look, 20, onFail);
-  if (options === null) return <div className="h-20 animate-pulse rounded-xl bg-sunk" />;
-  if (!options.length) return <p className="text-[13px] text-muted">Nothing else of yours goes here.</p>;
-  return (
-    <div className="scroll-row">
-      {options.map((o) => (
-        <button key={o.itemId} type="button" className="w-20 shrink-0 text-left active:opacity-70" onClick={() => onPick(o)}>
-          <Tile piece={o} />
-          <span className="mt-0.5 block truncate text-[11px] text-muted">{o.name}</span>
-        </button>
-      ))}
-    </div>
-  );
 }
 
 /* --------------------------- 8 · saved --------------------------- */
