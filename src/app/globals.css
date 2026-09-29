@@ -10,6 +10,10 @@
   --canvas: #faf8f5;
   --surface: #ffffff;
   --surface-sunk: #f2efe9;
+  /* A selected segment sitting ON a sunk track. Lighter than the track in
+     BOTH themes — in dark, --surface is darker than --surface-sunk, so a
+     segment drawn in it read as a well rather than as raised. */
+  --surface-raised: #ffffff;
   --border: #e4ded4;
   --ink: #1c1917;
   --muted: #78706a;
@@ -55,6 +59,7 @@
     --canvas: #16140f;
     --surface: #211e19;
     --surface-sunk: #2b2721;
+    --surface-raised: #423c33;
     --border: #3b352d;
     --ink: #f3efe8;
     --muted: #a39a8f;
@@ -71,6 +76,7 @@
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-sunk: var(--surface-sunk);
+  --color-raised: var(--surface-raised);
   --color-edge: var(--border);
   --color-ink: var(--ink);
   --color-muted: var(--muted);

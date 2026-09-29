@@ -8,6 +8,12 @@
  * "pick several", which a single choice is not. A segmented control is one
  * visual object, so it reads as a setting rather than as more example prompts
  * (coordination/ux/knowledge-base.md §4). Client-safe; imports nothing.
+ *
+ * THE SELECTED SEGMENT IS RAISED, NOT FILLED. It was the accent fill, the same
+ * colour as "Dress me", so a setting read as a button. Dominik, 29 Sep: "it's
+ * clear that that's like an action button versus a configuration button."
+ * Accent is for the action; a setting is a neutral raised segment on a sunk
+ * track, the iOS convention she already knows.
  */
 export default function SegmentedChoice<T extends string>({
   label,
@@ -41,7 +47,9 @@ export default function SegmentedChoice<T extends string>({
             aria-disabled={disabled || o.disabled || undefined}
             onClick={() => onChange(o.value)}
             className={`min-h-11 min-w-0 flex-1 rounded-xl px-1 text-[13px] font-medium transition-colors disabled:cursor-default disabled:opacity-40 ${
-              on ? "bg-accent text-accent-ink" : "text-muted active:bg-surface"
+              on
+                ? "bg-raised font-semibold text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12),0_1px_1px_rgba(0,0,0,0.06)]"
+                : "text-muted active:bg-surface"
             }`}
           >
             {o.label}
