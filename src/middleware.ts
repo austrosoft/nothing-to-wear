@@ -16,9 +16,6 @@ const OPEN_PATHS = [
   "/api/login",
   "/signup",
   "/api/signup",
-  // TEMPORARY, alpha-13 test copy: token-gated in the route itself, and
-  // removed with it after the test.
-  "/api/admin/snapshot",
 ];
 
 /** Static assets and icons — no secrets, and gating them breaks the login page. */
