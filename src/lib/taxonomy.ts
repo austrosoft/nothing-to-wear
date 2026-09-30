@@ -154,7 +154,8 @@ export type WearFilter = (typeof WEAR_FILTERS)[number];
 
 /** The stylist's "For" dropdown. A request is FOR something; a garment is worn for it. */
 export const WEAR_FILTER_LABELS: Record<WearFilter, string> = {
-  any: "Anything",
+  // "Use clothes from: Everything" (alpha-11) — "Anything" read badly there.
+  any: "Everything",
   work: "Work",
   non_work: "Not work",
 };

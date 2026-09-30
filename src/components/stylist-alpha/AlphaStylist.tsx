@@ -149,7 +149,10 @@ export default function AlphaStylist({
     };
   }, []);
 
-  const request = [feeling.trim(), ...today].filter(Boolean).join(". ");
+  /* alpha-11: "+ Other" — one custom line about today, typed on its own
+     screen, feeding the brief exactly like the chips. */
+  const [todayOther, setTodayOther] = useState("");
+  const request = [feeling.trim(), ...today, todayOther.trim()].filter(Boolean).join(". ");
 
   async function call<T>(body: Record<string, unknown>): Promise<T> {
     const response = await fetch("/api/stylist-alpha", {
@@ -353,7 +356,9 @@ export default function AlphaStylist({
   if (stage === "ask") {
     return (
       <form
-        className="space-y-3"
+        // alpha-11: "the spacing is a tiny bit too cramped" — 24px between
+        // sections, 10px from a section's field to its chips.
+        className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
           void askSpread(false);
@@ -379,7 +384,7 @@ export default function AlphaStylist({
             }}
             disabled={Boolean(busy)}
           />
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {FEELINGS.map((f) => (
               <button
                 key={f}
@@ -396,7 +401,7 @@ export default function AlphaStylist({
 
         <div>
           <p className="label">Today</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {TODAY.map((t) => {
               const on = today.includes(t);
               return (
@@ -411,6 +416,24 @@ export default function AlphaStylist({
                 </button>
               );
             })}
+            <ShortText
+              id="alpha-today-other"
+              label="Anything else about today?"
+              value={todayOther}
+              placeholder="e.g. dinner on a terrace"
+              onChange={(v) => setTodayOther(v.trim().slice(0, 120))}
+              trigger={(open) => (
+                <button
+                  type="button"
+                  data-testid="alpha-today-other"
+                  aria-pressed={Boolean(todayOther)}
+                  onClick={open}
+                  className={`chip max-w-full active:opacity-70 ${todayOther ? PICKED_CHIP : ""}`}
+                >
+                  <span className="truncate">{todayOther || "+ Other"}</span>
+                </button>
+              )}
+            />
           </div>
         </div>
 
@@ -432,7 +455,7 @@ export default function AlphaStylist({
           Not sticky: the whole ask fits above the tab bar at 430x932, so a
           sticky bar would only detach the button from what it acts on.
         */}
-        <div className="mt-4 border-t border-edge pt-6">
+        <div className="border-t border-edge pt-6">
           <button
             className="btn-block min-h-[52px] text-[17px] font-semibold"
             type="submit"
@@ -449,8 +472,7 @@ export default function AlphaStylist({
 
   const top = (
     <TopRow
-      title={feeling.trim() || today.join(", ")}
-      round={round}
+      title={feeling.trim() || [...today, todayOther.trim()].filter(Boolean).join(", ")}
       onStartOver={startOver}
     />
   );
@@ -910,20 +932,20 @@ export default function AlphaStylist({
  * Pieces of screen
  * ------------------------------------------------------------------ */
 
-function TopRow({ title, round, onStartOver }: { title: string; round: number; onStartOver: () => void }) {
-  const dots = Math.max(5, round);
+/*
+ * No round dots (alpha-11). Dominik: "It's our metric... I don't know what
+ * that means... I don't want anything on the page the user is not deriving
+ * value from." Rounds are still counted — stylist_events and /admin — just not
+ * drawn. The empty span keeps the title centred against Start over.
+ */
+function TopRow({ title, onStartOver }: { title: string; onStartOver: () => void }) {
   return (
     <div className="flex min-h-11 items-center gap-2">
-      <button type="button" onClick={onStartOver} className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70">
+      <button type="button" onClick={onStartOver} className="tap -ml-1 w-20 px-1 text-left text-[13px] font-medium text-accent active:opacity-70">
         Start over
       </button>
       <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">{title}</p>
-      {/* Round dots, no limit: progress, never a warning. */}
-      <span className="flex items-center gap-[3px]" aria-label={`Round ${round}`} data-testid="alpha-round">
-        {Array.from({ length: dots }, (_, i) => (
-          <span key={i} className={`h-1 w-3 rounded-full ${i < round ? "bg-accent" : "bg-edge"}`} />
-        ))}
-      </span>
+      <span className="w-20" aria-hidden />
     </div>
   );
 }

@@ -26,6 +26,11 @@ import { WEAR_FILTER_LABELS, WEAR_FILTERS, WEAR_TYPE_LABELS, type WearCounts, ty
  *
  * Shared by classic and the alpha, so the two cannot drift.
  */
+/** The collapsed request's word for the filter: "· Work clothes". */
+export function wearSummary(w: WearFilter): string | null {
+  return w === "work" ? "Work clothes" : w === "non_work" ? "Not-work clothes" : null;
+}
+
 export default function WearFor({
   value,
   onChange,
@@ -42,10 +47,11 @@ export default function WearFor({
   const missing = (["work", "non_work"] as const).filter(off);
   return (
     <div data-testid="wear-for">
-      <div className="flex items-center gap-3">
-        <span className="shrink-0 text-[15px] font-medium">For</span>
-        <SegmentedChoice label="What the look is for" options={options} value={value} onChange={onChange} disabled={disabled} />
-      </div>
+      {/* alpha-11: "'for' isn't descriptive, maybe more like 'use clothes
+          from:'". A section label like every other one, the track full width
+          under it. */}
+      <p className="label">Use clothes from</p>
+      <SegmentedChoice label="Use clothes from" options={options} value={value} onChange={onChange} disabled={disabled} />
       {missing.length > 0 && (
         // The whole line is the link: a one-word inline link at 13px is a
         // target no thumb hits, and the line is only ever an instruction.

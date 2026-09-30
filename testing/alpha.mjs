@@ -612,7 +612,9 @@ const sharedWithAnchor = adjustedIds.filter((s) => anchorIds.includes(s)).length
 check("…so the adjusted look keeps all but two of the anchor", sharedWithAnchor >= anchorIds.length - 2 && sharedWithAnchor < anchorIds.length, `${sharedWithAnchor} of ${anchorIds.length} kept`);
 check("…and it is shown as Exploring: the adjusted look", /^Exploring: Stub Adjusted/.test((await owner.getByTestId("alpha-exploring").innerText()).trim()));
 await both3("a04-6-adjusted");
-check("round dots advanced to 3 — exploring again after Back is not a round", /Round 3/.test((await owner.getByTestId("alpha-round").getAttribute("aria-label")) ?? ""));
+// alpha-11: the dots are gone from the screen (rounds are still counted — the
+// saved screen's "3 rounds" below proves exploring again after Back is not one).
+check("alpha-11: no round dots on screen", (await owner.getByTestId("alpha-round").count()) === 0);
 
 // alpha-06: swap a piece herself, on the board — in place, no model call.
 const beforeSwap = upstream.length;
@@ -695,7 +697,7 @@ await owner.getByRole("button", { name: "Start over" }).click();
 await owner.reload({ waitUntil: "networkidle" });
 const forControl = owner.getByTestId("wear-for");
 const chips = (await forControl.getByRole("radio").allInnerTexts()).join("|");
-check("the For control offers Anything | Work | Not work once she has tagged", chips === "Anything|Work|Not work", chips);
+check("the Use clothes from control offers Everything | Work | Not work once she has tagged", chips === "Everything|Work|Not work", chips);
 await forControl.locator('[data-value="work"]').click();
 await owner.getByRole("button", { name: "Sharp", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
@@ -1226,6 +1228,59 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
       anyMem.pieces.length === 8 && anyMem.pieces.find((p) => p.itemId === bagIds[0])?.notThis === true,
     `work ${work.pieces.length}+${work.hiddenByWear} hidden`,
   );
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-11: the ask screen — "+ Other" for today, room to breathe, and
+ * "Use clothes from" instead of "For". Round dots gone from the TopRow.
+ * ---------------------------------------------------------------- */
+{
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await sleep(300);
+  const wf = owner.getByTestId("wear-for");
+  check(
+    "alpha-11: 'Use clothes from' is a section label, with Everything | Work | Not work under it",
+    /^USE CLOTHES FROM/i.test((await wf.innerText()).trim()) && (await wf.getByRole("radio").allInnerTexts()).join("|") === "Everything|Work|Not work",
+  );
+  const gap = await owner.evaluate(() => {
+    const today = [...document.querySelectorAll("p.label")].find((p) => /today/i.test(p.textContent));
+    const prev = today.parentElement.previousElementSibling.getBoundingClientRect();
+    return Math.round(today.getBoundingClientRect().top - prev.bottom);
+  });
+  check("alpha-11: ~24px between sections", gap >= 22 && gap <= 26, `${gap}px`);
+  await both3("a11-1-ask");
+  await owner.getByTestId("alpha-today-other").click();
+  const editor = owner.locator("[data-text-editor]");
+  await editor.waitFor({ timeout: 5000 });
+  check("alpha-11: + Other opens its own screen, 'Anything else about today?'", /Anything else about today\?/.test(await editor.innerText()));
+  await editor.locator("input, textarea").first().fill("dinner on a terrace");
+  await sleep(200);
+  await both3("a11-2-other-editor");
+  await editor.getByRole("button").first().click(); // Back accepts
+  await editor.waitFor({ state: "detached", timeout: 5000 });
+  const chip = owner.getByTestId("alpha-today-other");
+  check("alpha-11: her words become a selected chip in the Today row", (await chip.innerText()).trim() === "dinner on a terrace" && (await chip.getAttribute("aria-pressed")) === "true");
+  await owner.getByRole("button", { name: "Cute", exact: true }).click();
+  await both3("a11-3-custom-today");
+  const before = upstream.length;
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  const sent = JSON.parse(upstream.slice(before).at(-1)).messages[0].content[0].text;
+  check("alpha-11: the custom line feeds the brief like the chips do", /How they want to feel: "Cute\. dinner on a terrace"/.test(sent), sent.slice(-80));
+  check("alpha-11: the TopRow has Start over and the title, no dots", (await owner.getByTestId("alpha-round").count()) === 0 && /Start over/.test(await owner.locator("body").innerText()));
+  await both3("a11-5-toprow");
+  // Classic shares the control, so classic is renamed too.
+  await b.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await sleep(400);
+  check("alpha-11: classic's control reads 'Use clothes from' too", /^USE CLOTHES FROM/i.test((await b.getByTestId("wear-for").innerText()).trim()));
+  if (SHOTS) {
+    for (const scheme of ["light", "dark"]) {
+      await b.emulateMedia({ colorScheme: scheme });
+      await sleep(500);
+      await b.screenshot({ path: `${SHOTS}/a11-4-classic-${scheme}.png` });
+    }
+    await b.emulateMedia({ colorScheme: "light" });
+  }
 }
 
 /* ---------------------------------------------------------------- *
