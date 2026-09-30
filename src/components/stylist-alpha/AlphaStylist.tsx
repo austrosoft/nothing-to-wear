@@ -222,12 +222,15 @@ export default function AlphaStylist({
     };
   }, []);
 
-  /* alpha-11: "+ Other" — one custom line about today, typed on its own
-     screen, feeding the brief exactly like the chips. */
-  const [todayOther, setTodayOther] = useState("");
-  const request = [feeling.trim(), ...today, todayOther.trim()].filter(Boolean).join(". ");
+  /* alpha-11: "+ Other" — her own lines about today, typed on their own
+     screen, feeding the brief exactly like the chips. Each is a chip with ×
+     that a tap takes back, and "+ Other" stays for the next one: tapping her
+     chip used to reopen the editor, so the only way to drop one was to delete
+     the text (Dominik, 30 Sep). Same shape as "Not this, because…". */
+  const [todayOthers, setTodayOthers] = useState<string[]>([]);
+  const request = [feeling.trim(), ...today, ...todayOthers].filter(Boolean).join(". ");
   /** The brief as the top row shows it: her words, then the filter. */
-  const requestLabel = [[feeling.trim(), ...today, todayOther.trim()].filter(Boolean).join(", "), wearSummary(wear)]
+  const requestLabel = [[feeling.trim(), ...today, ...todayOthers].filter(Boolean).join(", "), wearSummary(wear)]
     .filter(Boolean)
     .join(" · ");
 
@@ -394,12 +397,12 @@ export default function AlphaStylist({
     returnTo: number;
     feeling: string;
     today: string[];
-    todayOther: string;
+    todayOthers: string[];
     wear: WearChoice;
   } | null>(null);
   function editRequest() {
     if (busy || at < 0) return;
-    setEditing({ returnTo: at, feeling, today, todayOther, wear });
+    setEditing({ returnTo: at, feeling, today, todayOthers, wear });
     setSheet("none");
     setStage("ask");
     toTop();
@@ -408,7 +411,7 @@ export default function AlphaStylist({
     if (!editing) return;
     setFeeling(editing.feeling);
     setToday(editing.today);
-    setTodayOther(editing.todayOther);
+    setTodayOthers(editing.todayOthers);
     setWear(editing.wear);
     const to = editing.returnTo;
     setEditing(null);
@@ -513,7 +516,7 @@ export default function AlphaStylist({
                 onClick={() => {
                   setFeeling("");
                   setToday([]);
-                  setTodayOther("");
+                  setTodayOthers([]);
                 }}
                 className="tap -mr-1 px-1 text-[13px] font-medium text-accent active:opacity-70"
               >
@@ -569,21 +572,32 @@ export default function AlphaStylist({
                 </button>
               );
             })}
+            {todayOthers.map((o, i) => (
+              <button
+                key={`${o}-${i}`}
+                type="button"
+                data-testid="alpha-today-mine"
+                aria-pressed
+                aria-label={`Take back: ${o}`}
+                onClick={() => setTodayOthers(todayOthers.filter((_, j) => j !== i))}
+                className={`chip max-w-full active:opacity-70 ${PICKED_CHIP}`}
+              >
+                <span className="truncate">{o}</span>
+                <span aria-hidden className="ml-1.5 opacity-70">×</span>
+              </button>
+            ))}
             <ShortText
               id="alpha-today-other"
               label="Anything else about today?"
-              value={todayOther}
+              value=""
               placeholder="e.g. dinner on a terrace"
-              onChange={(v) => setTodayOther(v.trim().slice(0, 120))}
+              onChange={(v) => {
+                const said = v.trim().slice(0, 120);
+                if (said && !todayOthers.includes(said)) setTodayOthers([...todayOthers, said]);
+              }}
               trigger={(open) => (
-                <button
-                  type="button"
-                  data-testid="alpha-today-other"
-                  aria-pressed={Boolean(todayOther)}
-                  onClick={open}
-                  className={`chip max-w-full active:opacity-70 ${todayOther ? PICKED_CHIP : ""}`}
-                >
-                  <span className="truncate">{todayOther || "+ Other"}</span>
+                <button type="button" data-testid="alpha-today-other" onClick={open} className="chip active:opacity-70">
+                  + Other
                 </button>
               )}
             />

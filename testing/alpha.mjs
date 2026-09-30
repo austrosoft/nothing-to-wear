@@ -1239,8 +1239,18 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   await both3("a11-2-other-editor");
   await editor.getByRole("button").first().click(); // Back accepts
   await editor.waitFor({ state: "detached", timeout: 5000 });
-  const chip = owner.getByTestId("alpha-today-other");
-  check("alpha-11: her words become a selected chip in the Today row", (await chip.innerText()).trim() === "dinner on a terrace" && (await chip.getAttribute("aria-pressed")) === "true");
+  const chip = owner.getByTestId("alpha-today-mine");
+  check("alpha-11: her words become a selected chip in the Today row", (await chip.innerText()).includes("dinner on a terrace") && (await chip.getAttribute("aria-pressed")) === "true");
+  check("alpha-11: + Other stays for another line", (await owner.getByTestId("alpha-today-other").innerText()).trim() === "+ Other");
+  await owner.getByTestId("alpha-today-other").click();
+  await editor.waitFor({ timeout: 5000 });
+  await editor.locator("input, textarea").first().fill("walking all day");
+  await editor.getByRole("button").first().click();
+  await editor.waitFor({ state: "detached", timeout: 5000 });
+  check("alpha-11: a second line of her own is a second chip", (await owner.getByTestId("alpha-today-mine").count()) === 2);
+  await both3("a11-3b-two-mine");
+  await owner.getByTestId("alpha-today-mine").nth(1).click();
+  check("alpha-11: tapping her chip takes it back, no editor, no text to delete", (await owner.getByTestId("alpha-today-mine").count()) === 1 && (await owner.locator("[data-text-editor]").count()) === 0);
   await owner.getByRole("button", { name: "Cute", exact: true }).click();
   await both3("a11-3-custom-today");
   const before = upstream.length;
