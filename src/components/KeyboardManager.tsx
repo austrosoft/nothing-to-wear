@@ -58,7 +58,35 @@ export default function KeyboardManager() {
    */
   useEffect(() => {
     document.documentElement.classList.toggle("typing", typing);
-    return () => document.documentElement.classList.remove("typing");
+    if (!typing) return () => document.documentElement.classList.remove("typing");
+    /*
+     * WHILE TYPING, KEEP ASKING WHETHER IT IS STILL TRUE. A focused field that
+     * is REMOVED from the page — the text layer unmounting on Back — fires no
+     * focusout in iOS WebKit, so `.typing` stayed set and the tab bar stayed
+     * invisible on the screen she went back to (30 Sep: photo, typed a name,
+     * Back, no bottom bar; not reproducible on demand because it depends on
+     * whether the input still had focus at the moment the layer closed).
+     * Re-reading document.activeElement costs nothing and ends it within a
+     * beat; popstate and pointerdown catch the common exits at once.
+     */
+    const check = () => {
+      const el = document.activeElement;
+      const still =
+        el instanceof HTMLElement &&
+        el.isConnected &&
+        (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) &&
+        (el as HTMLInputElement).type !== "file";
+      if (!still) setTyping(false);
+    };
+    const poll = setInterval(check, 400);
+    window.addEventListener("popstate", check);
+    document.addEventListener("pointerdown", check, true);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener("popstate", check);
+      document.removeEventListener("pointerdown", check, true);
+      document.documentElement.classList.remove("typing");
+    };
   }, [typing]);
 
   /*
