@@ -704,17 +704,34 @@ export default function AlphaStylist({
             </button>
           ))}
         </div>
-        {/* After a swap of hers the sentence describes a look that is no longer
-            on screen — dropped rather than left stale (alpha-06). */}
-        {!swappedIn && <p className="text-[13px] leading-snug text-muted" data-testid="alpha-why">{look.why}</p>}
-        {look.gaveWay && (
-          <p className="rounded-lg bg-[color-mix(in_srgb,var(--attention)_22%,transparent)] px-2.5 py-1.5 text-[12px] leading-snug">
-            {look.gaveWay}
+        {/*
+          SELLING THE IDEA (alpha-10). Dominik: "a little bit of that 'selling
+          the idea', how to wear it, why this works, could also give
+          inspiration." Both were already in the answer — `why` was an
+          unlabelled grey line nobody read as a reason, and every piece's
+          styleNote was never drawn. Between the board and Save, with room.
+        */}
+        <div className="space-y-4 pt-1">
+          {/* After a swap of hers the sentence describes a look that is no
+              longer on screen — dropped rather than left stale (alpha-06). */}
+          {!swappedIn && (
+            <div data-testid="alpha-why-block">
+              <p className="label">Why it works</p>
+              <p className="text-[15px] leading-snug" data-testid="alpha-why">
+                {look.why}
+              </p>
+            </div>
+          )}
+          {look.gaveWay && (
+            <p className="rounded-lg bg-[color-mix(in_srgb,var(--attention)_22%,transparent)] px-2.5 py-1.5 text-[12px] leading-snug">
+              {look.gaveWay}
+            </p>
+          )}
+          <HowToWear pieces={look.pieces} />
+          <p className="text-[12px] text-muted" data-testid="alpha-board-hint">
+            Tap any piece to swap it for something of yours.
           </p>
-        )}
-        <p className="text-[12px] text-muted" data-testid="alpha-board-hint">
-          Tap any piece to swap it for something of yours.
-        </p>
+        </div>
         {/*
           THREE INTENTS ON A LOOK (alpha-06). Dominik: "one is keep it, one is I
           want to do something with it, and one is I want something new. And
@@ -1464,6 +1481,37 @@ function PieceSheet({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/* --------------------------- 4b · how to wear it --------------------------- */
+
+/** Head to toe, the order a person dresses in and reads a look. */
+const HEAD_TO_TOE: OutfitSlot[] = ["outerwear", "top", "dress", "bottom", "shoes", "bag", "accessory", "jewelry"];
+
+/**
+ * The stylist's per-piece note, as a LIST — "Content never scrolls sideways"
+ * was the primary user's complaint about tips in chips on classic. A piece with no
+ * note has no row (a piece she swapped in never has one); no notes, no
+ * section.
+ */
+function HowToWear({ pieces }: { pieces: AlphaPiece[] }) {
+  const rows = pieces
+    .filter((p) => p.styleNote?.trim())
+    .sort((a, b) => HEAD_TO_TOE.indexOf(a.slot) - HEAD_TO_TOE.indexOf(b.slot));
+  if (!rows.length) return null;
+  return (
+    <div data-testid="alpha-how-to-wear">
+      <p className="label">How to wear it</p>
+      <ul className="space-y-1.5">
+        {rows.map((p) => (
+          <li key={p.itemId} className="text-[13px] leading-snug" data-testid="alpha-tip">
+            <span className="font-medium">{p.name}</span>
+            <span className="text-muted"> — {p.styleNote}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

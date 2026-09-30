@@ -39,6 +39,7 @@ const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
 const BASE_REF = process.env.BASE_REF ?? "origin/claude/epic-bell-s9yydk";
 
 const fails = [];
+let saveTopY = null;
 const check = (n, ok, d = "") => {
   console.log(`${ok ? "ok  " : "FAIL"}  ${n}${d ? " — " + d : ""}`);
   if (!ok) fails.push(n);
@@ -1055,6 +1056,67 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   check("alpha-07: each removal is a look.remove event (counts only)", removes === 4, `${removes}`);
   await owner.getByRole("button", { name: "New outfit" }).click();
   await owner.reload({ waitUntil: "networkidle" });
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-10: Why it works and How to wear it, between the board and Save.
+ * A coat joins the closet so the look is FOUR pieces with THREE notes.
+ * ---------------------------------------------------------------- */
+{
+  await api(owner, "/api/items", { name: "Camel coat", category: "outerwear" });
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await owner.getByRole("button", { name: "Cosy", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await owner.getByTestId("alpha-spread-look").first().locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  await owner.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  const pieces = await owner.getByTestId("alpha-piece").count();
+  const tips = await owner.getByTestId("alpha-tip").allInnerTexts();
+  const whyBox = await owner.getByTestId("alpha-why-block").boundingBox();
+  const howBox = await owner.getByTestId("alpha-how-to-wear").boundingBox();
+  const hintBox = await owner.getByTestId("alpha-board-hint").boundingBox();
+  const saveBox = await owner.getByTestId("alpha-save").boundingBox();
+  const lastTile = await owner.getByTestId("alpha-piece").last().boundingBox();
+  check(
+    "alpha-10: Why it works, then How to wear it, then the hint — all between the board and Save",
+    whyBox.y > lastTile.y && howBox.y > whyBox.y && hintBox.y > howBox.y && saveBox.y > hintBox.y &&
+      /^WHY IT WORKS/i.test((await owner.getByTestId("alpha-why-block").innerText()).trim()),
+  );
+  const whyStyle = await owner.getByTestId("alpha-why").evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color }));
+  const inkColour = await owner.evaluate(() => getComputedStyle(document.body).color);
+  check("alpha-10: the why reads as the pitch — 15px, in the text colour, not muted", whyStyle.size === "15px" && whyStyle.color === inkColour, JSON.stringify(whyStyle));
+  check(
+    "alpha-10: How to wear it is a vertical list, head to toe, one row per piece with a note",
+    pieces === 4 && tips.length === 3 && /^Camel coat — Worn open/.test(tips[0]) && /Tucked in at the front/.test(tips[1]) && /Cuffed once/.test(tips[2]) &&
+      (await owner.getByTestId("alpha-how-to-wear").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)),
+    tips.join(" | "),
+  );
+  saveTopY = Math.round(saveBox.y);
+  check("alpha-10: Save's top edge on a 4-piece look with 3 notes, at scroll 0 (reported, not judged)", true, `${saveTopY}px of 932`);
+  await both3("a10-1-top");
+  await owner.getByTestId("alpha-save").scrollIntoViewIfNeeded();
+  await owner.evaluate(() => window.scrollBy(0, 120));
+  await sleep(200);
+  await both3("a10-2-scrolled");
+  // After one swap: the why goes (it may no longer be true) and that piece's tip with it.
+  const topIndex = (await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText))).findIndex((t) => /tee|shirt|knit/i.test(t));
+  await owner.getByTestId("alpha-piece").nth(topIndex).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const tipsAfter = await owner.getByTestId("alpha-tip").allInnerTexts();
+  check(
+    "alpha-10: after a swap the why is gone and the swapped piece's tip with it",
+    (await owner.getByTestId("alpha-why").count()) === 0 && tipsAfter.length === 2 && !tipsAfter.some((t) => /Tucked in/.test(t)),
+    tipsAfter.join(" | "),
+  );
+  await owner.evaluate(() => window.scrollTo(0, 0));
+  await sleep(200);
+  await both3("a10-3-after-swap");
 }
 
 /* ---------------------------------------------------------------- *
