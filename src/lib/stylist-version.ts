@@ -26,7 +26,8 @@ export interface StylistChoice {
    * /admin's row, harmless.
    */
   access: boolean;
-  /** What it gets. Classic until she switches. */
+  /** What it gets. The new stylist by default since 30 Sep (migration 020,
+   *  signup); whatever she last chose once she has touched the switch. */
   version: StylistVersion;
 }
 
@@ -78,8 +79,12 @@ export async function setAlphaAccess(accountId: string, access: boolean): Promis
 }
 
 export interface SwitchSummary {
-  /** Accounts that have ever switched the new stylist on. */
+  /** Accounts that switched the new stylist on THEMSELVES (not by default). */
   optedIn: number;
+  /** Accounts the app put on it (migration 020, signup since 30 Sep). */
+  onByDefault: number;
+  /** …of those, how many switched back to classic: the default's verdict. */
+  backFromDefault: number;
   /** …and later switched it off again. */
   switchedBack: number;
   /** Median time from first switching on to first switching back, in seconds. */
@@ -111,10 +116,14 @@ export async function switchSummary(): Promise<SwitchSummary> {
   const firstOn = new Map<string, number>();
   const backAfter: number[] = [];
   const back = new Set<string>();
-  const bySource: Record<SwitchSource, number> = { account: 0, header: 0 };
+  const bySource: Record<SwitchSource, number> = { account: 0, header: 0, default: 0 };
+  const byDefault = new Set<string>();
   for (const r of rows) {
     const src = r.source.replace(/^switch-/, "") as SwitchSource;
     if (src in bySource) bySource[src]++;
+    // Put on it by default is not opting in — but going back from it IS a
+    // revert, which is the signal the default is judged on.
+    if (src === "default") byDefault.add(r.accountId);
     if (r.to === "alpha" && !firstOn.has(r.accountId)) firstOn.set(r.accountId, r.at);
     if (r.to === "classic" && firstOn.has(r.accountId) && !back.has(r.accountId)) {
       back.add(r.accountId);
@@ -124,7 +133,9 @@ export async function switchSummary(): Promise<SwitchSummary> {
   backAfter.sort((a, b) => a - b);
   const mid = Math.floor(backAfter.length / 2);
   return {
-    optedIn: firstOn.size,
+    optedIn: [...firstOn.keys()].filter((id) => !byDefault.has(id)).length,
+    onByDefault: byDefault.size,
+    backFromDefault: [...back].filter((id) => byDefault.has(id)).length,
     switchedBack: back.size,
     medianSecondsBeforeBack: backAfter.length
       ? backAfter.length % 2

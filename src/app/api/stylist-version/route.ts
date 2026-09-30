@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ok, handleError } from "@/lib/api";
 import { STYLIST_VERSIONS, setStylistVersion } from "@/lib/stylist-version";
-import { SWITCH_SOURCES } from "@/lib/stylist-events-shared";
+import { TAP_SOURCES } from "@/lib/stylist-events-shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const Input = z.object({
   version: z.enum(STYLIST_VERSIONS),
   /** Which switch was tapped, for stickiness. */
-  source: z.enum(SWITCH_SOURCES).default("header"),
+  source: z.enum(TAP_SOURCES).default("header"),
 });
 
 /**

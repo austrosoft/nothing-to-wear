@@ -32,8 +32,12 @@ export const STYLIST_EVENTS = [
   "look.remove",
 ] as const;
 
-/** Where a flip came from — the only two switches there are. */
-export const SWITCH_SOURCES = ["account", "header"] as const;
+/** Where a flip came from: the two switches she can tap, and — never from a
+ *  client — `default`, the app putting her on the new stylist (migration 020
+ *  and signup). Kept apart so /admin never reads a default as an opt-in. */
+export const SWITCH_SOURCES = ["account", "header", "default"] as const;
+/** The switches a person can tap: what /api/stylist-version accepts. */
+export const TAP_SOURCES = ["account", "header"] as const;
 export type SwitchSource = (typeof SWITCH_SOURCES)[number];
 export type StylistEvent = (typeof STYLIST_EVENTS)[number];
 

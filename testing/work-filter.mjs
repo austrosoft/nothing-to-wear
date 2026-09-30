@@ -439,7 +439,9 @@ await page.getByRole("button", { name: /save to my outfits/i }).first().click();
 await page.getByRole("link", { name: /saved/i }).first().waitFor({ timeout: 15000 });
 await sleep(500);
 const events = (
-  await db.execute("select session_id, version, event, round, looks, keep, reject, ms from stylist_events order by id")
+  // Styling sessions only: signing up now records which stylist the account
+  // is on (version.switch, beta-default), and that is not part of a brief.
+  await db.execute("select session_id, version, event, round, looks, keep, reject, ms from stylist_events where event != 'version.switch' order by id")
 ).rows;
 const sessions = [...new Set(events.map((e) => e.session_id))];
 const first = events.filter((e) => e.session_id === sessions[0]);

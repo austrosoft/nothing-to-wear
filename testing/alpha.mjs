@@ -234,10 +234,10 @@ const browser = await chromium.launch({ executablePath: EXE });
 const ctx = () => browser.newContext({ viewport: { width: 430, height: 932 } });
 const oc = await ctx();
 const owner = await oc.newPage();
-const ownerCreds = await signIn(owner, BASE, "b3-owner");
+const ownerCreds = await signIn(owner, BASE, "b3-owner", { stylist: "default" });
 const bc = await ctx();
 const b = await bc.newPage();
-const bCreds = await signIn(b, BASE, "b3-tester");
+const bCreds = await signIn(b, BASE, "b3-tester", { stylist: "default" });
 
 const db = createClient({ url: `file:${DIR}/clother.db` });
 // The server writes while this reads (a sendBeacon abandon can land at any
@@ -245,10 +245,20 @@ const db = createClient({ url: `file:${DIR}/clother.db` });
 await db.execute("PRAGMA busy_timeout = 5000");
 const idOf = async (email) => (await db.execute({ sql: "select id from accounts where email = ?", args: [email] })).rows[0].id;
 const ownerId = await idOf(ownerCreds.email);
+/*
+ * beta-default (30 Sep): a new signup lands on the NEW stylist, with one
+ * version.switch row whose source is 'default' — never counted as an opt-in.
+ */
+{
+  const fresh = (await db.execute({ sql: "select stylist_version v from accounts where id = ?", args: [ownerId] })).rows[0].v;
+  const rows = (await db.execute({ sql: "select session_id, version from stylist_events where account_id = ? and event = 'version.switch'", args: [ownerId] })).rows;
+  check("beta-default: a new signup lands on the new stylist, recorded as the default", fresh === "alpha" && rows.length === 1 && rows[0].session_id === "switch-default" && rows[0].version === "alpha", JSON.stringify(rows));
+}
 const bId = await idOf(bCreds.email);
 const acct = async (id) => (await db.execute({ sql: "select alpha_access, stylist_version from accounts where id = ?", args: [id] })).rows[0];
 
-check("migration 016: a new account has no access and is on classic", JSON.stringify(await acct(bId)) === JSON.stringify({ alpha_access: 0, stylist_version: "classic" }), JSON.stringify(await acct(bId)));
+// 016's columns; since 30 Sep (020 + signup) a new account starts on the new stylist.
+check("migration 016 + beta-default: a new account has no access flag and is on the new stylist", JSON.stringify(await acct(bId)) === JSON.stringify({ alpha_access: 0, stylist_version: "alpha" }), JSON.stringify(await acct(bId)));
 
 await start({ CLOTHER_OWNER_ACCOUNT: ownerId });
 
@@ -258,6 +268,19 @@ const api = async (page, path, body) => {
   const r = await page.request.post(`${BASE}${path}`, { data: body });
   return { status: r.status(), text: await r.text() };
 };
+
+// An empty closet shows no stylist at all, so ask the new stylist's own
+// endpoint, which answers 404 to anyone on classic.
+check(
+  "beta-default: …and the new stylist answers for it",
+  (await api(b, "/api/stylist-alpha", { action: "closet", wear: "any", memory: [], slot: "top", look: [] })).status === 200,
+);
+// The rest of this file is about accounts from BEFORE the default: undo it in
+// the table, as if they had signed up on the 29th.
+for (const id of [ownerId, bId]) {
+  await db.execute({ sql: "delete from stylist_events where account_id = ? and event = 'version.switch'", args: [id] });
+  await db.execute({ sql: "update accounts set stylist_version = 'classic' where id = ?", args: [id] });
+}
 
 // A closet each: three tops, two bottoms, two shoes — enough for distinct looks.
 const GARMENTS = [
@@ -374,8 +397,11 @@ check("the /account flips say so", sources.filter((x) => x === "switch-account")
 await owner.goto(`${BASE}/admin`, { waitUntil: "networkidle" });
 const swText = await owner.getByTestId("switch-summary").innerText().catch(() => "");
 check(
-  "/admin: 1 switched on, 1 switched back, a median time, 0 on it now",
-  /Switched to the new stylist\s*1\b/.test(swText) && /switched back\s*1\b/.test(swText) && /before switching back\s*\d+ (min|h|d)/.test(swText) && /On it now\s*0\b/.test(swText),
+  "/admin: 1 switched on, 1 switched back, a median time, on-it-now matches the table, 0 back from the default",
+  /Switched to the new stylist\s*1\b/.test(swText) && /switched back\s*1\b/.test(swText) && /before switching back\s*\d+ (min|h|d)/.test(swText) &&
+    // Seeded 'main' and 'test' accounts are on it by default since migration 020.
+    new RegExp(`On it now\\s*${Number((await db.execute("select count(*) n from accounts where stylist_version = 'alpha'")).rows[0].n)}\\b`).test(swText) &&
+    /…of those, from the default\s*0\b/.test(swText),
   swText.replace(/\n/g, " | "),
 );
 check("/admin: flips by control", /header: 2 · from Account: 2/.test(await owner.getByTestId("stylist-summary").innerText()));

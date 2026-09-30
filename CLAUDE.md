@@ -795,6 +795,21 @@ clothes" into the prompt, because nothing else could say it.
 node testing/work-filter.mjs   # 019 replayed from the file; the three controls on screen; the prompt per filter; every rerun keeps her word
 ```
 
+**The new stylist is the default since 30 Sep, and a revert is the signal.**
+Dominik: *"can you have beta mode by default on."* Migration 020 moved every
+account that had never touched the switch to `alpha`; anyone who ever switched
+kept her choice, and signup writes `alpha` itself (the column DEFAULT is still
+`classic` — SQLite cannot change one in place). The switch stays, one tap back.
+Each default is a `version.switch` row with the `default` source, so `/admin`
+never counts it as an opt-in and shows "…of those, from the default" — a person
+switching back from the default is the number that says whether it was right.
+Browser tests that are about classic get it back through `signIn`'s default,
+which taps the switch like a person would.
+
+```bash
+npx tsx testing/beta-default.mts   # 020 replayed from the file: who moves, who stays
+```
+
 **The stylist is measured per version, and the table cannot hold a word of
 hers.** `stylist_events` (migration 017, `lib/stylist-events.ts`) records
 session.start, round.shown, round.reaction, look.saved and session.abandon, each

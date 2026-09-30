@@ -17,7 +17,13 @@
  */
 export const TEST_INVITE = process.env.CLOTHER_INVITE_CODE ?? "test-invite";
 
-export async function signIn(page, base, label = "test") {
+/**
+ * `stylist`: since 30 Sep a new account lands on the NEW stylist (migration
+ * 020, signup). Most tests here are about classic, so by default the fresh
+ * account taps the switch back — the same tap a person makes, recorded the
+ * same way. Pass `{ stylist: "default" }` to keep what signup gave it.
+ */
+export async function signIn(page, base, label = "test", { stylist = "classic" } = {}) {
   const stamp = `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   await page.goto(`${base}/signup`, { waitUntil: "domcontentloaded" });
@@ -38,5 +44,8 @@ export async function signIn(page, base, label = "test") {
     page.getByRole("button", { name: /make my closet/i }).click(),
   ]);
 
+  if (stylist === "classic") {
+    await page.request.post(`${base}/api/stylist-version`, { data: { version: "classic", source: "account" } });
+  }
   return { email: `zz-${stamp}@example.com`, password: `password-${stamp}` };
 }
