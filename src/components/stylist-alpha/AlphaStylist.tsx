@@ -994,7 +994,7 @@ export default function AlphaStylist({
             onRemove={look.pieces.length > 1 ? () => removePiece(sheet.piece) : null}
             putBack={undo[sheet.piece.itemId]?.at(-1)?.piece ?? null}
             onPutBack={() => undoSwap(sheet.piece)}
-            stylistPick={(undo[sheet.piece.itemId]?.length ?? 0) >= 2 ? undo[sheet.piece.itemId][0].piece : null}
+            stylistPick={stylistPickFor(undo[sheet.piece.itemId], sheet.piece)}
             onBackToPick={() => undoSwap(sheet.piece, true)}
             onFail={fail}
           />
@@ -1009,7 +1009,6 @@ export default function AlphaStylist({
       <Saved
         look={look}
         saved={saved}
-        rounds={Math.max(1, round)}
         onDone={startOver}
         onBack={at >= 0 ? () => go(at) : null}
       />
@@ -1472,6 +1471,15 @@ function withArticle(slot: OutfitSlot): string {
 const PLURAL: Record<string, string> = { dress: "dresses", jewelry: "jewellery", other: "others" };
 const plural = (noun: string) => PLURAL[noun] ?? (noun.endsWith("s") ? noun : `${noun}s`);
 
+/** The stylist's pick for this slot, once she is 2+ swaps from it — and never
+ *  when she has swapped her way back to it: "Back to the stylist's pick
+ *  (Green satchel)" on the Green satchel's own sheet offers nothing. */
+function stylistPickFor(stack: { piece: AlphaPiece }[] | undefined, current: AlphaPiece): AlphaPiece | null {
+  if (!stack || stack.length < 2) return null;
+  const pick = stack[0].piece;
+  return pick.itemId === current.itemId ? null : pick;
+}
+
 function PieceSheet({
   piece,
   wear,
@@ -1865,21 +1873,17 @@ function useSwaps(
 function Saved({
   look,
   saved,
-  rounds,
   onDone,
   onBack,
 }: {
   look: AlphaLook;
   saved: { id: string; seconds: number };
-  rounds: number;
   onDone: () => void;
   /** Saving keeps the history (alpha-12): she may save, then go back to look. */
   onBack: (() => void) | null;
 }) {
   const [what, setWhat] = useState<string | null>(null);
   const [worn, setWorn] = useState<"idle" | "busy" | "done">("idle");
-  const mins = Math.floor(saved.seconds / 60);
-  const secs = saved.seconds % 60;
   const DELIGHT = [
     ["combination", "The combination"],
     ["forgotten", "A piece I'd forgotten"],
@@ -1903,13 +1907,9 @@ function Saved({
           <Tile key={p.itemId} piece={p} />
         ))}
       </div>
-      <div>
-        <p className="text-[15px] font-semibold">{look.name}</p>
-        <p className="text-[12px] text-muted">
-          {rounds} {rounds === 1 ? "round" : "rounds"} · {mins ? `${mins} min ` : ""}
-          {secs}s
-        </p>
-      </div>
+      {/* Rounds and time used to sit under the name. That is OUR metric, not
+          hers — it lives in stylist_events and /admin only. */}
+      <p className="text-[15px] font-semibold">{look.name}</p>
       <div>
         <p className="label">What made it? (optional)</p>
         <div className="flex flex-wrap gap-2">

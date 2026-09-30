@@ -642,7 +642,7 @@ check("…so the adjusted look keeps all but two of the anchor", sharedWithAncho
 check("…and it is shown as Exploring: the adjusted look", /^Exploring: Stub Adjusted/.test((await owner.getByTestId("alpha-exploring").innerText()).trim()));
 await both3("a04-6-adjusted");
 // alpha-11: the dots are gone from the screen (rounds are still counted — the
-// saved screen's "3 rounds" below proves exploring again after Back is not one).
+// look.saved row's round of 3 below proves exploring again after Back is not one).
 check("alpha-11: no round dots on screen", (await owner.getByTestId("alpha-round").count()) === 0);
 
 // alpha-06: swap a piece herself, on the board — in place, no model call.
@@ -672,6 +672,7 @@ await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {
 const outfitsAfter = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 check("save writes one outfit, to the same table classic uses", outfitsAfter === outfitsBefore + 1, `${outfitsBefore} → ${outfitsAfter}`);
 await both3("a06-5-saved");
+await both3("a11-6-saved");
 const swapEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'look.swap' and version = 'alpha'", args: [ownerId] })).rows[0].n);
 check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapEvents === 1, `${swapEvents}`);
 // alpha-05: "Familiar" is EARNED — a saved outfit sharing two main pieces.
@@ -688,7 +689,13 @@ check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapE
   check("alpha-05: a saved outfit sharing two main pieces makes the safe look verified", fam?.verifiedFamiliar === true, JSON.stringify(r.data.looks.map((l) => [l.level, l.verifiedFamiliar, l.newPairing])));
   check("…and no card is both verified and New pairing", r.data.looks.every((l) => !(l.verifiedFamiliar && l.newPairing)));
 }
-check("the saved screen says rounds and time", /3 rounds/.test(await owner.getByTestId("alpha-saved").innerText()));
+// alpha-11 (watcher, 06:20): rounds and time are OUR metric — not on her screen.
+{
+  const savedText = await owner.getByTestId("alpha-saved").innerText();
+  check("alpha-11: the saved screen does NOT say rounds or time", !/\bround|\d+s\b|\bmin\b/.test(savedText), savedText.replace(/\n/g, " | "));
+  const savedRound = Number((await db.execute({ sql: "select round from stylist_events where account_id = ? and event = 'look.saved' and version = 'alpha' order by id desc limit 1", args: [ownerId] })).rows[0]?.round);
+  check("…the round count still lands in stylist_events (3 — exploring again after Back is not a round)", savedRound === 3, `${savedRound}`);
+}
 
 /* ---------------------------------------------------------------- *
  * 6. Work / Non-work holds for EVERYTHING the alpha shows
@@ -1213,8 +1220,12 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
     await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
     // The last bag A–Z that is not in the look — well past the six.
     const open = owner.locator('[data-testid="alpha-see-all-piece"]:not([disabled])');
-    const pick = open.nth((await open.count()) - 1 - n);
-    picks.push((await pick.innerText()).split("\n")[0].trim());
+    // Never the stylist's own bag: swapping back to it is the case asserted
+    // separately below, and shooting it made the sheet look stale (a09-8).
+    const names = (await open.allInnerTexts()).map((t) => t.split("\n")[0].trim());
+    const k = names.map((_, i) => i).reverse().find((i) => names[i] !== stylistsBag && !picks.includes(names[i]));
+    const pick = open.nth(k);
+    picks.push(names[k]);
     await pick.click();
     await owner.getByTestId("alpha-see-all-layer").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
     await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
@@ -1235,6 +1246,11 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
     (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${picks[0]}`) &&
       (await owner.getByTestId("alpha-back-to-pick").innerText()).includes(`Back to the stylist's pick (${stylistsBag})`),
   );
+  {
+    const title = (await owner.locator('[role="dialog"] p.font-semibold').first().innerText()).trim();
+    const grid = (await owner.locator('[data-testid="alpha-swap-for"] button').allInnerTexts()).map((t) => t.split("\n")[0].trim());
+    check("alpha-09 (a09-8): the sheet's title is the piece in the look now, and the grid leaves it out", title === picks[1] && title === (await bagName()) && !grid.includes(title), `${title} / ${grid.join(",")}`);
+  }
   await both3("a09-8-two-put-backs");
   await owner.getByTestId("alpha-back-to-pick").click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
@@ -1250,6 +1266,27 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   check("alpha-09: one swap in, only Put back shows", (await owner.getByTestId("alpha-back-to-pick").count()) === 0);
   await owner.keyboard.press("Escape");
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  // Swapped her way BACK to the stylist's own bag (via See all): the stack is
+  // two deep, but "Back to the stylist's pick" on that bag's sheet offers nothing.
+  {
+    const away = await bagName();
+    await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+    await owner.getByTestId("alpha-see-all").click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
+    await owner.locator('[data-testid="alpha-see-all-piece"]:not([disabled])', { hasText: stylistsBag }).first().click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    await sleep(300);
+    await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+    await owner.getByTestId("alpha-put-back").waitFor({ timeout: 5000 });
+    check(
+      "alpha-09: back on the stylist's own bag by hand, the sheet offers Put back but not 'Back to the stylist's pick'",
+      (await bagName()) === stylistsBag && (await owner.getByTestId("alpha-back-to-pick").count()) === 0 &&
+        (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${away}`),
+    );
+    await owner.keyboard.press("Escape");
+    await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  }
 
   // The For filter stays hard: Not-for-work bags are counted, never listed.
   const work = JSON.parse((await api(owner, "/api/stylist-alpha", { action: "closet", wear: "work", memory: [], slot: "bag", look: [] })).text).data;
