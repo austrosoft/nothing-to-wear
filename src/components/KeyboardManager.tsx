@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useDismissKeyboard, useKeyboardInset } from "@/lib/keyboard";
+import { log } from "@/lib/debug";
 
 /**
  * Mounted once, app-wide, so every text field in the app behaves the same way.
@@ -76,7 +77,12 @@ export default function KeyboardManager() {
         el.isConnected &&
         (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) &&
         (el as HTMLInputElement).type !== "file";
-      if (!still) setTyping(false);
+      if (!still) {
+        // Only reached when focusout never came: the bug this exists for. So it
+        // is logged, with where it happened, and a screen bug has a timestamp.
+        log("tabbar.restored", { path: location.pathname, active: el?.tagName ?? null });
+        setTyping(false);
+      }
     };
     const poll = setInterval(check, 400);
     window.addEventListener("popstate", check);
