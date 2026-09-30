@@ -102,6 +102,13 @@ function catalogueOf(text) {
 }
 let alphaCall = 0;
 const WHY = "The soft knit keeps the skirt from reading too formal, and the boots ground it for a long day.";
+/** alpha-13: realistic, never lorem — the shots are what Dominik judges. */
+const VISIONS = [
+  "Navy and washed denim for a slow Saturday — easy, a little nautical, the kind of calm that looks deliberate.",
+  "Soft knit against crisp cotton for a bright afternoon — warm without trying, quietly pulled together.",
+  "Green and tan like the end of summer — sunlit, relaxed, a touch of something you'd wear to a gallery.",
+];
+const vision = (n) => VISIONS[n % VISIONS.length];
 /** alpha-04: make the next Adjust answer ignore the anchor once, so the
  *  server's "mostly the same" check has something to refuse. */
 let adjustFarOnce = false;
@@ -129,6 +136,7 @@ function answer(body) {
   const look = (n, level) => ({
     ...(level ? { level } : {}),
     name: `Stub Look ${alphaCall}-${n}`,
+    vision: vision(n),
     why: WHY,
     gaveWay: null,
     pieces: [
@@ -150,7 +158,7 @@ function answer(body) {
     if (adjustFarOnce) {
       adjustFarOnce = false;
       const far = (list) => list.find((i) => !base.includes(i.id)) ?? list[0];
-      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, why: WHY, gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
+      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, vision: vision(0), why: WHY, gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
     }
     // Near: the anchor with the shoes changed.
     const byIdCat = new Map(cat.map((i) => [i.id, i]));
@@ -160,9 +168,9 @@ function answer(body) {
     if (!shoe) {
       const other = bottoms.find((b) => !base.includes(b.id));
       const keptNoBottom = kept.filter((i) => i.category !== "bottom" || !other);
-      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: WHY, gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
+      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, vision: vision(1), why: WHY, gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
     }
-    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: WHY, gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
+    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, vision: vision(1), why: WHY, gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
   }
   return { shortfall: null, looks: [look(0)] };
 }
@@ -492,6 +500,17 @@ const hintBox = await hint.boundingBox().catch(() => null);
 check("alpha-03: after the answer, 'Tap the one closest…' is in the viewport", Boolean(hintBox) && hintBox.y >= 0 && hintBox.y + hintBox.height <= 932 && /Tap the one closest to what you want/.test(await hint.innerText()), hintBox ? `at ${Math.round(hintBox.y)}px` : "missing");
 check("…and no go button until one is picked (hidden, not greyed)", (await owner.getByTestId("alpha-go").count()) === 0);
 await both3("a03-3-unpicked");
+// alpha-13: each card sells itself with the vision, not the practical why.
+{
+  const cardVisions = await owner.getByTestId("alpha-spread-vision").allInnerTexts();
+  const cardText = (await owner.getByTestId("alpha-spread-look").allInnerTexts()).join(" | ");
+  check(
+    "alpha-13: every card of the three shows its vision under the name, and not the why",
+    cardVisions.length === 3 && cardVisions.every((v) => VISIONS.includes(v.trim())) && !cardText.includes(WHY),
+    cardVisions.join(" | "),
+  );
+  await both3("a13-1-pick");
+}
 const spreadCards = await owner.getByTestId("alpha-spread-look").allInnerTexts();
 check("round 1 is a spread of three", spreadCards.length === 3, `${spreadCards.length}`);
 // alpha-05: nothing saved, so nothing can be PROVEN familiar — the safe look reads Safe.
@@ -1132,6 +1151,30 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
       (await owner.getByTestId("alpha-how-to-wear").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)),
     tips.join(" | "),
   );
+  // alpha-13: the vision is the look's caption — under the name, above the
+  // board and Why it works, no label, in ink, never muted.
+  {
+    const nameBox = await owner.getByTestId("alpha-exploring").boundingBox();
+    const visionEl = owner.getByTestId("alpha-vision");
+    const visionBox = await visionEl.boundingBox();
+    const firstTile = await owner.getByTestId("alpha-piece").first().boundingBox();
+    const vStyle = await visionEl.evaluate((el) => ({ style: getComputedStyle(el).fontStyle, color: getComputedStyle(el).color, lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) }));
+    check(
+      "alpha-13: the explored look shows its vision under the name and above the board and Why it works, italic, in ink, 1–2 lines",
+      Boolean(visionBox) && visionBox.y > nameBox.y && visionBox.y < firstTile.y && visionBox.y < whyBox.y &&
+        VISIONS.includes((await visionEl.innerText()).trim()) && vStyle.style === "italic" && vStyle.color === inkColour && vStyle.lines <= 2,
+      JSON.stringify(vStyle),
+    );
+    // Name, vision and Why it works on one screen.
+    await owner.evaluate((y) => window.scrollTo(0, Math.max(0, y - 64)), Math.round(nameBox.y));
+    await sleep(300);
+    const why2 = await owner.getByTestId("alpha-why-block").boundingBox();
+    const name2 = await owner.getByTestId("alpha-exploring").boundingBox();
+    check("alpha-13: name, vision and Why it works fit one 932px screen", name2.y >= 0 && why2.y + why2.height <= 932 - 64, `why ends ${Math.round(why2.y + why2.height)}px`);
+    await both3("a13-2-explored");
+    await owner.evaluate(() => window.scrollTo(0, 0));
+    await sleep(200);
+  }
   saveTopY = Math.round(saveBox.y);
   check("alpha-10: Save's top edge on a 4-piece look with 3 notes, at scroll 0 (reported, not judged)", true, `${saveTopY}px of 932`);
   await both3("a10-1-top");
@@ -1148,8 +1191,8 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await sleep(300);
   const tipsAfter = await owner.getByTestId("alpha-tip").allInnerTexts();
   check(
-    "alpha-10: after a swap the why is gone and the swapped piece's tip with it",
-    (await owner.getByTestId("alpha-why").count()) === 0 && tipsAfter.length === 2 && !tipsAfter.some((t) => /Tucked in/.test(t)),
+    "alpha-10: after a swap the why is gone and the swapped piece's tip with it (alpha-13: and the vision)",
+    (await owner.getByTestId("alpha-why").count()) === 0 && (await owner.getByTestId("alpha-vision").count()) === 0 && tipsAfter.length === 2 && !tipsAfter.some((t) => /Tucked in/.test(t)),
     tipsAfter.join(" | "),
   );
   await owner.evaluate(() => window.scrollTo(0, 0));

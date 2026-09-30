@@ -109,6 +109,8 @@ export interface AlphaPiece extends BoardItem {
 export interface AlphaLook {
   level: AlphaLevel | null;
   name: string;
+  /** One sentence of mood — the picture of wearing it (alpha-13). */
+  vision: string;
   why: string;
   /** Which of her asks gave way, in one sentence, or null. */
   gaveWay: string | null;

@@ -599,7 +599,10 @@ export default function AlphaStylist({
                 ))}
               </div>
               <p className="text-[14px] font-semibold leading-tight">{l.name}</p>
-              <p className="text-[12px] leading-snug text-muted">{l.why}</p>
+              {/* The vision sells the choice; the why is for the explored look (alpha-13). */}
+              <p className="font-serif text-[14px] italic leading-snug" data-testid="alpha-spread-vision">
+                {l.vision}
+              </p>
             </button>
             {/*
               Mounted in every card and opened with a grid-rows transition, so
@@ -745,6 +748,18 @@ export default function AlphaStylist({
             </button>
           )}
         </div>
+        {/*
+          THE VISION (alpha-13): the picture of wearing it, no label, under the
+          name and above the board — so it reads as the look's caption, and
+          "Why it works" below stays the practical half. Hidden after a swap
+          of hers for the same reason `why` is: it would describe a look that
+          is no longer on screen.
+        */}
+        {!swappedIn && look.vision && (
+          <p className="font-serif text-[16px] italic leading-snug" data-testid="alpha-vision">
+            {look.vision}
+          </p>
+        )}
         {memoryRow}
         {shortfall && <Shortfall text={shortfall} />}
         {notice && <Notice text={notice} />}

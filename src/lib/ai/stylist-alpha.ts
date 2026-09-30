@@ -339,6 +339,20 @@ function lookSchema(withLevel: boolean) {
           'on Green". Bad: "Easy Elegance", "Wrap Dress Dinner".',
       ),
     pieces: z.array(PieceSchema).describe("Head to toe. A top and a bottom, or a dress, is required."),
+    // alpha-13. Dominik missed classic's deep rationale — "cherry vibes in the
+    // middle of the summer, shining through the white… a vision". `why` is
+    // the practical line; this is the mood. Won in the DESCRIPTION, not a
+    // prompt rule, with the same guardrails `name` needed.
+    vision: z
+      .string()
+      .describe(
+        "ONE short evocative sentence, to the wearer, that paints wearing THIS look — the mood, the " +
+          "moment, the image — so they want to put it on. Build it from the colours, materials and " +
+          "textures of THE PIECES IN THIS OUTFIT; never name a garment the look does not contain. No " +
+          'stock phrases, no generic praise, no practical advice (that is `why`). Good: "Oxblood and ' +
+          'flannel for a crisp morning — warm, a little bookish, quietly expensive." Bad: "A stylish, ' +
+          'effortless look you will love."',
+      ),
     why: z
       .string()
       .describe(
@@ -550,6 +564,7 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
       looks.push({
         level,
         name: outfit.name,
+        vision: proposal.vision,
         why: proposal.why,
         gaveWay: proposal.gaveWay?.trim() || null,
         pieces,
