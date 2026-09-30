@@ -620,6 +620,19 @@ export function serialiseItem(item: Item, descriptionChars: number): string {
     item.styleDescription
       ? clip(item.styleDescription, descriptionChars)
       : "no description",
+    /*
+     * HER NOTE, AND ONLY WHEN THERE IS ONE. item-notes-01: "this is a very
+     * expensive piece only for unique cases". `items.notes` is never written
+     * by a model, so everything in it is hers, and it is labelled as hers so
+     * the prompt rule that ranks it above our description has something to
+     * point at. Quoted with JSON.stringify so a quote she typed cannot end
+     * the field early. Clipped by the same allowance as the description:
+     * a sentence boundary, never half a sentence.
+     *
+     * An empty note adds NOTHING, not an empty label. A garment without one
+     * reads exactly as it did before this field reached the model.
+     */
+    ...(item.notes?.trim() ? [`her note: ${JSON.stringify(clip(item.notes, descriptionChars))}`] : []),
   ].join(" | ");
 }
 
@@ -760,7 +773,9 @@ You will be given a catalogue of their garments, one per line, in this format:
 
 id | name | category | colours | formality | warmth | seasons | how it styles
 
-The last field is written by whoever catalogued the garment and is the most useful thing on the line — it says how the piece actually behaves: silhouette, texture, what its colour does next to other colours.
+The how-it-styles field is written by whoever catalogued the garment and is the most useful description on the line — it says how the piece actually behaves: silhouette, texture, what its colour does next to other colours.
+
+Some lines end with one more field, her note: "…". That is the owner's own words about the garment, and her notes on a garment are her rules for when to wear it: they outrank your own reading of the garment.
 
 Vocabularies:
 - category: ${CATEGORIES.join(", ")}
