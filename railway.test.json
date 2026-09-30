@@ -1,0 +1,9 @@
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "deploy": {
+    "startCommand": "node scripts/snapshot-import.mjs && npm start",
+    "healthcheckPath": "/api/health",
+    "healthcheckTimeout": 1200,
+    "restartPolicyType": "NEVER"
+  }
+}
