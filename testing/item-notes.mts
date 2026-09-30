@@ -18,7 +18,12 @@
  *   npx tsx testing/item-notes.mts
  */
 import { readFileSync, rmSync } from "node:fs";
-import { chromium } from "playwright";
+// Not a dependency of the app: `next build` type-checks this file inside the
+// production image, where playwright is not installed. A specifier held in a
+// variable is not resolved at type-check time; the other .mts tests have no
+// browser half, so this is the only one that needs it.
+const PLAYWRIGHT = "playwright";
+const { chromium } = await import(PLAYWRIGHT);
 import { signIn } from "./session.mjs";
 
 const DIR = "/tmp/clother-item-notes-unit";
@@ -115,8 +120,8 @@ check("it is labelled My notes, and says the stylist reads it", /my notes/.test(
 check("empty, it is a quiet row showing one example", /^e\.g\. /.test((await notes.innerText()).trim()), (await notes.innerText()).trim());
 
 const [notesTop, styleTop] = await Promise.all([
-  notes.evaluate((e) => e.getBoundingClientRect().top),
-  page.locator('[data-field="how-it-styles"]').evaluate((e) => e.getBoundingClientRect().top),
+  notes.evaluate((e: Element) => e.getBoundingClientRect().top),
+  page.locator('[data-field="how-it-styles"]').evaluate((e: Element) => e.getBoundingClientRect().top),
 ]);
 check("it sits directly above How it styles", notesTop < styleTop);
 
