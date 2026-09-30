@@ -1,7 +1,8 @@
 import Link from "next/link";
 import OutfitCard from "@/components/OutfitCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import { listOutfits } from "@/lib/outfits/repo";
+import { countArchivedOutfits, getOutfit, listOutfits } from "@/lib/outfits/repo";
+import { ArchiveUndo } from "@/components/OutfitArchive";
 
 export const dynamic = "force-dynamic";
 
@@ -9,14 +10,23 @@ const SOURCES = ["ai", "manual"] as const;
 type Source = (typeof SOURCES)[number];
 
 interface Props {
-  searchParams: Promise<{ source?: string }>;
+  /** `archived=<id>` is set by the Archive action, for the Undo line. */
+  searchParams: Promise<{ source?: string; archived?: string }>;
 }
 
 export default async function OutfitsPage({ searchParams }: Props) {
-  const { source } = await searchParams;
+  const { source, archived: justArchived } = await searchParams;
   const active = SOURCES.includes(source as Source) ? (source as Source) : undefined;
 
-  const all = await listOutfits();
+  // Archived looks are not in this list (listOutfits defaults to active).
+  const [all, archivedCount, undoable] = await Promise.all([
+    listOutfits(),
+    countArchivedOutfits(),
+    // Only a look of HERS that is actually archived gets an Undo line — a
+    // stale or foreign id in the URL renders nothing.
+    justArchived ? getOutfit(justArchived) : Promise.resolve(null),
+  ]);
+  const undo = undoable?.archivedAt ? undoable : null;
   const counts = {
     ai: all.filter((o) => o.source === "ai").length,
     manual: all.filter((o) => o.source !== "ai").length,
@@ -29,7 +39,20 @@ export default async function OutfitsPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Outfits"
-        subtitle={`${all.length} ${all.length === 1 ? "look" : "looks"}`}
+        /*
+          THE WAY INTO THE ARCHIVE, and it is only there while the archive has
+          something in it. An empty archive link would be a control that leads
+          nowhere; nothing is lost by its absence, because the only way a look
+          gets in is the Archive action, and from that moment the count is
+          here. The same subtitle-as-link the closet uses for /account, so
+          the header keeps its one action (Style me).
+        */
+        subtitle={
+          archivedCount > 0
+            ? `${all.length} ${all.length === 1 ? "look" : "looks"} · ${archivedCount} archived`
+            : `${all.length} ${all.length === 1 ? "look" : "looks"}`
+        }
+        subtitleHref={archivedCount > 0 ? "/outfits/archive" : undefined}
         action={
           all.length > 0 ? (
             <Link href="/stylist" className="chip chip-on tap px-4">
@@ -40,8 +63,14 @@ export default async function OutfitsPage({ searchParams }: Props) {
       />
 
       <Screen>
+        {undo && <ArchiveUndo key={undo.id} id={undo.id} name={undo.name} />}
+
         {all.length === 0 ? (
-          <EmptyState />
+          archivedCount > 0 ? (
+            <AllArchived count={archivedCount} />
+          ) : (
+            <EmptyState />
+          )
         ) : (
           <>
             {/* Only worth a row when there is actually a mix to sift. */}
@@ -78,6 +107,24 @@ export default async function OutfitsPage({ searchParams }: Props) {
                 <OutfitCard key={outfit.id} outfit={outfit} />
               ))}
             </div>
+
+            {/* The second way in, for whoever scrolls to the end of the list
+                looking for what is not in it. Same rule: only when non-empty. */}
+            {archivedCount > 0 && (
+              <Link
+                href="/outfits/archive"
+                className="card mt-4 flex min-h-11 items-center justify-between px-3.5 py-3 text-[14px] font-medium active:opacity-70"
+                data-testid="archive-entry"
+              >
+                <span>Archived outfits</span>
+                <span className="flex items-center gap-1 text-muted">
+                  {archivedCount}
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="m9 5 7 7-7 7" />
+                  </svg>
+                </span>
+              </Link>
+            )}
           </>
         )}
       </Screen>
@@ -101,6 +148,21 @@ function Chip({
       {label}
       <span className={`ml-1.5 tabular-nums ${on ? "opacity-70" : "opacity-60"}`}>{count}</span>
     </Link>
+  );
+}
+
+/** Every look is archived: say so, rather than "No outfits yet". */
+function AllArchived({ count }: { count: number }) {
+  return (
+    <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
+      <p className="text-[15px] font-medium">Nothing in your outfits.</p>
+      <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
+        {count === 1 ? "One look is" : `${count} looks are`} in the archive, ready to bring back.
+      </p>
+      <Link href="/outfits/archive" className="btn-ghost w-full max-w-[17rem]" data-testid="archive-entry">
+        Open the archive
+      </Link>
+    </div>
   );
 }
 

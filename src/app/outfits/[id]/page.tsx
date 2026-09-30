@@ -16,6 +16,7 @@ import {
 } from "@/lib/outfits/repo";
 import { wearNotesEnabled } from "@/lib/accounts";
 import WearLog from "./WearLog";
+import { ArchiveOutfitButton, ArchivedBanner } from "@/components/OutfitArchive";
 import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, OUTFIT_SLOTS } from "@/lib/taxonomy";
 
@@ -56,10 +57,26 @@ export default async function OutfitPage({
           below, and the header keeps its one 52px row.
         */
         subtitle={`Saved ${formatOutfitDate(outfit.createdAt)}`}
-        back={{ href: "/outfits", label: "Back to outfits" }}
+        // An archived look came from the archive, so back goes there.
+        back={
+          outfit.archivedAt
+            ? { href: "/outfits/archive", label: "Back to the archive" }
+            : { href: "/outfits", label: "Back to outfits" }
+        }
+        /*
+          The header's one action. Archive is reversible and lands on a list
+          with Undo, so it earns the always-visible slot rather than a row
+          under the wear log where nobody would find it. An archived look has
+          no header action: its banner below carries "Bring back".
+        */
+        action={outfit.archivedAt ? undefined : <ArchiveOutfitButton id={outfit.id} />}
       />
 
       <Screen>
+        {outfit.archivedAt && (
+          <ArchivedBanner id={outfit.id} since={formatOutfitDate(outfit.archivedAt)} />
+        )}
+
         <OutfitBoard
           items={toBoardItems(outfit)}
           className="border border-edge"

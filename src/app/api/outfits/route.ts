@@ -7,8 +7,8 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
     const params = Object.fromEntries(new URL(request.url).searchParams);
-    const { limit } = ListOutfitsQuerySchema.parse(params);
-    const outfits = await listOutfits(limit);
+    const { limit, archived } = ListOutfitsQuerySchema.parse(params);
+    const outfits = await listOutfits(limit, archived === "1" ? "archived" : "active");
     return ok({ outfits });
   } catch (err) {
     return handleError(err);

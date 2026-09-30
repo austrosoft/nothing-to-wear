@@ -316,6 +316,12 @@ export const outfits = sqliteTable(
      * the database does not actually have.
      */
     accountId: text("account_id").notNull().default("main"),
+    /**
+     * When she put this outfit away (migration 021). NULL is "in the list".
+     * An archive, never a delete: pieces, wears, notes and counters all stay,
+     * and "Bring back" sets this to NULL again.
+     */
+    archivedAt: integer("archived_at"),
   },
   (t) => [
     index("outfits_source_idx").on(t.source),

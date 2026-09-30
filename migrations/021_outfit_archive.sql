@@ -1,0 +1,12 @@
+-- Archiving a saved outfit (outfit-archive, 30 Sep).
+--
+-- Dominik: "there's no way to delete a saved outfit... The delete shouldn't be
+-- a permanent delete, but maybe into like an archive of past outfits. You can
+-- always go to the archive and bring it back."
+--
+-- A timestamp, not a flag: when she put it away is worth showing on the
+-- archived page, and NULL is "in the list", which every existing row already
+-- is. Nothing is deleted and nothing else changes — the outfit keeps its
+-- pieces, its wears, its notes and its counters, so "Bring back" is a single
+-- column going back to NULL.
+ALTER TABLE outfits ADD COLUMN archived_at INTEGER;

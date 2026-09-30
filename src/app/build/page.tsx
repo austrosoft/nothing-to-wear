@@ -17,6 +17,8 @@ export default async function BuildPage({ searchParams }: Props) {
 
   const [editing, saved] = await Promise.all([
     outfitId ? getOutfit(outfitId) : Promise.resolve(null),
+    // Active only (the default): "recent looks" are shortcuts to build from,
+    // and an archived look is one she said she does not want offered.
     listOutfits(12),
   ]);
 

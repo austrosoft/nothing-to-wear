@@ -91,8 +91,15 @@ export const UpdateOutfitSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "wornOn is a date, YYYY-MM-DD")
     .optional(),
+  /**
+   * `true` puts the outfit in the archive, `false` brings it back. Never a
+   * delete: wears, notes and counters stay exactly as they are.
+   */
+  archived: z.boolean().optional(),
 });
 
 export const ListOutfitsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional(),
+  /** `1` lists the archive instead of the outfits in use. */
+  archived: z.enum(["0", "1"]).optional(),
 });

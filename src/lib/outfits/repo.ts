@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
@@ -148,14 +148,33 @@ export async function getOutfit(id: string): Promise<Outfit | null> {
   };
 }
 
-export async function listOutfits(limit = 100): Promise<Outfit[]> {
+/**
+ * Which outfits a list shows.
+ *
+ * `active` is the DEFAULT on purpose: anything that lists or suggests saved
+ * outfits (the gallery, Mix & match's recent looks, `GET /api/outfits`) should
+ * not bring back a look she put away. A caller that genuinely wants history —
+ * the stylist's "have these been worn together" check — has to ask for `all`
+ * by name, which is where its comment explains why.
+ */
+export type OutfitScope = "active" | "archived" | "all";
+
+export async function listOutfits(limit = 100, scope: OutfitScope = "active"): Promise<Outfit[]> {
   const db = await getDb();
   const accountId = await currentAccountId();
+  const archived =
+    scope === "active"
+      ? isNull(t.outfits.archivedAt)
+      : scope === "archived"
+        ? isNotNull(t.outfits.archivedAt)
+        : undefined;
   const rows = await db
     .select()
     .from(t.outfits)
-    .where(eq(t.outfits.accountId, accountId))
-    .orderBy(desc(t.outfits.createdAt))
+    .where(and(eq(t.outfits.accountId, accountId), archived))
+    // The archive reads newest-put-away first: the one she just archived is
+    // the one she is most likely to want back.
+    .orderBy(scope === "archived" ? desc(t.outfits.archivedAt) : desc(t.outfits.createdAt))
     .limit(limit);
 
   const full = await Promise.all(rows.map((r) => getOutfit(r.id)));
@@ -174,7 +193,10 @@ export async function updateOutfit(
   const [row] = await db
     .update(t.outfits)
     .set({ ...fields, updatedAt: Math.floor(Date.now() / 1000) })
-    .where(eq(t.outfits.id, id))
+    // Scoped. It was keyed on the id alone, so a PATCH naming another closet's
+    // outfit WROTE to it and only then 404'd, when the scoped re-read found
+    // nothing. An id is not a permission.
+    .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, await currentAccountId())))
     .returning();
   if (!row) return null;
 
@@ -190,8 +212,56 @@ export async function updateOutfit(
 
 export async function deleteOutfit(id: string): Promise<boolean> {
   const db = await getDb();
-  const rows = await db.delete(t.outfits).where(eq(t.outfits.id, id)).returning();
+  const accountId = await currentAccountId();
+  const rows = await db
+    .delete(t.outfits)
+    .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, accountId)))
+    .returning();
   return rows.length > 0;
+}
+
+/**
+ * Puts an outfit away, or brings it back.
+ *
+ * AN ARCHIVE, NEVER A DELETE. "The delete shouldn't be a permanent delete, but
+ * maybe into like an archive of past outfits. You can always go to the archive
+ * and bring it back." So this touches one column: the pieces, the wear log,
+ * the notes and the counters are exactly as they were, and bringing it back is
+ * that column returning to NULL.
+ *
+ * `updated_at` is deliberately left alone — putting a look away is not an edit
+ * to the look. Returns false for an id this closet does not own, which the
+ * route turns into the same 404 as an id that does not exist.
+ */
+export async function setOutfitArchived(id: string, archived: boolean): Promise<boolean> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const [row] = await db
+    .select({ archivedAt: t.outfits.archivedAt })
+    .from(t.outfits)
+    .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, accountId)))
+    .limit(1);
+  if (!row) return false;
+
+  // Archiving twice keeps the FIRST date: that is when she put it away.
+  if (archived && row.archivedAt !== null) return true;
+
+  await db
+    .update(t.outfits)
+    .set({ archivedAt: archived ? Math.floor(Date.now() / 1000) : null })
+    .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, accountId)));
+  return true;
+}
+
+/** How many outfits this closet has put away — what the archive entry counts. */
+export async function countArchivedOutfits(): Promise<number> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(t.outfits)
+    .where(and(eq(t.outfits.accountId, accountId), isNotNull(t.outfits.archivedAt)));
+  return Number(row?.n ?? 0);
 }
 
 /**
@@ -323,6 +393,13 @@ export interface WearNote {
  * A recency window is also the mitigation for the trap in that same spec: fed
  * back forever, "too warm" would quietly retire a jumper and nobody would know
  * why. A window decays on its own, and its size is one number somebody can see.
+ */
+/*
+ * ARCHIVED OUTFITS STILL COUNT HERE. Archiving says "I don't want this look in
+ * my list any more"; it does not unsay "the boots were too heavy with this
+ * skirt". The note is about a day she actually wore those clothes, and it is
+ * as true after she archives the look as before — often it is WHY she archived
+ * it. Dropping it would make archiving quietly erase feedback.
  */
 export async function recentWearNotes(limit = 10): Promise<WearNote[]> {
   const db = await getDb();

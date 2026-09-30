@@ -175,7 +175,11 @@ async function pool(wear: WearChoice, memory: MemoryEntry[]): Promise<Pool> {
  *  A worn outfit is a saved outfit, so wearings are covered too. */
 async function savedPairs(): Promise<Set<string>> {
   const pairs = new Set<string>();
-  for (const outfit of await listOutfits(500)) for (const pair of corePairs(outfit.pieces)) pairs.add(pair);
+  // "all", ARCHIVED INCLUDED. This is history, not a list: a pair she saved
+  // and later archived is still a pair she has put together, so calling it a
+  // "New pairing" would be false, and "Familiar" stays a true statement about
+  // the past. Nothing here re-shows the archived look itself.
+  for (const outfit of await listOutfits(500, "all")) for (const pair of corePairs(outfit.pieces)) pairs.add(pair);
   return pairs;
 }
 
