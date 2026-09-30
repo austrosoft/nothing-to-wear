@@ -240,6 +240,9 @@ const b = await bc.newPage();
 const bCreds = await signIn(b, BASE, "b3-tester");
 
 const db = createClient({ url: `file:${DIR}/clother.db` });
+// The server writes while this reads (a sendBeacon abandon can land at any
+// moment): wait for the lock instead of failing on SQLITE_BUSY.
+await db.execute("PRAGMA busy_timeout = 5000");
 const idOf = async (email) => (await db.execute({ sql: "select id from accounts where email = ?", args: [email] })).rows[0].id;
 const ownerId = await idOf(ownerCreds.email);
 const bId = await idOf(bCreds.email);
@@ -1177,18 +1180,23 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
 
   // A pick from See all goes through the swap path: onto the undo stack. Twice.
   const beforeCalls = upstream.length;
-  for (const want of ["Silver clutch", "Green satchel"]) {
+  const picks = [];
+  for (let n = 0; n < 2; n++) {
     await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
     await owner.getByTestId("alpha-see-all").click();
     await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
-    await owner.locator('[data-testid="alpha-see-all-piece"]', { hasText: want }).click();
+    // The last bag A–Z that is not in the look — well past the six.
+    const open = owner.locator('[data-testid="alpha-see-all-piece"]:not([disabled])');
+    const pick = open.nth((await open.count()) - 1 - n);
+    picks.push((await pick.innerText()).split("\n")[0].trim());
+    await pick.click();
     await owner.getByTestId("alpha-see-all-layer").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
     await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
     await sleep(300);
   }
   check(
     "alpha-09: a pick from See all swaps in place, lands on the undo stack, and calls no model",
-    (await bagName()) === "Green satchel" && (await owner.getByTestId("alpha-undo").count()) === 1 && upstream.length === beforeCalls &&
+    (await bagName()) === picks[1] && (await owner.getByTestId("alpha-undo").count()) === 1 && upstream.length === beforeCalls &&
       (await owner.getByTestId("alpha-see-all-layer").count()) === 0,
     await bagName(),
   );
@@ -1198,7 +1206,7 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await sleep(300);
   check(
     "alpha-09: two swaps in, the sheet offers Put back <previous> AND Back to the stylist's pick",
-    (await owner.getByTestId("alpha-put-back").innerText()).includes("Put back Silver clutch") &&
+    (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${picks[0]}`) &&
       (await owner.getByTestId("alpha-back-to-pick").innerText()).includes(`Back to the stylist's pick (${stylistsBag})`),
   );
   await both3("a09-8-two-put-backs");
@@ -1281,6 +1289,101 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
     }
     await b.emulateMedia({ colorScheme: "light" });
   }
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-12: ‹ › back and forward through one brief.
+ * ---------------------------------------------------------------- */
+{
+  const back = owner.getByTestId("alpha-history-back");
+  const fwd = owner.getByTestId("alpha-history-forward");
+  const state = async () => ({ back: await back.isEnabled(), fwd: await fwd.isEnabled() });
+  const lookName = async () => (await owner.getByTestId("alpha-exploring").innerText().catch(() => "")).replace(/\n.*/s, "").trim();
+  const tiles = async () => (await owner.getByTestId("alpha-piece").allInnerTexts()).map((t) => t.replace(/⇄|yours|✓/g, "").trim()).sort().join("+");
+
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await owner.getByRole("button", { name: "Interesting", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  const r1 = await state();
+  check("alpha-12: round 1 — both arrows there, both greyed (never hidden)", (await back.count()) === 1 && (await fwd.count()) === 1 && !r1.back && !r1.fwd);
+  await owner.getByTestId("alpha-spread-look").nth(0).locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  const lookA = await lookName();
+  const tilesA = await tiles();
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction((a) => !document.body.innerText.includes(a) && document.querySelector('[data-testid="alpha-piece"]'), `Exploring: ${lookA}`, { timeout: 30000 }).catch(() => {});
+  await sleep(200);
+  const lookB = await lookName();
+  const tilesB = await tiles();
+
+  // Back and forward: exact state, zero model calls.
+  const calls = upstream.length;
+  await back.click();
+  await sleep(200);
+  const onA = await state();
+  check("alpha-12: ‹ restores the look before, exactly — both arrows now active", (await lookName()) === lookA && (await tiles()) === tilesA && onA.back && onA.fwd, `${await lookName()}`);
+  await both3("a12-1-both-active");
+  await back.click();
+  await sleep(200);
+  const onSpread = await state();
+  check(
+    "alpha-12: ‹ from the explored look lands on its three, that card still picked; › active, ‹ greyed",
+    (await owner.getByTestId("alpha-spread-look").count()) === 3 && (await owner.getByTestId("alpha-spread-look").nth(0).getAttribute("data-selected")) === "true" && !onSpread.back && onSpread.fwd,
+  );
+  await both3("a12-2-round1-back");
+  await fwd.click();
+  await fwd.click();
+  await sleep(200);
+  check("alpha-12: › › returns to the latest look, exactly", (await lookName()) === lookB && (await tiles()) === tilesB && !(await fwd.isEnabled()));
+  check("alpha-12: navigation never calls the model", upstream.length === calls, `${calls} → ${upstream.length}`);
+
+  // A swap on a past look edits it in place and keeps what is ahead.
+  await back.click();
+  await sleep(200);
+  const topAt = (await owner.getByTestId("alpha-piece").allInnerTexts()).findIndex((t) => /tee|shirt|knit/i.test(t));
+  await owner.getByTestId("alpha-piece").nth(topAt).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(200);
+  const tilesA2 = await tiles();
+  check("alpha-12: a swap on a past look keeps › active", tilesA2 !== tilesA && (await fwd.isEnabled()));
+  await fwd.click();
+  await back.click();
+  await sleep(200);
+  check("alpha-12: …and the swap is still there when she comes back to it", (await tiles()) === tilesA2 && (await owner.getByTestId("alpha-undo").count()) === 1);
+
+  // A model call from a past look branches: what was ahead is dropped.
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction((a) => !document.body.innerText.includes(a) && document.querySelector('[data-testid="alpha-piece"]'), `Exploring: ${lookA}`, { timeout: 30000 }).catch(() => {});
+  await sleep(200);
+  const branched = await tiles();
+  check(
+    "alpha-12: More like this from a past look branches — › greyed, the old next look gone, no repeat",
+    !(await fwd.isEnabled()) && (await back.isEnabled()) && branched !== tilesB && branched !== tilesA2,
+    `${tilesB} vs ${branched}`,
+  );
+  await both3("a12-3-branched");
+  await back.click();
+  await fwd.click();
+  await sleep(200);
+  check("…and › from there goes to the branch, not the dropped look", (await tiles()) === branched);
+
+  // Forget it: a full restart — no back, and a new session.
+  const starts = async () => Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'session.start' and version = 'alpha'", args: [ownerId] })).rows[0].n);
+  const startsBefore = await starts();
+  await owner.getByTestId("alpha-new").click();
+  await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
+  await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+  await sleep(200);
+  const afterForget = await state();
+  check("alpha-12: after Forget it there is no back, and no forward — round 1 of a fresh session", !afterForget.back && !afterForget.fwd);
+  check("alpha-12: …logged as a new session.start", (await starts()) === startsBefore + 1, `${startsBefore} → ${await starts()}`);
+  await both3("a12-4-after-forget");
 }
 
 /* ---------------------------------------------------------------- *

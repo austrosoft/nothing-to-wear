@@ -119,7 +119,8 @@ export async function POST(request: Request) {
        * so /admin compares the two stylists on one table. Counts only.
        */
       const session = body.session ? { ...body.session, version: "alpha" as const } : undefined;
-      if (body.action === "spread" && !body.further) {
+      // "Forget it" is a full restart (alpha-12): a new session, not a round.
+      if (body.action === "spread" && (!body.further || body.move === "new")) {
         await recordStylistEvent(accountId, session, "session.start");
       } else {
         await recordStylistEvent(accountId, session, "round.reaction", {

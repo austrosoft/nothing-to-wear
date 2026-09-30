@@ -91,6 +91,44 @@ export default function AlphaStylist({
    * on screen — a new look, a save or a new brief clears it.
    */
   const [undo, setUndo] = useState<Record<string, { piece: AlphaPiece; wasYours: boolean }[]>>({});
+
+  /*
+   * BACK AND FORWARD THROUGH ONE BRIEF (alpha-12). Dominik: "what happens if I
+   * look at it and I'm like, no, I wanted the previous thing, actually...
+   * maybe just back, back, back." Browser-style: every screen a model call (or
+   * Explore) lands her on is an entry holding EVERYTHING she saw — so ‹ and ›
+   * restore it exactly, instantly, with no model call. Her edits on a screen
+   * (a swap, a keep, a removal, the card she picked) are written into that
+   * entry in place; only a new model call or Explore from a past entry drops
+   * the entries ahead of it. "Forget it" and Start over clear it all; a save
+   * keeps it. In-app only — the OS back gesture belongs to the layers.
+   */
+  type Entry = {
+    stage: "spread" | "board";
+    spread: AlphaLook[];
+    picked: number | null;
+    look: AlphaLook | null;
+    memory: MemoryEntry[];
+    yours: string[];
+    undo: Record<string, { piece: AlphaPiece; wasYours: boolean }[]>;
+    shortfall: string | null;
+    wearGaps: OutfitSlot[];
+    explored: boolean;
+  };
+  const history = useRef<(Entry | null)[]>([]);
+  const [at, setAt] = useState(-1);
+  const [historyLength, setHistoryLength] = useState(0);
+  /** A new screen from a model call: drop what was ahead, add a slot for it. */
+  function branch(fresh = false) {
+    history.current = fresh ? [null] : [...history.current.slice(0, at + 1), null];
+    setAt(history.current.length - 1);
+    setHistoryLength(history.current.length);
+  }
+  function clearHistory() {
+    history.current = [];
+    setAt(-1);
+    setHistoryLength(0);
+  }
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -104,8 +142,32 @@ export default function AlphaStylist({
   /* Explored from THIS spread already? Coming back to the three and exploring
      again is no model call, so it is not another round on /admin. */
   const explored = useRef(false);
-  const started = useRef(0);
   const [wearGaps, setWearGaps] = useState<OutfitSlot[]>([]);
+
+  // Whatever is on screen IS the current entry: edits land in it in place.
+  useEffect(() => {
+    if (at < 0 || (stage !== "spread" && stage !== "board")) return;
+    history.current[at] = { stage, spread, picked, look, memory, yours, undo, shortfall, wearGaps, explored: explored.current };
+  });
+  function go(to: number) {
+    const entry = history.current[to];
+    if (!entry || busy) return;
+    setStage(entry.stage);
+    setSpread(entry.spread);
+    setPicked(entry.picked);
+    setLook(entry.look);
+    setMemory(entry.memory);
+    setYours(entry.yours);
+    setUndo(entry.undo);
+    setShortfall(entry.shortfall);
+    setWearGaps(entry.wearGaps);
+    setNotice(null);
+    setSheet("none");
+    explored.current = entry.explored;
+    setAt(to);
+    toTop();
+  }
+  const started = useRef(0);
 
   /*
    * MEASUREMENT, in Builder 2's stylist_events, tagged "alpha": one session
@@ -198,7 +260,8 @@ export default function AlphaStylist({
         shown: shown.current,
         further,
         move,
-        session: sess(round + 1),
+        // "Forget it" is round 1 of a fresh session (alpha-12).
+        session: sess(move === "new" ? 1 : round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
       if (answer.estimates) setLastMs(answer.estimates);
@@ -214,8 +277,9 @@ export default function AlphaStylist({
       setSpread(answer.looks);
       setPicked(null);
       explored.current = false;
-      setRound((r) => r + 1);
+      setRound((r) => (move === "new" ? 1 : r + 1));
       setStage("spread");
+      branch(move === "new");
       toTop();
     } catch (err) {
       fail(err);
@@ -251,6 +315,7 @@ export default function AlphaStylist({
         shown.current = [...shown.current, lookSignature(next.pieces)];
         setLook({ ...next, level: look.level });
         setUndo({});
+        branch();
         setRound((r) => r + 1);
         toTop();
       } else {
@@ -303,6 +368,7 @@ export default function AlphaStylist({
     setLook(null);
     setYours([]);
     setUndo({});
+    clearHistory();
     setRound(0);
     setShortfall(null);
     setNotice(null);
@@ -474,6 +540,8 @@ export default function AlphaStylist({
     <TopRow
       title={feeling.trim() || [...today, todayOther.trim()].filter(Boolean).join(", ")}
       onStartOver={startOver}
+      onBack={at > 0 && !busy ? () => go(at - 1) : null}
+      onForward={at >= 0 && at < historyLength - 1 && !busy ? () => go(at + 1) : null}
     />
   );
   const memoryRow = (
@@ -556,6 +624,11 @@ export default function AlphaStylist({
                   onClick={() => {
                     setLook(l);
                     setUndo({});
+                    // The three remember they were explored, so coming back
+                    // and exploring again is not counted as another round.
+                    const here = history.current[at];
+                    if (here) history.current[at] = { ...here, explored: true };
+                    branch();
                     if (!explored.current) setRound((r) => r + 1);
                     explored.current = true;
                     setStage("board");
@@ -655,9 +728,16 @@ export default function AlphaStylist({
               data-testid="alpha-back-to-three"
               disabled={Boolean(busy)}
               onClick={() => {
-                setSheet("none");
-                setStage("spread");
-                toTop();
+                // The same move as ‹ when the three are one step back; from a
+                // later round it finds the three this look came from.
+                let to = at - 1;
+                while (to >= 0 && history.current[to]?.stage !== "spread") to--;
+                if (to >= 0) go(to);
+                else {
+                  setSheet("none");
+                  setStage("spread");
+                  toTop();
+                }
               }}
               className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70"
             >
@@ -874,6 +954,9 @@ export default function AlphaStylist({
              */
             const mem = entries;
             setMemory(mem);
+            // A full restart: the old session ends here and a new one starts.
+            abandon();
+            started.current = now();
             void askSpread(true, mem, "new");
           }}
         />
@@ -922,7 +1005,15 @@ export default function AlphaStylist({
 
   /* ---------------------------- 8 · saved ---------------------------- */
   if (stage === "saved" && look && saved) {
-    return <Saved look={look} saved={saved} rounds={Math.max(1, round)} onDone={startOver} />;
+    return (
+      <Saved
+        look={look}
+        saved={saved}
+        rounds={Math.max(1, round)}
+        onDone={startOver}
+        onBack={at >= 0 ? () => go(at) : null}
+      />
+    );
   }
 
   return null;
@@ -938,14 +1029,33 @@ export default function AlphaStylist({
  * value from." Rounds are still counted — stylist_events and /admin — just not
  * drawn. The empty span keeps the title centred against Start over.
  */
-function TopRow({ title, onStartOver }: { title: string; onStartOver: () => void }) {
+function TopRow({
+  title,
+  onStartOver,
+  onBack,
+  onForward,
+}: {
+  title: string;
+  onStartOver: () => void;
+  /** Null = nothing that way: the arrow stays, greyed (never hidden). */
+  onBack: (() => void) | null;
+  onForward: (() => void) | null;
+}) {
+  const arrow = "tap grid w-11 place-items-center rounded-full text-[22px] leading-none text-muted active:bg-sunk disabled:opacity-30";
   return (
     <div className="flex min-h-11 items-center gap-2">
-      <button type="button" onClick={onStartOver} className="tap -ml-1 w-20 px-1 text-left text-[13px] font-medium text-accent active:opacity-70">
+      <button type="button" onClick={onStartOver} className="tap -ml-1 w-[88px] px-1 text-left text-[13px] font-medium text-accent active:opacity-70">
         Start over
       </button>
       <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">{title}</p>
-      <span className="w-20" aria-hidden />
+      <div className="-mr-1.5 flex w-[88px] justify-end">
+        <button type="button" aria-label="Back" data-testid="alpha-history-back" disabled={!onBack} onClick={onBack ?? undefined} className={arrow}>
+          ‹
+        </button>
+        <button type="button" aria-label="Forward" data-testid="alpha-history-forward" disabled={!onForward} onClick={onForward ?? undefined} className={arrow}>
+          ›
+        </button>
+      </div>
     </div>
   );
 }
@@ -1757,11 +1867,14 @@ function Saved({
   saved,
   rounds,
   onDone,
+  onBack,
 }: {
   look: AlphaLook;
   saved: { id: string; seconds: number };
   rounds: number;
   onDone: () => void;
+  /** Saving keeps the history (alpha-12): she may save, then go back to look. */
+  onBack: (() => void) | null;
 }) {
   const [what, setWhat] = useState<string | null>(null);
   const [worn, setWorn] = useState<"idle" | "busy" | "done">("idle");
@@ -1775,6 +1888,11 @@ function Saved({
   return (
     <div className="space-y-3" data-testid="alpha-saved">
       <div className="flex min-h-11 items-center gap-2">
+        {onBack && (
+          <button type="button" aria-label="Back to the look" data-testid="alpha-saved-back" onClick={onBack} className="tap -ml-2 grid w-11 place-items-center text-[22px] leading-none text-muted active:opacity-70">
+            ‹
+          </button>
+        )}
         <p className="flex-1 text-[15px] font-semibold">Saved</p>
         <button type="button" onClick={onDone} className="tap px-1 text-[13px] font-medium text-accent active:opacity-70">
           New outfit
