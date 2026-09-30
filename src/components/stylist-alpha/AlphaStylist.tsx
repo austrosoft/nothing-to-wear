@@ -575,16 +575,17 @@ export default function AlphaStylist({
        no_category entries in memory. Forget the "No bags" chip and the empty
        tile goes with it; there is no second copy to fall out of step. */
     const removed = [...slotsRemoved(memory)].filter((slot) => !look.pieces.some((p) => p.slot === slot));
-    const undoSwap = (current: AlphaPiece) => {
+    /** One step back — or, with `toStylist`, all the way to the stylist's pick. */
+    const undoSwap = (current: AlphaPiece, toStylist = false) => {
       const stack = undo[current.itemId];
-      const last = stack?.at(-1);
+      const last = toStylist ? stack?.[0] : stack?.at(-1);
       if (!last) return;
       setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === current.itemId ? last.piece : p)) });
       // The piece going back is hers only if it was hers before the swap.
       setYours([...yours.filter((id) => id !== current.itemId), ...(last.wasYours ? [last.piece.itemId] : [])]);
       setUndo((u) => {
         const rest = without(u, current.itemId);
-        return stack.length > 1 ? { ...rest, [last.piece.itemId]: stack.slice(0, -1) } : rest;
+        return !toStylist && stack.length > 1 ? { ...rest, [last.piece.itemId]: stack.slice(0, -1) } : rest;
       });
       setSheet("none");
     };
@@ -785,9 +786,14 @@ export default function AlphaStylist({
             memory={memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add))}
             look={look}
             onClose={() => setSheet("none")}
-            onPick={(piece) => {
-              // Putting one back LIFTS the constraint: the slot is hers again.
-              setMemory(memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add)));
+            onPick={(piece, liftNo) => {
+              // Putting one back LIFTS the constraint: the slot is hers again —
+              // and a piece she had said "Not this" to is her changing her mind.
+              setMemory(
+                memory.filter(
+                  (m) => !(m.kind === "no_category" && m.value === sheet.add) && !(liftNo && m.kind === "reject" && m.value === piece.itemId),
+                ),
+              );
               setLook({ ...look, pieces: [...look.pieces, piece] });
               setYours([...yours, piece.itemId]);
               setSheet("none");
@@ -848,10 +854,12 @@ export default function AlphaStylist({
               setMemory(memory.filter((m) => !(m.kind === "keep" && m.value === sheet.piece.itemId)));
               setSheet("none");
             }}
-            onSwap={(next) => {
+            onSwap={(next, liftNo) => {
               // In place, no model call. Hers from now on: counted on save as
               // not ours, and the why line gives way.
               const from = sheet.piece;
+              // Picking a piece she said "Not this" to is her changing her mind.
+              if (liftNo) setMemory((mem) => mem.filter((m) => !(m.kind === "reject" && m.value === next.itemId)));
               setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === from.itemId ? next : p)) });
               setYours([...yours.filter((id) => id !== from.itemId), next.itemId]);
               setUndo((u) => ({
@@ -864,6 +872,8 @@ export default function AlphaStylist({
             onRemove={look.pieces.length > 1 ? () => removePiece(sheet.piece) : null}
             putBack={undo[sheet.piece.itemId]?.at(-1)?.piece ?? null}
             onPutBack={() => undoSwap(sheet.piece)}
+            stylistPick={(undo[sheet.piece.itemId]?.length ?? 0) >= 2 ? undo[sheet.piece.itemId][0].piece : null}
+            onBackToPick={() => undoSwap(sheet.piece, true)}
             onFail={fail}
           />
         )}
@@ -1079,7 +1089,7 @@ function AddSheet({
   memory: MemoryEntry[];
   look: AlphaLook;
   onClose: () => void;
-  onPick: (piece: AlphaPiece) => void;
+  onPick: (piece: AlphaPiece, liftNo?: boolean) => void;
   onFail: (err: unknown) => void;
 }) {
   const options = useSwaps(slot, wear, memory, look, 9, onFail);
@@ -1104,6 +1114,7 @@ function AddSheet({
         ) : (
           <p className="text-[13px] text-muted">Nothing of yours goes here under what you&apos;ve said so far.</p>
         )}
+        <SeeAll target={slot} wear={wear} memory={memory} look={look} onPick={onPick} onFail={onFail} />
       </div>
     </Sheet>
   );
@@ -1325,6 +1336,8 @@ function PieceSheet({
   onRemove,
   putBack,
   onPutBack,
+  stylistPick,
+  onBackToPick,
   onFail,
 }: {
   piece: AlphaPiece;
@@ -1335,12 +1348,16 @@ function PieceSheet({
   onClose: () => void;
   onRemember: (entries: MemoryEntry[]) => void;
   onUnkeep: () => void;
-  onSwap: (next: AlphaPiece) => void;
+  /** `liftNo`: she picked a piece she had said "Not this" to — lift that no. */
+  onSwap: (next: AlphaPiece, liftNo?: boolean) => void;
   /** Null when this is the last piece: a look cannot be emptied. */
   onRemove: (() => void) | null;
   /** alpha-09: the piece this one replaced, if she swapped it in. */
   putBack: AlphaPiece | null;
   onPutBack: () => void;
+  /** The piece the stylist put in this slot, once she is 2+ swaps from it. */
+  stylistPick: AlphaPiece | null;
+  onBackToPick: () => void;
   onFail: (err: unknown) => void;
 }) {
   const swaps = useSwaps(piece, wear, memory, look, 6, onFail);
@@ -1376,6 +1393,16 @@ function PieceSheet({
             <span className="text-[14px] font-semibold">↶ Put back {putBack.name}</span>
           </button>
         )}
+        {stylistPick && (
+          <button
+            type="button"
+            data-testid="alpha-back-to-pick"
+            onClick={onBackToPick}
+            className="tap flex w-full items-center gap-2 rounded-xl border border-edge px-3 text-left active:opacity-70"
+          >
+            <span className="text-[14px] font-semibold">↶ Back to the stylist&apos;s pick ({stylistPick.name})</span>
+          </button>
+        )}
         <div data-testid="alpha-swap-for">
           <p className="label">Swap for one of yours</p>
           {swaps === null ? (
@@ -1395,6 +1422,7 @@ function PieceSheet({
           ) : (
             <p className="text-[13px] text-muted">Nothing else in your closet goes in this slot.</p>
           )}
+          <SeeAll target={piece} wear={wear} memory={memory} look={look} onPick={onSwap} onFail={onFail} />
         </div>
 
         {/* Take it out, and keep it out (alpha-07): "you generated a purse, but
@@ -1436,6 +1464,176 @@ function PieceSheet({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/* --------------------------- 5b · see all your <slot> --------------------------- */
+
+type ClosetPiece = AlphaPiece & { notThis: boolean; inLook: boolean };
+
+/**
+ * "You only show 6. But what if I want to look through my entire closet"
+ * (alpha-09). A quiet row after the six, and behind it a full-screen layer of
+ * every garment for the slot. A layer, not a route — like LongText — so the
+ * back gesture closes it and nothing else on the board is lost.
+ */
+function SeeAll({
+  target,
+  wear,
+  memory,
+  look,
+  onPick,
+  onFail,
+}: {
+  target: AlphaPiece | OutfitSlot;
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  look: AlphaLook;
+  onPick: (piece: AlphaPiece, liftNo?: boolean) => void;
+  onFail: (err: unknown) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<{ pieces: ClosetPiece[]; hiddenByWear: number } | null>(null);
+  const body = useRef({
+    action: "closet",
+    wear,
+    memory,
+    ...(typeof target === "string" ? { slot: target } : { itemId: target.itemId }),
+    look: look.pieces.map((p) => p.itemId),
+  });
+  const failRef = useRef(onFail);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/stylist-alpha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body.current) })
+      .then(async (r) => {
+        const payload = await r.json().catch(() => null);
+        if (!payload?.ok) throw new AlphaError(`status ${r.status}`);
+        if (live) setData(payload.data);
+      })
+      .catch((err) => {
+        if (live) failRef.current(err);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const slot = typeof target === "string" ? target : target.slot;
+  const noun = slot === "jewelry" ? "jewellery" : plural(slot);
+  if (!data || !data.pieces.length) return null;
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="alpha-see-all"
+        onClick={() => setOpen(true)}
+        className="tap mt-2 flex w-full items-center justify-between rounded-xl px-1 text-left text-[13px] font-medium text-accent active:opacity-70"
+      >
+        <span>
+          See all your {noun} ({data.pieces.length})
+        </span>
+        <span aria-hidden>›</span>
+      </button>
+      {open && (
+        <SeeAllLayer
+          noun={noun}
+          wear={wear}
+          data={data}
+          onClose={() => setOpen(false)}
+          onPick={(p) => onPick(p, p.notThis)}
+        />
+      )}
+    </>
+  );
+}
+
+function SeeAllLayer({
+  noun,
+  wear,
+  data,
+  onClose,
+  onPick,
+}: {
+  noun: string;
+  wear: WearChoice;
+  data: { pieces: ClosetPiece[]; hiddenByWear: number };
+  onClose: () => void;
+  onPick: (piece: ClosetPiece) => void;
+}) {
+  const [q, setQ] = useState("");
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    // Back — gesture or chevron — closes the layer, not the look.
+    window.history.pushState({ seeAll: true }, "");
+    const onPop = () => closeRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? data.pieces.filter((p) => `${p.name} ${p.subcategory ?? ""} ${p.colour ?? ""}`.toLowerCase().includes(needle))
+    : data.pieces;
+  const title = `Your ${noun}`;
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-canvas" role="dialog" aria-label={title} data-testid="alpha-see-all-layer">
+      <div className="flex h-[52px] shrink-0 items-center gap-1 border-b border-edge px-2">
+        <button
+          type="button"
+          aria-label="Back"
+          data-testid="alpha-see-all-back"
+          onClick={() => window.history.back()}
+          className="tap grid min-w-11 place-items-center text-[22px] text-accent active:opacity-70"
+        >
+          ‹
+        </button>
+        <p className="text-[17px] font-semibold">{title}</p>
+      </div>
+      <div className="shrink-0 px-4 py-2">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={`Search your ${noun}`}
+          data-testid="alpha-see-all-search"
+          className="w-full rounded-xl border border-edge bg-surface px-3 py-2.5"
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4" style={{ paddingBottom: "calc(max(env(safe-area-inset-bottom), 1.25rem) + 1.25rem)" }}>
+        {shown.length ? (
+          <div className="grid grid-cols-2 gap-3">
+            {shown.map((p) => (
+              <button
+                key={p.itemId}
+                type="button"
+                data-testid="alpha-see-all-piece"
+                disabled={p.inLook}
+                onClick={() => {
+                  onPick(p);
+                  window.history.back();
+                }}
+                className="text-left active:opacity-70 disabled:active:opacity-100"
+              >
+                <Tile piece={p} big dropped={p.notThis || p.inLook} />
+                {p.inLook ? (
+                  <span className="mt-0.5 block text-[11px] font-medium text-muted">In this look</span>
+                ) : p.notThis ? (
+                  <span className="mt-0.5 block text-[11px] font-medium text-muted">You said not this</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="py-6 text-center text-[13px] text-muted">Nothing called that in your {noun}.</p>
+        )}
+        {data.hiddenByWear > 0 && (
+          <p className="pt-4 text-center text-[12px] text-muted" data-testid="alpha-see-all-hidden">
+            {data.hiddenByWear} hidden by the For: {WEAR_CHOICE_LABELS[wear]} filter
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 

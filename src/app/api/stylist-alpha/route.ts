@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ok, fail, handleError } from "@/lib/api";
 import { currentAccountId } from "@/lib/accounts";
 import { spendModelCall } from "@/lib/ai/budget";
-import { alphaSuggest, swapCandidates } from "@/lib/ai/stylist-alpha";
+import { alphaSuggest, slotCloset, swapCandidates } from "@/lib/ai/stylist-alpha";
 import {
   NUDGES,
   REASONS,
@@ -81,6 +81,14 @@ const Body = z.discriminatedUnion("action", [
     session: StylistSessionSchema.optional(),
   }),
   z.object({ action: z.literal("swap"), session: StylistSessionSchema.optional() }),
+  z.object({
+    action: z.literal("closet"),
+    wear: Wear,
+    memory: Memory,
+    itemId: Id.optional(),
+    slot: z.enum([...OUTFIT_SLOTS]).optional(),
+    look: z.array(Id).max(12),
+  }),
   z.object({ action: z.literal("remove"), slot: z.enum([...OUTFIT_SLOTS]), session: StylistSessionSchema.optional() }),
   z.object({
     action: z.literal("delight"),
@@ -134,6 +142,10 @@ export async function POST(request: Request) {
       });
       await recordStylistEvent(accountId, session, "round.shown", { looks: answer.looks.length });
       return ok(answer);
+    }
+
+    if (body.action === "closet") {
+      return ok(await slotCloset(body));
     }
 
     if (body.action === "swaps") {

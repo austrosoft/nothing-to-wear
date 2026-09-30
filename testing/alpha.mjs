@@ -100,6 +100,7 @@ function catalogueOf(text) {
   return items;
 }
 let alphaCall = 0;
+const WHY = "The soft knit keeps the skirt from reading too formal, and the boots ground it for a long day.";
 /** alpha-04: make the next Adjust answer ignore the anchor once, so the
  *  server's "mostly the same" check has something to refuse. */
 let adjustFarOnce = false;
@@ -113,6 +114,11 @@ function answer(body) {
   const bottoms = cat.filter((i) => i.category === "bottom");
   const shoes = cat.filter((i) => i.category === "shoes");
   const pc = (i) => ({ itemId: i.id, slot: i.category, styleNote: null });
+  // alpha-10: realistic notes, so the How to wear it list has something to say.
+  const NOTES = { top: "Tucked in at the front, sleeves pushed up", bottom: "Cuffed once at the ankle", outerwear: "Worn open" };
+  const pn = (i) => ({ ...pc(i), styleNote: NOTES[i.category] ?? null });
+  const bags = cat.filter((i) => i.category === "bag");
+  const coats = cat.filter((i) => i.category === "outerwear");
   if (!/DELIGHTFUL/.test(system)) {
     return { shortfall: null, outfits: [{ name: "Stub Navy Denim", rationale: "Stub.", pieces: [pc(tops[0]), pc(bottoms[0])] }] };
   }
@@ -122,13 +128,16 @@ function answer(body) {
   const look = (n, level) => ({
     ...(level ? { level } : {}),
     name: `Stub Look ${alphaCall}-${n}`,
-    why: "Stub why.",
+    why: WHY,
     gaveWay: null,
     pieces: [
-      pc(keptTop ?? tops[(alphaCall + n) % tops.length]),
-      pc(bottoms[(alphaCall * 3 + n) % bottoms.length]),
+      pn(keptTop ?? tops[(alphaCall + n) % tops.length]),
+      pn(bottoms[(alphaCall * 3 + n) % bottoms.length]),
       // alpha-07: a removed slot is absent from the catalogue, so no shoes.
       ...(shoes.length ? [pc(shoes[(n + alphaCall) % shoes.length])] : []),
+      // alpha-09/10: only once the test seeds them, late.
+      ...(coats.length ? [pn(coats[0])] : []),
+      ...(bags.length ? [pc(bags[(n + alphaCall) % bags.length])] : []),
     ],
   });
   if (!tops.length || !bottoms.length) return { shortfall: null, looks: [] };
@@ -140,7 +149,7 @@ function answer(body) {
     if (adjustFarOnce) {
       adjustFarOnce = false;
       const far = (list) => list.find((i) => !base.includes(i.id)) ?? list[0];
-      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
+      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, why: WHY, gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
     }
     // Near: the anchor with the shoes changed.
     const byIdCat = new Map(cat.map((i) => [i.id, i]));
@@ -150,9 +159,9 @@ function answer(body) {
     if (!shoe) {
       const other = bottoms.find((b) => !base.includes(b.id));
       const keptNoBottom = kept.filter((i) => i.category !== "bottom" || !other);
-      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
+      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: WHY, gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
     }
-    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
+    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: WHY, gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
   }
   return { shortfall: null, looks: [look(0)] };
 }
@@ -1046,6 +1055,115 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   check("alpha-07: each removal is a look.remove event (counts only)", removes === 4, `${removes}`);
   await owner.getByRole("button", { name: "New outfit" }).click();
   await owner.reload({ waitUntil: "networkidle" });
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-09 (amended): back to the stylist's pick, and See all your bags.
+ * Eight bags — two of them Not for work — so the six are not everything.
+ * ---------------------------------------------------------------- */
+{
+  const BAGS = ["Black tote", "Brown tote", "Tan crossbody", "Navy backpack", "Beige bucket bag", "Green satchel", "Red clutch", "Silver clutch"];
+  const bagIds = [];
+  for (const name of BAGS) {
+    const r = JSON.parse((await api(owner, "/api/items", { name, category: "bag" })).text);
+    bagIds.push(r.data.id);
+  }
+  await api(owner, "/api/items/wear-type", { ids: bagIds.slice(6), wearType: "non_work" });
+
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  // Not "Sharp": the fallback section below toggles that one on.
+  await owner.getByRole("button", { name: "Cute", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await owner.getByTestId("alpha-spread-look").first().locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  const names = async () => owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText));
+  const bagIdx = async () => (await names()).findIndex((t) => /tote|crossbody|backpack|bucket|satchel|clutch/i.test(t));
+  const bagName = async () => (await names())[await bagIdx()].replace(/⇄|yours|✓/g, "").trim();
+  const stylistsBag = await bagName();
+
+  // The six, then "See all your bags (N)".
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.getByTestId("alpha-see-all").waitFor({ timeout: 10000 });
+  await sleep(300);
+  check("alpha-09: the piece sheet ends the six with 'See all your bags (8)'", /See all your bags \(8\)/.test(await owner.getByTestId("alpha-see-all").innerText()), await owner.getByTestId("alpha-see-all").innerText());
+  await both3("a09-5-see-all-row");
+  await owner.getByTestId("alpha-see-all").click();
+  await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
+  await sleep(300);
+  const all = await owner.getByTestId("alpha-see-all-piece").allInnerTexts();
+  check(
+    "alpha-09: See all is a full-screen layer — every bag, the one in the look marked and not tappable",
+    all.length === 8 && (await owner.locator('[data-testid="alpha-see-all-piece"]:disabled').count()) === 1 && /In this look/.test(all.join(" ")) &&
+      /Your bags/.test(await owner.getByTestId("alpha-see-all-layer").innerText()),
+    `${all.length} bags`,
+  );
+  await both3("a09-6-see-all-layer");
+  await owner.getByTestId("alpha-see-all-search").fill("clutch");
+  await sleep(200);
+  check("alpha-09: typing filters as she types", (await owner.getByTestId("alpha-see-all-piece").count()) === 2);
+  await both3("a09-7-see-all-search");
+  // Back closes the LAYER, not the look (history, like LongText).
+  await owner.goBack();
+  await sleep(300);
+  check("alpha-09: back closes the layer and leaves the look", (await owner.getByTestId("alpha-see-all-layer").count()) === 0 && (await owner.getByTestId("alpha-piece").count()) > 0);
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+
+  // A pick from See all goes through the swap path: onto the undo stack. Twice.
+  const beforeCalls = upstream.length;
+  for (const want of ["Silver clutch", "Green satchel"]) {
+    await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+    await owner.getByTestId("alpha-see-all").click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
+    await owner.locator('[data-testid="alpha-see-all-piece"]', { hasText: want }).click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    await sleep(300);
+  }
+  check(
+    "alpha-09: a pick from See all swaps in place, lands on the undo stack, and calls no model",
+    (await bagName()) === "Green satchel" && (await owner.getByTestId("alpha-undo").count()) === 1 && upstream.length === beforeCalls &&
+      (await owner.getByTestId("alpha-see-all-layer").count()) === 0,
+    await bagName(),
+  );
+  // Two swaps from the stylist's pick: both lines in the sheet.
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.getByTestId("alpha-back-to-pick").waitFor({ timeout: 5000 });
+  await sleep(300);
+  check(
+    "alpha-09: two swaps in, the sheet offers Put back <previous> AND Back to the stylist's pick",
+    (await owner.getByTestId("alpha-put-back").innerText()).includes("Put back Silver clutch") &&
+      (await owner.getByTestId("alpha-back-to-pick").innerText()).includes(`Back to the stylist's pick (${stylistsBag})`),
+  );
+  await both3("a09-8-two-put-backs");
+  await owner.getByTestId("alpha-back-to-pick").click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  check("alpha-09: Back to the stylist's pick restores it in one tap and clears the stack", (await bagName()) === stylistsBag && (await owner.getByTestId("alpha-undo").count()) === 0);
+  // One swap only: a single line (the two would be the same piece).
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.getByTestId("alpha-put-back").waitFor({ timeout: 5000 });
+  check("alpha-09: one swap in, only Put back shows", (await owner.getByTestId("alpha-back-to-pick").count()) === 0);
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+
+  // The For filter stays hard: Not-for-work bags are counted, never listed.
+  const work = JSON.parse((await api(owner, "/api/stylist-alpha", { action: "closet", wear: "work", memory: [], slot: "bag", look: [] })).text).data;
+  const anyMem = JSON.parse(
+    (await api(owner, "/api/stylist-alpha", { action: "closet", wear: "any", memory: [{ kind: "reject", value: bagIds[0], label: "Not: Black tote" }], slot: "bag", look: [] })).text,
+  ).data;
+  check(
+    "alpha-09: See all under For: Work lists 6 and counts 2 hidden; a 'Not this' bag is listed but flagged",
+    work.pieces.length === 6 && work.hiddenByWear === 2 && work.pieces.every((p) => !/clutch/i.test(p.name) || !/Red|Silver/.test(p.name)) &&
+      anyMem.pieces.length === 8 && anyMem.pieces.find((p) => p.itemId === bagIds[0])?.notThis === true,
+    `work ${work.pieces.length}+${work.hiddenByWear} hidden`,
+  );
 }
 
 /* ---------------------------------------------------------------- *
