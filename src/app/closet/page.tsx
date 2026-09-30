@@ -1,5 +1,7 @@
 import Link from "next/link";
 import ItemCard from "@/components/ItemCard";
+import ClosetScroll from "@/components/ClosetScroll";
+import { closetQuery } from "@/lib/closet-return";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { currentClosetName } from "@/components/ClosetSwitch";
 import PendingWatcher from "@/components/PendingWatcher";
@@ -50,6 +52,7 @@ export default async function ClosetPage({ searchParams }: Props) {
    */
   const stateFilter = state === "unseen" ? state : undefined;
   const active = CATEGORIES.includes(category as Category) ? (category as Category) : undefined;
+  const from = closetQuery({ q, category: active, wear, state: stateFilter });
 
   const [all, counts, progress, wearCounts] = await Promise.all([
     listItems({
@@ -211,10 +214,11 @@ export default async function ClosetPage({ searchParams }: Props) {
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {items.map((item) => (
-              <ItemCard key={item.id} item={item} />
+              <ItemCard key={item.id} item={item} from={from} />
             ))}
           </div>
         )}
+        <ClosetScroll />
       </Screen>
     </Selecting>
   );

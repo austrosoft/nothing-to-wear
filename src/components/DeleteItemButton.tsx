@@ -8,7 +8,16 @@ import { useRouter } from "next/navigation";
  * Lives in the header, deliberately at the opposite end of the screen from the
  * save button. Deleting a garment is rare and irreversible; saving is neither.
  */
-export default function DeleteItemButton({ id, name }: { id: string; name: string }) {
+export default function DeleteItemButton({
+  id,
+  name,
+  returnTo = "/closet",
+}: {
+  id: string;
+  name: string;
+  /** The closet as she left it — search and filters kept. */
+  returnTo?: string;
+}) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -21,7 +30,7 @@ export default function DeleteItemButton({ id, name }: { id: string; name: strin
       const response = await fetch(`/api/items/${id}`, { method: "DELETE" });
       const payload = await response.json();
       if (!payload.ok) throw new Error(payload.error);
-      router.push("/closet");
+      router.push(returnTo);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete this piece.");

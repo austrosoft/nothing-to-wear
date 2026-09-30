@@ -8,6 +8,7 @@ import { getItem } from "@/lib/items/repo";
 import { currentClosetName } from "@/components/ClosetSwitch";
 import { isAIConfigured } from "@/lib/ai/client";
 import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
+import { closetHref } from "@/lib/closet-return";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,15 @@ export const dynamic = "force-dynamic";
  * Photo, then the form, then a save button that follows you down it. Delete
  * sits in the header — available, but nowhere near the thing you tap often.
  */
-export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ItemPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
+}) {
   const { id } = await params;
+  const back = closetHref((await searchParams).from);
   const item = await getItem(id);
 
   /*
@@ -37,14 +45,14 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     const closet = await currentClosetName();
     return (
       <>
-        <PageHeader title="Not here" back={{ href: "/closet" }} />
+        <PageHeader title="Not here" back={{ href: back }} />
         <Screen>
           <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
             <p className="text-[15px] font-medium">This piece isn&apos;t in {closet}.</p>
             <p className="text-[13px] leading-snug text-muted">
               It may have been deleted, or it may belong to your other closet.
             </p>
-            <Link href="/closet" className="btn-primary mt-1">
+            <Link href={back} className="btn-primary mt-1">
               Back to the closet
             </Link>
           </div>
@@ -68,8 +76,8 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       <PageHeader
         title={item.name}
         subtitle={subtitle}
-        back={{ href: "/closet", label: "Back to closet" }}
-        action={<DeleteItemButton id={item.id} name={item.name} />}
+        back={{ href: back, label: "Back to closet" }}
+        action={<DeleteItemButton id={item.id} name={item.name} returnTo={back} />}
       />
 
       <Screen>

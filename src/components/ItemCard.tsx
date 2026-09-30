@@ -10,8 +10,11 @@ import type { Item } from "@/lib/items/repo";
 export default function ItemCard({
   item,
   select,
+  from,
 }: {
   item: Item;
+  /** The closet's query (search, filters), so the garment's back chevron returns to it. */
+  from?: string;
   /**
    * The closet's Select mode. The card becomes a toggle rather than a link —
    * a tap that opened the garment while she was picking forty of them would
@@ -40,7 +43,7 @@ export default function ItemCard({
 
   return (
     <Link
-      href={`/closet/${item.id}`}
+      href={from ? `/closet/${item.id}?from=${encodeURIComponent(from)}` : `/closet/${item.id}`}
       className="card block overflow-hidden active:opacity-70"
     >
       {body}
