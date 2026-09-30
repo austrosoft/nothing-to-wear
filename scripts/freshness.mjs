@@ -26,6 +26,7 @@
  */
 import fs from "node:fs";
 import { chromium, devices } from "playwright";
+import { signIn } from "../testing/session.mjs";
 
 const BASE = (process.argv[2] ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 const PASSWORD = process.argv[3];
@@ -65,6 +66,17 @@ if (PASSWORD) {
     page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 }),
     page.click('button[type="submit"]'),
   ]);
+} else {
+  // One closet per person since accounts: the old shared-password cookie
+  // (`clother_account=test`) signs nobody in. Locally, sign up a fresh test
+  // account like every browser test does (needs CLOTHER_INVITE_CODE on the
+  // server, default "test-invite"). Production still takes the password form.
+  // Its own 430x932 context: only the session cookie is carried over. (At the
+  // default 1280x720 the floating tab bar sits over "Make my closet".)
+  const signup = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  await signIn(await signup.newPage(), BASE, "freshness");
+  await context.addCookies(await signup.cookies());
+  await signup.close();
 }
 
 /** Writes go through the page so they carry its cookies — same as the app's own. */

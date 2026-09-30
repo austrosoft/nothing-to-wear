@@ -21,6 +21,7 @@
  */
 import fs from "node:fs";
 import { chromium, devices } from "playwright";
+import { signIn } from "../testing/session.mjs";
 
 const BASE = (process.argv[2] ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 const PASSWORD = process.argv[3];
@@ -91,6 +92,34 @@ if (PASSWORD) {
     page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 }),
     page.click('button[type="submit"]'),
   ]);
+} else {
+  // One closet per person since accounts: the old shared-password cookie
+  // (`clother_account=test`) signs nobody in. Locally, sign up a fresh test
+  // account like every browser test does (needs CLOTHER_INVITE_CODE on the
+  // server, default "test-invite"). Production still takes the password form.
+  // Its own 430x932 context: only the session cookie is carried over. (At the
+  // default 1280x720 the floating tab bar sits over "Make my closet".)
+  const signup = await browser.newContext({ viewport: { width: 430, height: 932 } });
+  const { email } = await signIn(await signup.newPage(), BASE, "perf");
+  await context.addCookies(await signup.cookies());
+  await signup.close();
+  /*
+   * A fresh account's closet is empty, and an empty closet hides everything
+   * this script exists to measure. PERF_SEED_DIR names the SERVER's data
+   * directory: the account just made gets `seed.ts`'s photo-sized garments.
+   * Local only — never the real data directory.
+   */
+  if (process.env.PERF_SEED_DIR) {
+    const { createClient } = await import("@libsql/client");
+    const { execFileSync } = await import("node:child_process");
+    const db = createClient({ url: `file:${process.env.PERF_SEED_DIR}/clother.db` });
+    const id = (await db.execute({ sql: "select id from accounts where email = ?", args: [email] })).rows[0].id;
+    db.close();
+    execFileSync("npx", ["tsx", "scripts/seed.ts", process.env.PERF_SEED_COUNT ?? "30"], {
+      env: { ...process.env, CLOTHER_DATA_DIR: process.env.PERF_SEED_DIR, CLOTHER_ACCOUNT: String(id) },
+      stdio: "inherit",
+    });
+  }
 }
 
 /** Every <img> intersecting the viewport has decoded. */

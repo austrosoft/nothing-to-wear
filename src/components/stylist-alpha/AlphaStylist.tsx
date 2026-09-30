@@ -1134,9 +1134,9 @@ export default function AlphaStylist({
  * BACK AND FORWARD, TOP LEFT, LIKE A BROWSER (alpha-13). Dominik: "those back
  * and forward buttons aren't very clear... the start over is very heavy...
  * I'd rather just have them go back, back, back... at the top left corner...
- * like browsers do." Two 44px buttons, each a filled circle so it reads as a
- * button and not a glyph, greyed when there is nothing that way (never
- * hidden). Start over is gone: ‹ from the first screen is the ask screen, and
+ * like browsers do." Two 44px buttons; then (alpha-13 d) "not dark or
+ * heavy": light chevrons, no circle, ACCENT when there is somewhere to go and
+ * grey when there is not (never hidden) — colour is what says it is tappable. Start over is gone: ‹ from the first screen is the ask screen, and
  * the request itself is the way to a new brief. No round dots (alpha-11) —
  * rounds are counted in stylist_events and /admin, not drawn.
  */
@@ -1153,17 +1153,25 @@ function TopRow({
   forwardLabel?: string;
 }) {
   const arrow =
-    "grid size-11 shrink-0 place-items-center active:opacity-70 disabled:opacity-35 [&>span]:grid [&>span]:size-9 [&>span]:place-items-center [&>span]:rounded-full [&>span]:bg-sunk [&>span]:text-[22px] [&>span]:leading-none [&>span]:text-ink";
+    "grid size-11 shrink-0 place-items-center text-accent active:opacity-60 disabled:text-muted disabled:opacity-40";
   return (
     <div className="-ml-1 flex min-h-11 items-center gap-1" data-testid="alpha-top-row">
       <button type="button" aria-label="Back" data-testid="alpha-history-back" disabled={!onBack} onClick={onBack ?? undefined} className={arrow}>
-        <span className="pb-0.5">‹</span>
+        <Chevron dir="back" />
       </button>
       <button type="button" aria-label={forwardLabel} data-testid="alpha-history-forward" disabled={!onForward} onClick={onForward ?? undefined} className={arrow}>
-        <span className="pb-0.5">›</span>
+        <Chevron dir="forward" />
       </button>
       <div className="ml-1 flex min-w-0 flex-1">{title}</div>
     </div>
+  );
+}
+
+function Chevron({ dir }: { dir: "back" | "forward" }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+      <path d={dir === "back" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
+    </svg>
   );
 }
 
@@ -1686,6 +1694,8 @@ function PieceSheet({
   const noun = (piece.subcategory || piece.category).toLowerCase();
   const short = piece.name.length > 28 ? noun : piece.name;
   const reject: MemoryEntry = { kind: "reject", value: piece.itemId, label: `Not: ${short}` };
+  const [others, setOthers] = useState<string[]>([]);
+  const otherEntries: MemoryEntry[] = others.map((o) => ({ kind: "note", value: `About the ${short}: ${o}`, label: o.slice(0, 40) }));
   const because: { label: string; entries: MemoryEntry[] }[] = [
     { label: `${noun.endsWith("s") && noun !== "dress" ? "These" : "This"} ${noun}`, entries: [reject] },
     ...(piece.colour
@@ -1736,7 +1746,7 @@ function PieceSheet({
           ) : swaps.length ? (
             <div className="grid grid-cols-3 gap-2">
               {swaps.map((s) => (
-                <button key={s.itemId} type="button" className="text-left active:opacity-70" onClick={() => onSwap(s)}>
+                <button key={s.itemId} type="button" data-testid="alpha-swap-option" className="text-left active:opacity-70" onClick={() => onSwap(s)}>
                   <Tile piece={s} big />
                 </button>
               ))}
@@ -1760,7 +1770,7 @@ function PieceSheet({
             <span className="text-[12px] text-muted">also skipped in More like this</span>
           </button>
         ) : (
-          <p className="text-[12px] text-muted">This is the last piece — swap it, or start over.</p>
+          <p className="text-[12px] text-muted">This is the last piece — swap it, or change what you asked for.</p>
         )}
 
         <button
@@ -1774,15 +1784,62 @@ function PieceSheet({
           <span className="text-[12px] text-muted">every round builds around it</span>
         </button>
 
-        <div>
+        {/*
+          HER OWN REASONS (alpha-13 e). Dominik: an always-there "+ Other",
+          typed on its own screen, as many as she likes, each its own chip
+          she can take back. A suggested chip is still one tap and done; the
+          typed ones wait on the sheet until she commits — with a chip, or
+          with the button that appears once there is one — and ride along
+          either way. Each reaches the model under "In their words", named
+          for the piece, and rejects the piece like every chip here does.
+        */}
+        <div data-testid="alpha-because">
           <p className="label">Not this, because…</p>
           <div className="flex flex-wrap gap-2">
             {because.map((b) => (
-              <button key={b.label} type="button" className="chip active:opacity-70" onClick={() => onRemember(b.entries)}>
+              <button key={b.label} type="button" className="chip active:opacity-70" onClick={() => onRemember([...b.entries, ...otherEntries])}>
                 {b.label}
               </button>
             ))}
+            {others.map((o, i) => (
+              <button
+                key={`${o}-${i}`}
+                type="button"
+                data-testid="alpha-because-other"
+                aria-label={`Take back: ${o}`}
+                onClick={() => setOthers(others.filter((_, j) => j !== i))}
+                className={`chip max-w-full active:opacity-70 ${PICKED_CHIP}`}
+              >
+                <span className="truncate">{o}</span>
+                <span aria-hidden className="ml-1.5 opacity-70">×</span>
+              </button>
+            ))}
+            <ShortText
+              id="alpha-because-other"
+              label={`What's wrong with the ${noun}?`}
+              value=""
+              placeholder="e.g. too shiny for daytime"
+              onChange={(v) => {
+                const said = v.trim().slice(0, 80);
+                if (said && !others.includes(said)) setOthers([...others, said]);
+              }}
+              trigger={(open) => (
+                <button type="button" data-testid="alpha-because-add" onClick={open} className="chip active:opacity-70">
+                  + Other
+                </button>
+              )}
+            />
           </div>
+          {others.length > 0 && (
+            <button
+              type="button"
+              data-testid="alpha-because-go"
+              onClick={() => onRemember([reject, ...otherEntries])}
+              className="btn-primary mt-3 w-full"
+            >
+              Not this {noun} — {others.length === 1 ? "for that reason" : `for those ${others.length} reasons`}
+            </button>
+          )}
         </div>
       </div>
     </Sheet>

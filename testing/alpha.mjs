@@ -563,11 +563,11 @@ const whyBefore = await owner.getByTestId("alpha-why").count();
 // A direct tile tap is the shortcut; "Swap a piece" → Which piece? is walked below.
 await owner.getByTestId("alpha-piece").nth(1).click();
 await owner.getByTestId("alpha-swap-for").waitFor({ timeout: 10000 });
-await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
 await sleep(500);
 
 const piecesBefore = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
-await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+await owner.locator('[data-testid="alpha-swap-option"]').first().click();
 await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
 await sleep(400);
 const piecesAfter = await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText.trim()));
@@ -775,7 +775,7 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   check("alpha-06 B: Swap a piece asks Which piece?, listing the look's pieces", /Which piece\?/.test(whichText) && (await owner.getByTestId("alpha-which-piece").count()) === (await owner.getByTestId("alpha-piece").count()), whichText.replace(/\n/g, " | "));
   await both3("a06b-2-which-piece");
   await owner.getByTestId("alpha-which-piece").nth(1).click();
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
   await sleep(500);
   // The last row must clear the home indicator: at least 40px under it.
   const pad = await owner.evaluate(() => {
@@ -808,8 +808,8 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
 
   // Swap 1.
   await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await sleep(300);
   const first = await topName();
@@ -837,12 +837,12 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
   await owner.getByTestId("alpha-put-back").waitFor({ timeout: 10000 });
   check("alpha-09: the piece sheet offers ↶ Put back <what was there>", (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${original}`));
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
   await sleep(300);
   await both3("a09-4-put-back-sheet");
-  const options = await owner.locator('[data-testid="alpha-swap-for"] button').allInnerTexts();
+  const options = await owner.locator('[data-testid="alpha-swap-option"]').allInnerTexts();
   const pick = options.findIndex((t) => !t.includes(original));
-  await owner.locator('[data-testid="alpha-swap-for"] button').nth(Math.max(0, pick)).click();
+  await owner.locator('[data-testid="alpha-swap-option"]').nth(Math.max(0, pick)).click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await sleep(300);
   const second = await topName();
@@ -871,8 +871,8 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
 
   // A new look clears the history: swap, then More like this.
   await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await owner.getByTestId("alpha-undo").waitFor({ timeout: 5000 });
   await owner.getByTestId("alpha-adjust").click();
@@ -892,7 +892,7 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   // The piece sheet offers Remove, in words.
   await owner.getByTestId("alpha-piece").nth(await shoeTile()).click();
   await owner.getByTestId("alpha-remove").waitFor({ timeout: 10000 });
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 }).catch(() => {});
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 }).catch(() => {});
   await sleep(400);
   check("alpha-07: the piece sheet offers × Remove from look, and says where it carries", /× Remove from look/.test(await owner.getByTestId("alpha-remove").innerText()) && /skipped in More like this/.test(await owner.getByTestId("alpha-remove").innerText()));
   check("…and the old 'No <category> today' chip is gone (one control, one meaning)", !/No \w+ today/.test(await owner.locator('[role="dialog"]').innerText()));
@@ -1091,8 +1091,8 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   // After one swap: the why goes (it may no longer be true) and that piece's tip with it.
   const topIndex = (await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText))).findIndex((t) => /tee|shirt|knit/i.test(t));
   await owner.getByTestId("alpha-piece").nth(topIndex).click();
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await sleep(300);
   const tipsAfter = await owner.getByTestId("alpha-tip").allInnerTexts();
@@ -1197,7 +1197,7 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   );
   {
     const title = (await owner.locator('[role="dialog"] p.font-semibold').first().innerText()).trim();
-    const grid = (await owner.locator('[data-testid="alpha-swap-for"] button').allInnerTexts()).map((t) => t.split("\n")[0].trim());
+    const grid = (await owner.locator('[data-testid="alpha-swap-option"]').allInnerTexts()).map((t) => t.split("\n")[0].trim());
     check("alpha-09 (a09-8): the sheet's title is the piece in the look now, and the grid leaves it out", title === picks[1] && title === (await bagName()) && !grid.includes(title), `${title} / ${grid.join(",")}`);
   }
   await both3("a09-8-two-put-backs");
@@ -1207,8 +1207,8 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   check("alpha-09: Back to the stylist's pick restores it in one tap and clears the stack", (await bagName()) === stylistsBag && (await owner.getByTestId("alpha-undo").count()) === 0);
   // One swap only: a single line (the two would be the same piece).
   await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
   await owner.getByTestId("alpha-put-back").waitFor({ timeout: 5000 });
@@ -1349,8 +1349,8 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   await sleep(200);
   const topAt = (await owner.getByTestId("alpha-piece").allInnerTexts()).findIndex((t) => /tee|shirt|knit/i.test(t));
   await owner.getByTestId("alpha-piece").nth(topAt).click();
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
-  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[data-testid="alpha-swap-option"]').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-option"]').first().click();
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await sleep(200);
   const tilesA2 = await tiles();
@@ -1418,13 +1418,18 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
   const bBox = await back.boundingBox();
   const fBox = await fwd.boundingBox();
   const rBox = await req.boundingBox();
-  const circle = await back.locator("span").evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, w: el.getBoundingClientRect().width }));
+  // alpha-13 d: light chevrons, no circle; accent when tappable, grey when not.
+  const look = async (el) => el.evaluate((b) => ({ color: getComputedStyle(b).color, opacity: getComputedStyle(b).opacity, bg: getComputedStyle(b).backgroundColor, inner: b.querySelector("span") ? getComputedStyle(b.querySelector("span")).backgroundColor : "none" }));
+  const accent = await owner.getByTestId("alpha-back-to-three").locator("span").first().evaluate((el) => getComputedStyle(el).color);
+  const on = await look(back);
+  const off = await look(fwd);
   check(
-    "alpha-13: ‹ › sit top LEFT as 44px buttons with a filled circle, then the request",
-    bBox.x < 30 && fBox.x < bBox.x + 60 && rBox.x > fBox.x && bBox.width >= 44 && bBox.height >= 44 && fBox.width >= 44 &&
-      circle.w >= 32 && !/rgba\(0, 0, 0, 0\)/.test(circle.bg) && row.height <= 52 &&
+    "alpha-13 c/d: ‹ › sit top LEFT as 44px light chevrons — no circle, accent when tappable, grey when not — then the request",
+    bBox.x < 30 && fBox.x < bBox.x + 60 && rBox.x > fBox.x && bBox.width >= 44 && bBox.height >= 44 && fBox.width >= 44 && row.height <= 52 &&
+      (await back.isEnabled()) && !(await fwd.isEnabled()) && on.color === accent && off.color !== accent && Number(off.opacity) < 1 &&
+      /rgba\(0, 0, 0, 0\)/.test(on.bg) && on.inner === "none" && (await back.locator("svg").count()) === 1 &&
       (await owner.getByRole("button", { name: "Start over" }).count()) === 0,
-    JSON.stringify({ back: Math.round(bBox.x), fwd: Math.round(fBox.x), req: Math.round(rBox.x), circle }),
+    JSON.stringify({ back: Math.round(bBox.x), fwd: Math.round(fBox.x), req: Math.round(rBox.x), accent, on, off }),
   );
   check(
     "alpha-13: the request line reads as a field to tap — her words, the filter, and ✎",
@@ -1514,6 +1519,62 @@ check("…and B's one call to the (unreachable) classic route was not tagged alp
     JSON.stringify({ ...fit, req: [Math.round(rb.x), Math.round(rb.x + rb.width)] }),
   );
   await both3("a13-8-long-brief");
+
+  // alpha-13 e: "+ Other" in "Not this, because…" — as many as she likes.
+  await owner.getByTestId("alpha-spread-look").nth(0).locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  await sleep(300);
+  const pieceName = (await owner.getByTestId("alpha-piece").first().innerText()).replace(/⇄|yours|✓/g, "").trim();
+  await owner.getByTestId("alpha-piece").first().click();
+  const because = owner.getByTestId("alpha-because");
+  await because.waitFor({ timeout: 10000 });
+  await because.scrollIntoViewIfNeeded();
+  await sleep(300);
+  check(
+    "alpha-13 e: '+ Other' is always there in Not this, because… — and no commit button until she has typed one",
+    (await owner.getByTestId("alpha-because-add").count()) === 1 && (await owner.getByTestId("alpha-because-go").count()) === 0,
+  );
+  await both3("a13-11-because-0");
+  const addOther = async (text) => {
+    await owner.getByTestId("alpha-because-add").click();
+    const ed = owner.locator("[data-text-editor]");
+    await ed.waitFor({ timeout: 5000 });
+    await ed.locator("input, textarea").first().fill(text);
+    await ed.getByRole("button").first().click(); // Back accepts
+    await ed.waitFor({ state: "detached", timeout: 5000 });
+    await sleep(250);
+  };
+  const otherChips = async () => (await owner.getByTestId("alpha-because-other").allInnerTexts()).map((t) => t.replace(/×/g, "").trim());
+  await addOther("too shiny for daytime");
+  await because.scrollIntoViewIfNeeded();
+  check(
+    "alpha-13 e: one typed reason is a selected chip, the sheet stays open, and the commit button appears",
+    (await otherChips()).join("|") === "too shiny for daytime" && (await owner.getByTestId("alpha-because-go").isVisible()) &&
+      (await owner.locator('[role="dialog"]').count()) === 1,
+  );
+  await both3("a13-12-because-1");
+  await addOther("wrong for the office");
+  await because.scrollIntoViewIfNeeded();
+  check("alpha-13 e: a second one is its own chip", (await otherChips()).join("|") === "too shiny for daytime|wrong for the office" && /2 reasons/.test(await owner.getByTestId("alpha-because-go").innerText()));
+  await both3("a13-13-because-2");
+  await owner.getByTestId("alpha-because-other").nth(0).click();
+  check("alpha-13 e: tapping one takes it back", (await otherChips()).join("|") === "wrong for the office");
+  await addOther("too shiny for daytime");
+  await owner.getByTestId("alpha-because-go").click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  const mem = await owner.getByTestId("alpha-memory").innerText().catch(() => "");
+  check("alpha-13 e: committing rejects the piece and keeps both reasons in So far", /Not:/.test(mem) && /wrong for the office/.test(mem) && /too shiny for daytime/.test(mem), mem.replace(/\n/g, " | "));
+  const beforeOther = upstream.length;
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  for (let i = 0; i < 40 && upstream.length === beforeOther; i++) await sleep(250);
+  const sentOther = upstream.length > beforeOther ? JSON.parse(upstream.at(-1)).messages[0].content[0].text : "";
+  check(
+    "alpha-13 e: the next round hears both, in her words, named for the piece — the same way the chips feed it",
+    sentOther.includes(`In their words: "About the ${pieceName}: wrong for the office"`) && sentOther.includes(`In their words: "About the ${pieceName}: too shiny for daytime"`),
+    (sentOther.match(/In their words.*$/gm) ?? []).join(" / "),
+  );
 }
 
 /* ---------------------------------------------------------------- *
