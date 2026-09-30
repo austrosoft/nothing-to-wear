@@ -226,7 +226,7 @@ await page.locator("#vibe").waitFor({ state: "attached", timeout: 60000 });
   const wf = page.getByTestId("wear-for");
   check("an untagged closet STILL shows the For control", (await wf.count()) === 1);
   check(
-    "…with Work and Not work disabled and Anything on",
+    "…with Work and Not work disabled and Everything on",
     (await wf.locator('[data-value="work"]').isDisabled()) &&
       (await wf.locator('[data-value="non_work"]').isDisabled()) &&
       !(await wf.locator('[data-value="any"]').isDisabled()) &&
@@ -373,8 +373,8 @@ await page.goto(`${BASE}/stylist`);
 const forControl = page.getByTestId("wear-for").filter({ visible: true });
 await forControl.waitFor({ timeout: 60000 }); // a cold /stylist compile can exceed the default
 const opts = (await forControl.getByRole("radio").allInnerTexts()).join("|");
-check("once she has tagged, the For control offers Anything | Work | Not work", opts === "Anything|Work|Not work", opts);
-check("…it defaults to Anything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
+check("once she has tagged, the Use clothes from control offers Everything | Work | Not work", opts === "Everything|Work|Not work", opts);
+check("…it defaults to Everything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
 check("…both options live, and the line gone", (await forControl.getByRole("radio").evaluateAll((els) => els.every((e) => !e.disabled))) && (await forControl.getByTestId("wear-for-hint").count()) === 0);
 const [forTop, exTop] = await Promise.all([
   forControl.evaluate((e) => e.getBoundingClientRect().top),
@@ -392,7 +392,7 @@ await page.getByRole("button", { name: "Dress me" }).click();
 await page.locator("[data-piece]").first().waitFor({ timeout: 30000 });
 const firstLook = await page.locator("[data-piece]").evaluateAll((els) => els.map((e) => e.getAttribute("data-piece")));
 const [keepId, rejectId] = firstLook; // the top, the bottom
-check("the collapsed request says what it is for", /office day · Work/.test(await page.getByRole("button", { name: /Change/ }).innerText()));
+check("the collapsed request says what it is for", /office day · Work clothes/.test(await page.getByRole("button", { name: /Change/ }).innerText()));
 await page.locator(`[data-piece="${keepId}"]`).click();
 await page.locator(`[data-piece="${rejectId}"]`).click();
 await page.locator(`[data-piece="${rejectId}"]`).click();
@@ -439,7 +439,9 @@ await page.getByRole("button", { name: /save to my outfits/i }).first().click();
 await page.getByRole("link", { name: /saved/i }).first().waitFor({ timeout: 15000 });
 await sleep(500);
 const events = (
-  await db.execute("select session_id, version, event, round, looks, keep, reject, ms from stylist_events order by id")
+  // Styling sessions only: signing up now records which stylist the account
+  // is on (version.switch, beta-default), and that is not part of a brief.
+  await db.execute("select session_id, version, event, round, looks, keep, reject, ms from stylist_events where event != 'version.switch' order by id")
 ).rows;
 const sessions = [...new Set(events.map((e) => e.session_id))];
 const first = events.filter((e) => e.session_id === sessions[0]);

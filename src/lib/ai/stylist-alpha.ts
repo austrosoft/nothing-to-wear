@@ -267,6 +267,34 @@ export async function swapCandidates(input: {
     .map(({ item }) => toPiece(item, slot as OutfitSlot, null));
 }
 
+/**
+ * "See all your bags" (alpha-09): EVERY garment for a slot, not the best six.
+ * The For filter stays hard — outside it is not listed, only counted — while a
+ * piece she said "Not this" to is listed and flagged, because picking it here
+ * is her changing her mind, which the client turns into lifting that no.
+ */
+export async function slotCloset(input: {
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  itemId?: string;
+  slot?: OutfitSlot;
+  look: string[];
+}): Promise<{ pieces: (AlphaPiece & { notThis: boolean; inLook: boolean })[]; hiddenByWear: number }> {
+  const owned = await listItems({ status: "owned", limit: 2000, labelledOnly: true });
+  const current = input.itemId ? owned.find((i) => i.id === input.itemId) : undefined;
+  const slot = current ? CATEGORY_TO_SLOT[current.category as Category] : input.slot;
+  if (!slot) return { pieces: [], hiddenByWear: 0 };
+  const inSlot = owned.filter((i) => CATEGORY_TO_SLOT[i.category as Category] === slot);
+  const admitted = new Set(applyHerRules(inSlot, { wear: input.wear }).pool.map((i) => i.id));
+  const rejected = new Set(input.memory.filter((m) => m.kind === "reject").map((m) => m.value));
+  const inLook = new Set(input.look);
+  const pieces = inSlot
+    .filter((i) => admitted.has(i.id))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((i) => ({ ...toPiece(i, slot, null), notThis: rejected.has(i.id), inLook: inLook.has(i.id) }));
+  return { pieces, hiddenByWear: inSlot.length - pieces.length };
+}
+
 function toPiece(item: Item, slot: OutfitSlot, styleNote: string | null): AlphaPiece {
   return {
     itemId: item.id,

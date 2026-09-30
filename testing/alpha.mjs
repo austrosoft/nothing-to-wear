@@ -39,6 +39,7 @@ const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
 const BASE_REF = process.env.BASE_REF ?? "origin/claude/epic-bell-s9yydk";
 
 const fails = [];
+let saveTopY = null;
 const check = (n, ok, d = "") => {
   console.log(`${ok ? "ok  " : "FAIL"}  ${n}${d ? " — " + d : ""}`);
   if (!ok) fails.push(n);
@@ -100,6 +101,7 @@ function catalogueOf(text) {
   return items;
 }
 let alphaCall = 0;
+const WHY = "The soft knit keeps the skirt from reading too formal, and the boots ground it for a long day.";
 /** alpha-04: make the next Adjust answer ignore the anchor once, so the
  *  server's "mostly the same" check has something to refuse. */
 let adjustFarOnce = false;
@@ -113,6 +115,11 @@ function answer(body) {
   const bottoms = cat.filter((i) => i.category === "bottom");
   const shoes = cat.filter((i) => i.category === "shoes");
   const pc = (i) => ({ itemId: i.id, slot: i.category, styleNote: null });
+  // alpha-10: realistic notes, so the How to wear it list has something to say.
+  const NOTES = { top: "Tucked in at the front, sleeves pushed up", bottom: "Cuffed once at the ankle", outerwear: "Worn open" };
+  const pn = (i) => ({ ...pc(i), styleNote: NOTES[i.category] ?? null });
+  const bags = cat.filter((i) => i.category === "bag");
+  const coats = cat.filter((i) => i.category === "outerwear");
   if (!/DELIGHTFUL/.test(system)) {
     return { shortfall: null, outfits: [{ name: "Stub Navy Denim", rationale: "Stub.", pieces: [pc(tops[0]), pc(bottoms[0])] }] };
   }
@@ -122,13 +129,16 @@ function answer(body) {
   const look = (n, level) => ({
     ...(level ? { level } : {}),
     name: `Stub Look ${alphaCall}-${n}`,
-    why: "Stub why.",
+    why: WHY,
     gaveWay: null,
     pieces: [
-      pc(keptTop ?? tops[(alphaCall + n) % tops.length]),
-      pc(bottoms[(alphaCall * 3 + n) % bottoms.length]),
+      pn(keptTop ?? tops[(alphaCall + n) % tops.length]),
+      pn(bottoms[(alphaCall * 3 + n) % bottoms.length]),
       // alpha-07: a removed slot is absent from the catalogue, so no shoes.
       ...(shoes.length ? [pc(shoes[(n + alphaCall) % shoes.length])] : []),
+      // alpha-09/10: only once the test seeds them, late.
+      ...(coats.length ? [pn(coats[0])] : []),
+      ...(bags.length ? [pc(bags[(n + alphaCall) % bags.length])] : []),
     ],
   });
   if (!tops.length || !bottoms.length) return { shortfall: null, looks: [] };
@@ -140,7 +150,7 @@ function answer(body) {
     if (adjustFarOnce) {
       adjustFarOnce = false;
       const far = (list) => list.find((i) => !base.includes(i.id)) ?? list[0];
-      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
+      return { shortfall: null, looks: [{ name: `Stub Far ${alphaCall}`, why: WHY, gaveWay: null, pieces: [pc(far(tops)), pc(far(bottoms)), pc(far(shoes))] }] };
     }
     // Near: the anchor with the shoes changed.
     const byIdCat = new Map(cat.map((i) => [i.id, i]));
@@ -150,9 +160,9 @@ function answer(body) {
     if (!shoe) {
       const other = bottoms.find((b) => !base.includes(b.id));
       const keptNoBottom = kept.filter((i) => i.category !== "bottom" || !other);
-      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
+      return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: WHY, gaveWay: null, pieces: [...keptNoBottom.map(pc), ...(other ? [pc(other)] : [])] }] };
     }
-    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: "Stub why.", gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
+    return { shortfall: null, looks: [{ name: `Stub Adjusted ${alphaCall}`, why: WHY, gaveWay: null, pieces: [...kept.map(pc), pc(shoe)] }] };
   }
   return { shortfall: null, looks: [look(0)] };
 }
@@ -224,18 +234,31 @@ const browser = await chromium.launch({ executablePath: EXE });
 const ctx = () => browser.newContext({ viewport: { width: 430, height: 932 } });
 const oc = await ctx();
 const owner = await oc.newPage();
-const ownerCreds = await signIn(owner, BASE, "b3-owner");
+const ownerCreds = await signIn(owner, BASE, "b3-owner", { stylist: "default" });
 const bc = await ctx();
 const b = await bc.newPage();
-const bCreds = await signIn(b, BASE, "b3-tester");
+const bCreds = await signIn(b, BASE, "b3-tester", { stylist: "default" });
 
 const db = createClient({ url: `file:${DIR}/clother.db` });
+// The server writes while this reads (a sendBeacon abandon can land at any
+// moment): wait for the lock instead of failing on SQLITE_BUSY.
+await db.execute("PRAGMA busy_timeout = 5000");
 const idOf = async (email) => (await db.execute({ sql: "select id from accounts where email = ?", args: [email] })).rows[0].id;
 const ownerId = await idOf(ownerCreds.email);
+/*
+ * beta-default (30 Sep): a new signup lands on the NEW stylist, with one
+ * version.switch row whose source is 'default' — never counted as an opt-in.
+ */
+{
+  const fresh = (await db.execute({ sql: "select stylist_version v from accounts where id = ?", args: [ownerId] })).rows[0].v;
+  const rows = (await db.execute({ sql: "select session_id, version from stylist_events where account_id = ? and event = 'version.switch'", args: [ownerId] })).rows;
+  check("beta-default: a new signup lands on the new stylist, recorded as the default", fresh === "alpha" && rows.length === 1 && rows[0].session_id === "switch-default" && rows[0].version === "alpha", JSON.stringify(rows));
+}
 const bId = await idOf(bCreds.email);
 const acct = async (id) => (await db.execute({ sql: "select alpha_access, stylist_version from accounts where id = ?", args: [id] })).rows[0];
 
-check("migration 016: a new account has no access and is on classic", JSON.stringify(await acct(bId)) === JSON.stringify({ alpha_access: 0, stylist_version: "classic" }), JSON.stringify(await acct(bId)));
+// 016's columns; since 30 Sep (020 + signup) a new account starts on the new stylist.
+check("migration 016 + beta-default: a new account has no access flag and is on the new stylist", JSON.stringify(await acct(bId)) === JSON.stringify({ alpha_access: 0, stylist_version: "alpha" }), JSON.stringify(await acct(bId)));
 
 await start({ CLOTHER_OWNER_ACCOUNT: ownerId });
 
@@ -245,6 +268,19 @@ const api = async (page, path, body) => {
   const r = await page.request.post(`${BASE}${path}`, { data: body });
   return { status: r.status(), text: await r.text() };
 };
+
+// An empty closet shows no stylist at all, so ask the new stylist's own
+// endpoint, which answers 404 to anyone on classic.
+check(
+  "beta-default: …and the new stylist answers for it",
+  (await api(b, "/api/stylist-alpha", { action: "closet", wear: "any", memory: [], slot: "top", look: [] })).status === 200,
+);
+// The rest of this file is about accounts from BEFORE the default: undo it in
+// the table, as if they had signed up on the 29th.
+for (const id of [ownerId, bId]) {
+  await db.execute({ sql: "delete from stylist_events where account_id = ? and event = 'version.switch'", args: [id] });
+  await db.execute({ sql: "update accounts set stylist_version = 'classic' where id = ?", args: [id] });
+}
 
 // A closet each: three tops, two bottoms, two shoes — enough for distinct looks.
 const GARMENTS = [
@@ -361,8 +397,11 @@ check("the /account flips say so", sources.filter((x) => x === "switch-account")
 await owner.goto(`${BASE}/admin`, { waitUntil: "networkidle" });
 const swText = await owner.getByTestId("switch-summary").innerText().catch(() => "");
 check(
-  "/admin: 1 switched on, 1 switched back, a median time, 0 on it now",
-  /Switched to the new stylist\s*1\b/.test(swText) && /switched back\s*1\b/.test(swText) && /before switching back\s*\d+ (min|h|d)/.test(swText) && /On it now\s*0\b/.test(swText),
+  "/admin: 1 switched on, 1 switched back, a median time, on-it-now matches the table, 0 back from the default",
+  /Switched to the new stylist\s*1\b/.test(swText) && /switched back\s*1\b/.test(swText) && /before switching back\s*\d+ (min|h|d)/.test(swText) &&
+    // Seeded 'main' and 'test' accounts are on it by default since migration 020.
+    new RegExp(`On it now\\s*${Number((await db.execute("select count(*) n from accounts where stylist_version = 'alpha'")).rows[0].n)}\\b`).test(swText) &&
+    /…of those, from the default\s*0\b/.test(swText),
   swText.replace(/\n/g, " | "),
 );
 check("/admin: flips by control", /header: 2 · from Account: 2/.test(await owner.getByTestId("stylist-summary").innerText()));
@@ -602,7 +641,9 @@ const sharedWithAnchor = adjustedIds.filter((s) => anchorIds.includes(s)).length
 check("…so the adjusted look keeps all but two of the anchor", sharedWithAnchor >= anchorIds.length - 2 && sharedWithAnchor < anchorIds.length, `${sharedWithAnchor} of ${anchorIds.length} kept`);
 check("…and it is shown as Exploring: the adjusted look", /^Exploring: Stub Adjusted/.test((await owner.getByTestId("alpha-exploring").innerText()).trim()));
 await both3("a04-6-adjusted");
-check("round dots advanced to 3 — exploring again after Back is not a round", /Round 3/.test((await owner.getByTestId("alpha-round").getAttribute("aria-label")) ?? ""));
+// alpha-11: the dots are gone from the screen (rounds are still counted — the
+// look.saved row's round of 3 below proves exploring again after Back is not one).
+check("alpha-11: no round dots on screen", (await owner.getByTestId("alpha-round").count()) === 0);
 
 // alpha-06: swap a piece herself, on the board — in place, no model call.
 const beforeSwap = upstream.length;
@@ -631,6 +672,7 @@ await owner.getByTestId("alpha-saved").waitFor({ timeout: 15000 }).catch(() => {
 const outfitsAfter = Number((await db.execute({ sql: "select count(*) n from outfits where account_id = ?", args: [ownerId] })).rows[0].n);
 check("save writes one outfit, to the same table classic uses", outfitsAfter === outfitsBefore + 1, `${outfitsBefore} → ${outfitsAfter}`);
 await both3("a06-5-saved");
+await both3("a11-6-saved");
 const swapEvents = Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'look.swap' and version = 'alpha'", args: [ownerId] })).rows[0].n);
 check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapEvents === 1, `${swapEvents}`);
 // alpha-05: "Familiar" is EARNED — a saved outfit sharing two main pieces.
@@ -647,7 +689,13 @@ check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapE
   check("alpha-05: a saved outfit sharing two main pieces makes the safe look verified", fam?.verifiedFamiliar === true, JSON.stringify(r.data.looks.map((l) => [l.level, l.verifiedFamiliar, l.newPairing])));
   check("…and no card is both verified and New pairing", r.data.looks.every((l) => !(l.verifiedFamiliar && l.newPairing)));
 }
-check("the saved screen says rounds and time", /3 rounds/.test(await owner.getByTestId("alpha-saved").innerText()));
+// alpha-11 (watcher, 06:20): rounds and time are OUR metric — not on her screen.
+{
+  const savedText = await owner.getByTestId("alpha-saved").innerText();
+  check("alpha-11: the saved screen does NOT say rounds or time", !/\bround|\d+s\b|\bmin\b/.test(savedText), savedText.replace(/\n/g, " | "));
+  const savedRound = Number((await db.execute({ sql: "select round from stylist_events where account_id = ? and event = 'look.saved' and version = 'alpha' order by id desc limit 1", args: [ownerId] })).rows[0]?.round);
+  check("…the round count still lands in stylist_events (3 — exploring again after Back is not a round)", savedRound === 3, `${savedRound}`);
+}
 
 /* ---------------------------------------------------------------- *
  * 6. Work / Non-work holds for EVERYTHING the alpha shows
@@ -685,7 +733,7 @@ await owner.getByRole("button", { name: "Start over" }).click();
 await owner.reload({ waitUntil: "networkidle" });
 const forControl = owner.getByTestId("wear-for");
 const chips = (await forControl.getByRole("radio").allInnerTexts()).join("|");
-check("the For control offers Anything | Work | Not work once she has tagged", chips === "Anything|Work|Not work", chips);
+check("the Use clothes from control offers Everything | Work | Not work once she has tagged", chips === "Everything|Work|Not work", chips);
 await forControl.locator('[data-value="work"]').click();
 await owner.getByRole("button", { name: "Sharp", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
@@ -839,6 +887,77 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
 }
 
 /* ---------------------------------------------------------------- *
+ * alpha-09: undo a swap, one step at a time, per piece.
+ * ---------------------------------------------------------------- */
+{
+  const names = async () => owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText));
+  const topIdx = async () => (await names()).findIndex((t) => /tee|shirt|knit/i.test(t));
+  const topName = async () => (await names())[await topIdx()].replace(/⇄|yours|✓/g, "").trim();
+  const beforeCalls = upstream.length;
+  const original = await topName();
+  const whyAtStart = await owner.getByTestId("alpha-why").count();
+
+  // Swap 1.
+  await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const first = await topName();
+  check(
+    "alpha-09: after a swap, a quiet ↶ Undo sits under that tile only",
+    first !== original && (await owner.getByTestId("alpha-undo").count()) === 1 && /↶ Undo/.test(await owner.getByTestId("alpha-undo").innerText()) &&
+      ((await owner.getByTestId("alpha-undo").boundingBox())?.height ?? 0) >= 44,
+    `${original} → ${first}`,
+  );
+  await both3("a09-1-after-swap");
+
+  // Swap 2, same slot, to something that is neither of the two.
+  await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
+  await owner.getByTestId("alpha-put-back").waitFor({ timeout: 10000 });
+  check("alpha-09: the piece sheet offers ↶ Put back <what was there>", (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${original}`));
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await sleep(300);
+  await both3("a09-4-put-back-sheet");
+  const options = await owner.locator('[data-testid="alpha-swap-for"] button').allInnerTexts();
+  const pick = options.findIndex((t) => !t.includes(original));
+  await owner.locator('[data-testid="alpha-swap-for"] button').nth(Math.max(0, pick)).click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const second = await topName();
+  check("alpha-09: swapped twice, the Undo is still there", second !== first && (await owner.getByTestId("alpha-undo").count()) === 1, `${first} → ${second}`);
+  await both3("a09-2-swapped-twice");
+
+  // Undo steps back ONE swap at a time.
+  await owner.getByTestId("alpha-undo").click();
+  await sleep(200);
+  check("alpha-09: one Undo goes back one step, and there is still one to go", (await topName()) === first && (await owner.getByTestId("alpha-undo").count()) === 1, await topName());
+  await owner.getByTestId("alpha-undo").click();
+  await sleep(200);
+  const tiles = (await names()).join(" | ");
+  check(
+    "alpha-09: back to the original — no Undo left, not marked 'yours', and the why line is back",
+    (await topName()) === original && (await owner.getByTestId("alpha-undo").count()) === 0 && !/yours/.test(tiles) &&
+      (await owner.getByTestId("alpha-why").count()) === whyAtStart,
+    tiles,
+  );
+  check("alpha-09: swaps and undos never call the model", upstream.length === beforeCalls, `${beforeCalls} → ${upstream.length}`);
+  await both3("a09-3-undone");
+
+  // A new look clears the history: swap, then More like this.
+  await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-undo").waitFor({ timeout: 5000 });
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction(() => /Stub Adjusted/.test(document.body.innerText) && document.querySelector('[data-testid="alpha-piece"]'), null, { timeout: 30000 }).catch(() => {});
+  await sleep(300);
+  check("alpha-09: a new look (More like this) clears the undo history", (await owner.getByTestId("alpha-undo").count()) === 0);
+}
+
+/* ---------------------------------------------------------------- *
  * alpha-07: take a piece OUT — an empty slot she can fill or leave, and
  * the next generation must not bring that slot back.
  * ---------------------------------------------------------------- */
@@ -975,6 +1094,359 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   check("alpha-07: each removal is a look.remove event (counts only)", removes === 4, `${removes}`);
   await owner.getByRole("button", { name: "New outfit" }).click();
   await owner.reload({ waitUntil: "networkidle" });
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-10: Why it works and How to wear it, between the board and Save.
+ * A coat joins the closet so the look is FOUR pieces with THREE notes.
+ * ---------------------------------------------------------------- */
+{
+  await api(owner, "/api/items", { name: "Camel coat", category: "outerwear" });
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await owner.getByRole("button", { name: "Cosy", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await owner.getByTestId("alpha-spread-look").first().locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  await owner.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  const pieces = await owner.getByTestId("alpha-piece").count();
+  const tips = await owner.getByTestId("alpha-tip").allInnerTexts();
+  const whyBox = await owner.getByTestId("alpha-why-block").boundingBox();
+  const howBox = await owner.getByTestId("alpha-how-to-wear").boundingBox();
+  const hintBox = await owner.getByTestId("alpha-board-hint").boundingBox();
+  const saveBox = await owner.getByTestId("alpha-save").boundingBox();
+  const lastTile = await owner.getByTestId("alpha-piece").last().boundingBox();
+  check(
+    "alpha-10: Why it works, then How to wear it, then the hint — all between the board and Save",
+    whyBox.y > lastTile.y && howBox.y > whyBox.y && hintBox.y > howBox.y && saveBox.y > hintBox.y &&
+      /^WHY IT WORKS/i.test((await owner.getByTestId("alpha-why-block").innerText()).trim()),
+  );
+  const whyStyle = await owner.getByTestId("alpha-why").evaluate((el) => ({ size: getComputedStyle(el).fontSize, color: getComputedStyle(el).color }));
+  const inkColour = await owner.evaluate(() => getComputedStyle(document.body).color);
+  check("alpha-10: the why reads as the pitch — 15px, in the text colour, not muted", whyStyle.size === "15px" && whyStyle.color === inkColour, JSON.stringify(whyStyle));
+  check(
+    "alpha-10: How to wear it is a vertical list, head to toe, one row per piece with a note",
+    pieces === 4 && tips.length === 3 && /^Camel coat — Worn open/.test(tips[0]) && /Tucked in at the front/.test(tips[1]) && /Cuffed once/.test(tips[2]) &&
+      (await owner.getByTestId("alpha-how-to-wear").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)),
+    tips.join(" | "),
+  );
+  saveTopY = Math.round(saveBox.y);
+  check("alpha-10: Save's top edge on a 4-piece look with 3 notes, at scroll 0 (reported, not judged)", true, `${saveTopY}px of 932`);
+  await both3("a10-1-top");
+  await owner.getByTestId("alpha-save").scrollIntoViewIfNeeded();
+  await owner.evaluate(() => window.scrollBy(0, 120));
+  await sleep(200);
+  await both3("a10-2-scrolled");
+  // After one swap: the why goes (it may no longer be true) and that piece's tip with it.
+  const topIndex = (await owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText))).findIndex((t) => /tee|shirt|knit/i.test(t));
+  await owner.getByTestId("alpha-piece").nth(topIndex).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const tipsAfter = await owner.getByTestId("alpha-tip").allInnerTexts();
+  check(
+    "alpha-10: after a swap the why is gone and the swapped piece's tip with it",
+    (await owner.getByTestId("alpha-why").count()) === 0 && tipsAfter.length === 2 && !tipsAfter.some((t) => /Tucked in/.test(t)),
+    tipsAfter.join(" | "),
+  );
+  await owner.evaluate(() => window.scrollTo(0, 0));
+  await sleep(200);
+  await both3("a10-3-after-swap");
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-09 (amended): back to the stylist's pick, and See all your bags.
+ * Eight bags — two of them Not for work — so the six are not everything.
+ * ---------------------------------------------------------------- */
+{
+  const BAGS = ["Black tote", "Brown tote", "Tan crossbody", "Navy backpack", "Beige bucket bag", "Green satchel", "Red clutch", "Silver clutch"];
+  const bagIds = [];
+  for (const name of BAGS) {
+    const r = JSON.parse((await api(owner, "/api/items", { name, category: "bag" })).text);
+    bagIds.push(r.data.id);
+  }
+  await api(owner, "/api/items/wear-type", { ids: bagIds.slice(6), wearType: "non_work" });
+
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  // Not "Sharp": the fallback section below toggles that one on.
+  await owner.getByRole("button", { name: "Cute", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await owner.getByTestId("alpha-spread-look").first().locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  const names = async () => owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText));
+  const bagIdx = async () => (await names()).findIndex((t) => /tote|crossbody|backpack|bucket|satchel|clutch/i.test(t));
+  const bagName = async () => (await names())[await bagIdx()].replace(/⇄|yours|✓/g, "").trim();
+  const stylistsBag = await bagName();
+
+  // The six, then "See all your bags (N)".
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.getByTestId("alpha-see-all").waitFor({ timeout: 10000 });
+  await sleep(300);
+  check("alpha-09: the piece sheet ends the six with 'See all your bags (8)'", /See all your bags \(8\)/.test(await owner.getByTestId("alpha-see-all").innerText()), await owner.getByTestId("alpha-see-all").innerText());
+  await both3("a09-5-see-all-row");
+  await owner.getByTestId("alpha-see-all").click();
+  await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
+  await sleep(300);
+  const all = await owner.getByTestId("alpha-see-all-piece").allInnerTexts();
+  check(
+    "alpha-09: See all is a full-screen layer — every bag, the one in the look marked and not tappable",
+    all.length === 8 && (await owner.locator('[data-testid="alpha-see-all-piece"]:disabled').count()) === 1 && /In this look/.test(all.join(" ")) &&
+      /Your bags/.test(await owner.getByTestId("alpha-see-all-layer").innerText()),
+    `${all.length} bags`,
+  );
+  await both3("a09-6-see-all-layer");
+  await owner.getByTestId("alpha-see-all-search").fill("clutch");
+  await sleep(200);
+  check("alpha-09: typing filters as she types", (await owner.getByTestId("alpha-see-all-piece").count()) === 2);
+  await both3("a09-7-see-all-search");
+  // Back closes the LAYER, not the look (history, like LongText).
+  await owner.goBack();
+  await sleep(300);
+  check("alpha-09: back closes the layer and leaves the look", (await owner.getByTestId("alpha-see-all-layer").count()) === 0 && (await owner.getByTestId("alpha-piece").count()) > 0);
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+
+  // A pick from See all goes through the swap path: onto the undo stack. Twice.
+  const beforeCalls = upstream.length;
+  const picks = [];
+  for (let n = 0; n < 2; n++) {
+    await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+    await owner.getByTestId("alpha-see-all").click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
+    // The last bag A–Z that is not in the look — well past the six.
+    const open = owner.locator('[data-testid="alpha-see-all-piece"]:not([disabled])');
+    // Never the stylist's own bag: swapping back to it is the case asserted
+    // separately below, and shooting it made the sheet look stale (a09-8).
+    const names = (await open.allInnerTexts()).map((t) => t.split("\n")[0].trim());
+    const k = names.map((_, i) => i).reverse().find((i) => names[i] !== stylistsBag && !picks.includes(names[i]));
+    const pick = open.nth(k);
+    picks.push(names[k]);
+    await pick.click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    await sleep(300);
+  }
+  check(
+    "alpha-09: a pick from See all swaps in place, lands on the undo stack, and calls no model",
+    (await bagName()) === picks[1] && (await owner.getByTestId("alpha-undo").count()) === 1 && upstream.length === beforeCalls &&
+      (await owner.getByTestId("alpha-see-all-layer").count()) === 0,
+    await bagName(),
+  );
+  // Two swaps from the stylist's pick: both lines in the sheet.
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.getByTestId("alpha-back-to-pick").waitFor({ timeout: 5000 });
+  await sleep(300);
+  check(
+    "alpha-09: two swaps in, the sheet offers Put back <previous> AND Back to the stylist's pick",
+    (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${picks[0]}`) &&
+      (await owner.getByTestId("alpha-back-to-pick").innerText()).includes(`Back to the stylist's pick (${stylistsBag})`),
+  );
+  {
+    const title = (await owner.locator('[role="dialog"] p.font-semibold').first().innerText()).trim();
+    const grid = (await owner.locator('[data-testid="alpha-swap-for"] button').allInnerTexts()).map((t) => t.split("\n")[0].trim());
+    check("alpha-09 (a09-8): the sheet's title is the piece in the look now, and the grid leaves it out", title === picks[1] && title === (await bagName()) && !grid.includes(title), `${title} / ${grid.join(",")}`);
+  }
+  await both3("a09-8-two-put-backs");
+  await owner.getByTestId("alpha-back-to-pick").click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  check("alpha-09: Back to the stylist's pick restores it in one tap and clears the stack", (await bagName()) === stylistsBag && (await owner.getByTestId("alpha-undo").count()) === 0);
+  // One swap only: a single line (the two would be the same piece).
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+  await owner.getByTestId("alpha-put-back").waitFor({ timeout: 5000 });
+  check("alpha-09: one swap in, only Put back shows", (await owner.getByTestId("alpha-back-to-pick").count()) === 0);
+  await owner.keyboard.press("Escape");
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  // Swapped her way BACK to the stylist's own bag (via See all): the stack is
+  // two deep, but "Back to the stylist's pick" on that bag's sheet offers nothing.
+  {
+    const away = await bagName();
+    await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+    await owner.getByTestId("alpha-see-all").click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ timeout: 5000 });
+    await owner.locator('[data-testid="alpha-see-all-piece"]:not([disabled])', { hasText: stylistsBag }).first().click();
+    await owner.getByTestId("alpha-see-all-layer").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    await sleep(300);
+    await owner.getByTestId("alpha-piece").nth(await bagIdx()).click();
+    await owner.getByTestId("alpha-put-back").waitFor({ timeout: 5000 });
+    check(
+      "alpha-09: back on the stylist's own bag by hand, the sheet offers Put back but not 'Back to the stylist's pick'",
+      (await bagName()) === stylistsBag && (await owner.getByTestId("alpha-back-to-pick").count()) === 0 &&
+        (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${away}`),
+    );
+    await owner.keyboard.press("Escape");
+    await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  }
+
+  // The For filter stays hard: Not-for-work bags are counted, never listed.
+  const work = JSON.parse((await api(owner, "/api/stylist-alpha", { action: "closet", wear: "work", memory: [], slot: "bag", look: [] })).text).data;
+  const anyMem = JSON.parse(
+    (await api(owner, "/api/stylist-alpha", { action: "closet", wear: "any", memory: [{ kind: "reject", value: bagIds[0], label: "Not: Black tote" }], slot: "bag", look: [] })).text,
+  ).data;
+  check(
+    "alpha-09: See all under For: Work lists 6 and counts 2 hidden; a 'Not this' bag is listed but flagged",
+    work.pieces.length === 6 && work.hiddenByWear === 2 && work.pieces.every((p) => !/clutch/i.test(p.name) || !/Red|Silver/.test(p.name)) &&
+      anyMem.pieces.length === 8 && anyMem.pieces.find((p) => p.itemId === bagIds[0])?.notThis === true,
+    `work ${work.pieces.length}+${work.hiddenByWear} hidden`,
+  );
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-11: the ask screen — "+ Other" for today, room to breathe, and
+ * "Use clothes from" instead of "For". Round dots gone from the TopRow.
+ * ---------------------------------------------------------------- */
+{
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await sleep(300);
+  const wf = owner.getByTestId("wear-for");
+  check(
+    "alpha-11: 'Use clothes from' is a section label, with Everything | Work | Not work under it",
+    /^USE CLOTHES FROM/i.test((await wf.innerText()).trim()) && (await wf.getByRole("radio").allInnerTexts()).join("|") === "Everything|Work|Not work",
+  );
+  const gap = await owner.evaluate(() => {
+    const today = [...document.querySelectorAll("p.label")].find((p) => /today/i.test(p.textContent));
+    const prev = today.parentElement.previousElementSibling.getBoundingClientRect();
+    return Math.round(today.getBoundingClientRect().top - prev.bottom);
+  });
+  check("alpha-11: ~24px between sections", gap >= 22 && gap <= 26, `${gap}px`);
+  await both3("a11-1-ask");
+  await owner.getByTestId("alpha-today-other").click();
+  const editor = owner.locator("[data-text-editor]");
+  await editor.waitFor({ timeout: 5000 });
+  check("alpha-11: + Other opens its own screen, 'Anything else about today?'", /Anything else about today\?/.test(await editor.innerText()));
+  await editor.locator("input, textarea").first().fill("dinner on a terrace");
+  await sleep(200);
+  await both3("a11-2-other-editor");
+  await editor.getByRole("button").first().click(); // Back accepts
+  await editor.waitFor({ state: "detached", timeout: 5000 });
+  const chip = owner.getByTestId("alpha-today-other");
+  check("alpha-11: her words become a selected chip in the Today row", (await chip.innerText()).trim() === "dinner on a terrace" && (await chip.getAttribute("aria-pressed")) === "true");
+  await owner.getByRole("button", { name: "Cute", exact: true }).click();
+  await both3("a11-3-custom-today");
+  const before = upstream.length;
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  const sent = JSON.parse(upstream.slice(before).at(-1)).messages[0].content[0].text;
+  check("alpha-11: the custom line feeds the brief like the chips do", /How they want to feel: "Cute\. dinner on a terrace"/.test(sent), sent.slice(-80));
+  check("alpha-11: the TopRow has Start over and the title, no dots", (await owner.getByTestId("alpha-round").count()) === 0 && /Start over/.test(await owner.locator("body").innerText()));
+  await both3("a11-5-toprow");
+  // Classic shares the control, so classic is renamed too.
+  await b.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await sleep(400);
+  check("alpha-11: classic's control reads 'Use clothes from' too", /^USE CLOTHES FROM/i.test((await b.getByTestId("wear-for").innerText()).trim()));
+  if (SHOTS) {
+    for (const scheme of ["light", "dark"]) {
+      await b.emulateMedia({ colorScheme: scheme });
+      await sleep(500);
+      await b.screenshot({ path: `${SHOTS}/a11-4-classic-${scheme}.png` });
+    }
+    await b.emulateMedia({ colorScheme: "light" });
+  }
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-12: ‹ › back and forward through one brief.
+ * ---------------------------------------------------------------- */
+{
+  const back = owner.getByTestId("alpha-history-back");
+  const fwd = owner.getByTestId("alpha-history-forward");
+  const state = async () => ({ back: await back.isEnabled(), fwd: await fwd.isEnabled() });
+  const lookName = async () => (await owner.getByTestId("alpha-exploring").innerText().catch(() => "")).replace(/\n.*/s, "").trim();
+  const tiles = async () => (await owner.getByTestId("alpha-piece").allInnerTexts()).map((t) => t.replace(/⇄|yours|✓/g, "").trim()).sort().join("+");
+
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await owner.getByRole("button", { name: "Interesting", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  const r1 = await state();
+  check("alpha-12: round 1 — both arrows there, both greyed (never hidden)", (await back.count()) === 1 && (await fwd.count()) === 1 && !r1.back && !r1.fwd);
+  await owner.getByTestId("alpha-spread-look").nth(0).locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  const lookA = await lookName();
+  const tilesA = await tiles();
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction((a) => !document.body.innerText.includes(a) && document.querySelector('[data-testid="alpha-piece"]'), `Exploring: ${lookA}`, { timeout: 30000 }).catch(() => {});
+  await sleep(200);
+  const lookB = await lookName();
+  const tilesB = await tiles();
+
+  // Back and forward: exact state, zero model calls.
+  const calls = upstream.length;
+  await back.click();
+  await sleep(200);
+  const onA = await state();
+  check("alpha-12: ‹ restores the look before, exactly — both arrows now active", (await lookName()) === lookA && (await tiles()) === tilesA && onA.back && onA.fwd, `${await lookName()}`);
+  await both3("a12-1-both-active");
+  await back.click();
+  await sleep(200);
+  const onSpread = await state();
+  check(
+    "alpha-12: ‹ from the explored look lands on its three, that card still picked; › active, ‹ greyed",
+    (await owner.getByTestId("alpha-spread-look").count()) === 3 && (await owner.getByTestId("alpha-spread-look").nth(0).getAttribute("data-selected")) === "true" && !onSpread.back && onSpread.fwd,
+  );
+  await both3("a12-2-round1-back");
+  await fwd.click();
+  await fwd.click();
+  await sleep(200);
+  check("alpha-12: › › returns to the latest look, exactly", (await lookName()) === lookB && (await tiles()) === tilesB && !(await fwd.isEnabled()));
+  check("alpha-12: navigation never calls the model", upstream.length === calls, `${calls} → ${upstream.length}`);
+
+  // A swap on a past look edits it in place and keeps what is ahead.
+  await back.click();
+  await sleep(200);
+  const topAt = (await owner.getByTestId("alpha-piece").allInnerTexts()).findIndex((t) => /tee|shirt|knit/i.test(t));
+  await owner.getByTestId("alpha-piece").nth(topAt).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(200);
+  const tilesA2 = await tiles();
+  check("alpha-12: a swap on a past look keeps › active", tilesA2 !== tilesA && (await fwd.isEnabled()));
+  await fwd.click();
+  await back.click();
+  await sleep(200);
+  check("alpha-12: …and the swap is still there when she comes back to it", (await tiles()) === tilesA2 && (await owner.getByTestId("alpha-undo").count()) === 1);
+
+  // A model call from a past look branches: what was ahead is dropped.
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction((a) => !document.body.innerText.includes(a) && document.querySelector('[data-testid="alpha-piece"]'), `Exploring: ${lookA}`, { timeout: 30000 }).catch(() => {});
+  await sleep(200);
+  const branched = await tiles();
+  check(
+    "alpha-12: More like this from a past look branches — › greyed, the old next look gone, no repeat",
+    !(await fwd.isEnabled()) && (await back.isEnabled()) && branched !== tilesB && branched !== tilesA2,
+    `${tilesB} vs ${branched}`,
+  );
+  await both3("a12-3-branched");
+  await back.click();
+  await fwd.click();
+  await sleep(200);
+  check("…and › from there goes to the branch, not the dropped look", (await tiles()) === branched);
+
+  // Forget it: a full restart — no back, and a new session.
+  const starts = async () => Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'session.start' and version = 'alpha'", args: [ownerId] })).rows[0].n);
+  const startsBefore = await starts();
+  await owner.getByTestId("alpha-new").click();
+  await owner.getByRole("button", { name: "Skip, just show three new ones" }).click();
+  await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
+  await sleep(200);
+  const afterForget = await state();
+  check("alpha-12: after Forget it there is no back, and no forward — round 1 of a fresh session", !afterForget.back && !afterForget.fwd);
+  check("alpha-12: …logged as a new session.start", (await starts()) === startsBefore + 1, `${startsBefore} → ${await starts()}`);
+  await both3("a12-4-after-forget");
 }
 
 /* ---------------------------------------------------------------- *

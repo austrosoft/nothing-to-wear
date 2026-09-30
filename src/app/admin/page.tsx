@@ -159,10 +159,17 @@ export default async function AdminPage() {
               </p>
             ))}
           <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-edge pt-2.5 text-[13px] tabular-nums" data-testid="switch-summary">
+            {/* Since 30 Sep the new stylist is the default (migration 020): an
+                account put on it is not an opt-in, and its revert is the
+                signal worth watching. */}
             <dt>Switched to the new stylist</dt>
             <dd className="text-right">{switches.optedIn}</dd>
+            <dt>On it by default</dt>
+            <dd className="text-right">{switches.onByDefault}</dd>
             <dt>…and switched back</dt>
             <dd className="text-right">{switches.switchedBack}</dd>
+            <dt>…of those, from the default</dt>
+            <dd className="text-right">{switches.backFromDefault}</dd>
             <dt>Median time before switching back</dt>
             <dd className="text-right">{span(switches.medianSecondsBeforeBack)}</dd>
             <dt>On it now</dt>

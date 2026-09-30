@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ok, fail, handleError } from "@/lib/api";
 import { currentAccountId } from "@/lib/accounts";
 import { spendModelCall } from "@/lib/ai/budget";
-import { alphaSuggest, swapCandidates } from "@/lib/ai/stylist-alpha";
+import { alphaSuggest, slotCloset, swapCandidates } from "@/lib/ai/stylist-alpha";
 import {
   NUDGES,
   REASONS,
@@ -81,6 +81,14 @@ const Body = z.discriminatedUnion("action", [
     session: StylistSessionSchema.optional(),
   }),
   z.object({ action: z.literal("swap"), session: StylistSessionSchema.optional() }),
+  z.object({
+    action: z.literal("closet"),
+    wear: Wear,
+    memory: Memory,
+    itemId: Id.optional(),
+    slot: z.enum([...OUTFIT_SLOTS]).optional(),
+    look: z.array(Id).max(12),
+  }),
   z.object({ action: z.literal("remove"), slot: z.enum([...OUTFIT_SLOTS]), session: StylistSessionSchema.optional() }),
   z.object({
     action: z.literal("delight"),
@@ -111,7 +119,8 @@ export async function POST(request: Request) {
        * so /admin compares the two stylists on one table. Counts only.
        */
       const session = body.session ? { ...body.session, version: "alpha" as const } : undefined;
-      if (body.action === "spread" && !body.further) {
+      // "Forget it" is a full restart (alpha-12): a new session, not a round.
+      if (body.action === "spread" && (!body.further || body.move === "new")) {
         await recordStylistEvent(accountId, session, "session.start");
       } else {
         await recordStylistEvent(accountId, session, "round.reaction", {
@@ -134,6 +143,10 @@ export async function POST(request: Request) {
       });
       await recordStylistEvent(accountId, session, "round.shown", { looks: answer.looks.length });
       return ok(answer);
+    }
+
+    if (body.action === "closet") {
+      return ok(await slotCloset(body));
     }
 
     if (body.action === "swaps") {

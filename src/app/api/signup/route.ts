@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { createSession, hashPassword, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
+import { recordStylistEvent } from "@/lib/stylist-events";
 import { handleError } from "@/lib/api";
 import { outOfAttempts, tooManyAttempts } from "@/lib/rate-limit";
 import { guesserKey, inviteMatches, signupOpen } from "@/lib/invite";
@@ -125,8 +126,13 @@ export async function POST(req: Request) {
       passwordHash: await hashPassword(password),
       trains: 1,
       styleFor,
+      // The new stylist is the default since 30 Sep (beta-default). Written
+      // explicitly: the column DEFAULT is still 'classic' (see migration 020).
+      stylistVersion: "alpha",
       createdAt: Math.floor(Date.now() / 1000),
     });
+    // Told apart from a tap on /admin: the app chose this, she did not.
+    await recordStylistEvent(id, { id: "switch-default", round: 0, ms: 0, version: "alpha" }, "version.switch");
 
     const token = await createSession(id, req.headers.get("user-agent") ?? undefined);
     // Straight to the camera: an empty closet is not a screen worth landing on.

@@ -13,7 +13,7 @@ import {
   type WearCounts,
   type WearFilter,
 } from "@/lib/taxonomy";
-import WearFor from "./WearFor";
+import WearFor, { wearSummary } from "./WearFor";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import type { StylistOutfit, StylistResult } from "@/lib/ai/stylist";
 import {
@@ -429,7 +429,7 @@ export default function StylistWorkbench({
           </svg>
           <span className="min-w-0 flex-1 truncate text-[14px]">
             {request}
-            {wear !== "any" && <span className="text-muted"> · {WEAR_FILTER_LABELS[wear]}</span>}
+            {wearSummary(wear) && <span className="text-muted"> · {wearSummary(wear)}</span>}
           </span>
           <span className="shrink-0 text-[13px] font-medium text-accent">
             Change

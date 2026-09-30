@@ -44,6 +44,12 @@ interface FieldProps {
   onChange: (next: string) => void;
   /** iOS keyboard capitalisation. Names are sentences; sizes and brands are not. */
   autoCapitalize?: "none" | "sentences" | "words";
+  /**
+   * Replaces the label and field-style button with whatever opens the editor
+   * — the alpha stylist's "+ Other" chip (alpha-11). The editor itself is the
+   * same layer, so the rule above still holds: text is typed on its own screen.
+   */
+  trigger?: (open: () => void) => React.ReactNode;
 }
 
 /** Prose: a textarea, and a preview that can run to two lines. */
@@ -65,6 +71,7 @@ function TextField({
   onChange,
   autoCapitalize = "sentences",
   multiline = false,
+  trigger,
 }: FieldProps & { multiline?: boolean }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -118,7 +125,9 @@ function TextField({
   }, [open, draft]);
 
   return (
-    <div>
+    <div className={trigger ? "contents" : undefined}>
+      {trigger ? trigger(start) : (
+      <>
       <label className="label" htmlFor={id}>
         {label}
         {hint && <span className="ml-1.5 normal-case tracking-normal opacity-70">{hint}</span>}
@@ -147,6 +156,8 @@ function TextField({
         </span>
         <span className="shrink-0 pt-0.5 text-[13px] font-semibold text-accent">Edit</span>
       </button>
+      </>
+      )}
 
       {open && (
         /*
