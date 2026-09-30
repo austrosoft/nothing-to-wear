@@ -748,7 +748,6 @@ check(
   (await owner.getByTestId("alpha-spread-look").first().getByTestId("alpha-new-pairing").count()) === 0,
 );
 await both3("a05-2-familiar");
-await owner.getByRole("button", { name: "Start over" }).click();
 await owner.reload({ waitUntil: "networkidle" });
 const forControl = owner.getByTestId("wear-for");
 const chips = (await forControl.getByRole("radio").allInnerTexts()).join("|");
@@ -822,7 +821,6 @@ check("alpha-04: Adjust and Something new are logged apart (round.adjust, round.
 
 // Not work with no top: tag the one not-for-work top Work only.
 await api(owner, "/api/items/wear-type", { ids: [await idByName("Burgundy knit")], wearType: "work" });
-await owner.getByRole("button", { name: "Start over" }).click();
 await owner.reload({ waitUntil: "networkidle" });
 await owner.getByTestId("wear-for").locator('[data-value="non_work"]').click();
 await owner.getByRole("button", { name: "Cosy", exact: true }).click();
@@ -902,7 +900,6 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await both3("a06b-4-more-like-this");
   await owner.keyboard.press("Escape");
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
-  // Left on the board: the fallback section below starts with Start over.
 }
 
 /* ---------------------------------------------------------------- *
@@ -923,13 +920,25 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await sleep(300);
   const first = await topName();
-  check(
-    "alpha-09: after a swap, a quiet ↶ Undo sits under that tile only",
-    first !== original && (await owner.getByTestId("alpha-undo").count()) === 1 && /↶ Undo/.test(await owner.getByTestId("alpha-undo").innerText()) &&
-      ((await owner.getByTestId("alpha-undo").boundingBox())?.height ?? 0) >= 44,
-    `${original} → ${first}`,
-  );
+  {
+    // alpha-13: an action that looks like one — a tinted pill naming what comes
+    // back, hung off its own tile; the tap area stays 44px.
+    const chip = owner.getByTestId("alpha-undo");
+    const tap = await chip.boundingBox();
+    const pill = await chip.locator("span").first().boundingBox();
+    const tile = await owner.getByTestId("alpha-piece").nth(await topIdx()).boundingBox();
+    const bg = await chip.locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    check(
+      "alpha-09/13: after a swap, a tinted '✦ Stylist's pick' chip hangs off that tile only — 32px pill, 44px tap",
+      first !== original && (await chip.count()) === 1 && /^Stylist's pick$/.test((await chip.innerText()).trim()) && (await chip.locator("svg").count()) === 1 &&
+        tap.height >= 44 && pill.height >= 32 && pill.y - (tile.y + tile.height) <= 8 && pill.y >= tile.y + tile.height &&
+        Math.abs(pill.x + pill.width / 2 - (tile.x + tile.width / 2)) <= 2 && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg),
+      `${original} → ${first}; pill ${Math.round(pill.height)}px, ${Math.round(pill.y - tile.y - tile.height)}px under the tile; bg ${bg}`,
+    );
+    check("…and the tile still says 'yours'", /yours/.test((await names())[await topIdx()]));
+  }
   await both3("a09-1-after-swap");
+  await both3("a13-3-swap-after");
 
   // Swap 2, same slot, to something that is neither of the two.
   await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
@@ -944,7 +953,11 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
   await sleep(300);
   const second = await topName();
-  check("alpha-09: swapped twice, the Undo is still there", second !== first && (await owner.getByTestId("alpha-undo").count()) === 1, `${first} → ${second}`);
+  check(
+    "alpha-09/13: swapped twice, the chip says what one tap puts back — ↶ Put back <the first swap>",
+    second !== first && (await owner.getByTestId("alpha-undo").count()) === 1 && (await owner.getByTestId("alpha-undo").innerText()).replace(/\s+/g, " ").trim().replace(/^↶ ?/, "↶ ") === `↶ Put back ${first}`,
+    `${first} → ${second}: ${(await owner.getByTestId("alpha-undo").innerText()).trim()}`,
+  );
   await both3("a09-2-swapped-twice");
 
   // Undo steps back ONE swap at a time.
@@ -1381,7 +1394,11 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
   const sent = JSON.parse(upstream.slice(before).at(-1)).messages[0].content[0].text;
   check("alpha-11: the custom line feeds the brief like the chips do", /How they want to feel: "Cute\. dinner on a terrace"/.test(sent), sent.slice(-80));
-  check("alpha-11: the TopRow has Start over and the title, no dots", (await owner.getByTestId("alpha-round").count()) === 0 && /Start over/.test(await owner.locator("body").innerText()));
+  check(
+    "alpha-11/13: the top row is ‹ › and the request — no Start over, no dots",
+    (await owner.getByTestId("alpha-round").count()) === 0 && (await owner.getByRole("button", { name: "Start over" }).count()) === 0 &&
+      (await owner.getByTestId("alpha-request").innerText()).includes("Cute, dinner on a terrace"),
+  );
   await both3("a11-5-toprow");
   // Classic shares the control, so classic is renamed too.
   await b.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
@@ -1412,7 +1429,7 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.getByRole("button", { name: /Show me three/ }).click();
   await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
   const r1 = await state();
-  check("alpha-12: round 1 — both arrows there, both greyed (never hidden)", (await back.count()) === 1 && (await fwd.count()) === 1 && !r1.back && !r1.fwd);
+  check("alpha-12/13: round 1 — both arrows there; ‹ goes to the ask screen, › greyed (never hidden)", (await back.count()) === 1 && (await fwd.count()) === 1 && r1.back && !r1.fwd);
   await owner.getByTestId("alpha-spread-look").nth(0).locator("button[aria-pressed]").click();
   await owner.getByTestId("alpha-go").click();
   await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
@@ -1436,8 +1453,8 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await sleep(200);
   const onSpread = await state();
   check(
-    "alpha-12: ‹ from the explored look lands on its three, that card still picked; › active, ‹ greyed",
-    (await owner.getByTestId("alpha-spread-look").count()) === 3 && (await owner.getByTestId("alpha-spread-look").nth(0).getAttribute("data-selected")) === "true" && !onSpread.back && onSpread.fwd,
+    "alpha-12: ‹ from the explored look lands on its three, that card still picked; › active, ‹ still active (to the ask screen)",
+    (await owner.getByTestId("alpha-spread-look").count()) === 3 && (await owner.getByTestId("alpha-spread-look").nth(0).getAttribute("data-selected")) === "true" && onSpread.back && onSpread.fwd,
   );
   await both3("a12-2-round1-back");
   await fwd.click();
@@ -1487,9 +1504,135 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
   await owner.waitForFunction(() => document.querySelector('[data-testid="alpha-spread-look"]') || /every new combination/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
   await sleep(200);
   const afterForget = await state();
-  check("alpha-12: after Forget it there is no back, and no forward — round 1 of a fresh session", !afterForget.back && !afterForget.fwd);
+  check("alpha-12: after Forget it the history is gone — › greyed, ‹ only to the ask screen: round 1 of a fresh session", afterForget.back && !afterForget.fwd);
   check("alpha-12: …logged as a new session.start", (await starts()) === startsBefore + 1, `${startsBefore} → ${await starts()}`);
   await both3("a12-4-after-forget");
+}
+
+/* ---------------------------------------------------------------- *
+ * alpha-13: ‹ › top left, no Start over; the request line is the way to a
+ * new brief — tap it (or ‹ from round 1) for the ask screen, filled in;
+ * leave without submitting and nothing changed; submit and it is new.
+ * ---------------------------------------------------------------- */
+{
+  const back = owner.getByTestId("alpha-history-back");
+  const fwd = owner.getByTestId("alpha-history-forward");
+  const req = owner.getByTestId("alpha-request");
+  const starts = async () => Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'session.start' and version = 'alpha'", args: [ownerId] })).rows[0].n);
+  const abandons = async () => Number((await db.execute({ sql: "select count(*) n from stylist_events where account_id = ? and event = 'session.abandon' and version = 'alpha'", args: [ownerId] })).rows[0].n);
+
+  await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
+  await owner.getByRole("button", { name: "Cosy", exact: true }).click();
+  await owner.getByRole("button", { name: "Cold out", exact: true }).click();
+  await owner.getByTestId("wear-for").locator('[data-value="work"]').click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await owner.getByTestId("alpha-spread-look").nth(0).locator("button[aria-pressed]").click();
+  await owner.getByTestId("alpha-go").click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 10000 });
+  await sleep(300);
+
+  // The top row, mid-session: on the explored look, one step in.
+  const row = await owner.getByTestId("alpha-top-row").boundingBox();
+  const bBox = await back.boundingBox();
+  const fBox = await fwd.boundingBox();
+  const rBox = await req.boundingBox();
+  const circle = await back.locator("span").evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, w: el.getBoundingClientRect().width }));
+  check(
+    "alpha-13: ‹ › sit top LEFT as 44px buttons with a filled circle, then the request",
+    bBox.x < 30 && fBox.x < bBox.x + 60 && rBox.x > fBox.x && bBox.width >= 44 && bBox.height >= 44 && fBox.width >= 44 &&
+      circle.w >= 32 && !/rgba\(0, 0, 0, 0\)/.test(circle.bg) && row.height <= 52 &&
+      (await owner.getByRole("button", { name: "Start over" }).count()) === 0,
+    JSON.stringify({ back: Math.round(bBox.x), fwd: Math.round(fBox.x), req: Math.round(rBox.x), circle }),
+  );
+  check(
+    "alpha-13: the request line reads as a field to tap — her words, the filter, and ✎",
+    (await req.innerText()).replace(/\s+/g, " ").trim() === "Cosy, Cold out · Work clothes ✎",
+    (await req.innerText()).replace(/\s+/g, " "),
+  );
+  await both3("a13-4-top-row");
+
+  // Peeking changes nothing: tap, change things, come back.
+  const lookBefore = await owner.getByTestId("alpha-exploring").innerText();
+  const tilesBefore = (await owner.getByTestId("alpha-piece").allInnerTexts()).join("|");
+  const calls = upstream.length;
+  const startsBefore = await starts();
+  await req.click();
+  await owner.locator("#alpha-feeling").waitFor({ timeout: 5000 });
+  await sleep(200);
+  check(
+    "alpha-13: tapping the request opens the ask screen filled in — words, chips, filter — with Clear",
+    (await owner.getByRole("button", { name: "Cosy", exact: true }).getAttribute("aria-pressed")) === "true" &&
+      (await owner.getByRole("button", { name: "Cold out", exact: true }).getAttribute("aria-pressed")) === "true" &&
+      (await owner.getByTestId("wear-for").locator('[data-value="work"]').getAttribute("aria-checked")) === "true" &&
+      (await owner.getByTestId("alpha-clear").count()) === 1 && (await fwd.isEnabled()) && !(await back.isEnabled()),
+  );
+  await both3("a13-5-edit-request");
+  await owner.getByTestId("alpha-clear").click();
+  await owner.getByRole("button", { name: "Sharp", exact: true }).click();
+  await owner.getByTestId("wear-for").locator('[data-value="any"]').click();
+  await fwd.click();
+  await owner.getByTestId("alpha-piece").first().waitFor({ timeout: 5000 });
+  await sleep(200);
+  check(
+    "alpha-13: leaving without submitting puts back exactly what was there — look, request, filter — with no model call",
+    (await owner.getByTestId("alpha-exploring").innerText()) === lookBefore && (await owner.getByTestId("alpha-piece").allInnerTexts()).join("|") === tilesBefore &&
+      (await req.innerText()).replace(/\s+/g, " ").trim() === "Cosy, Cold out · Work clothes ✎" && upstream.length === calls && (await starts()) === startsBefore &&
+      (await back.isEnabled()) && !(await fwd.isEnabled()),
+    `${upstream.length - calls} calls; ${(await req.innerText()).replace(/\s+/g, " ")}`,
+  );
+  await both3("a13-6-back-unchanged");
+
+  // ‹ back, back, back — from round 1 to the same filled-in ask screen, and › returns.
+  for (let n = 0; n < 5 && (await owner.locator("#alpha-feeling").count()) === 0; n++) {
+    await back.click();
+    await sleep(200);
+  }
+  check(
+    "alpha-13: ‹ from round 1 lands on the ask screen, filled in",
+    (await owner.locator("#alpha-feeling").count()) === 1 && (await owner.getByRole("button", { name: "Cosy", exact: true }).getAttribute("aria-pressed")) === "true",
+  );
+  await both3("a13-7-round1-back");
+  await fwd.click();
+  await sleep(200);
+  check("alpha-13: › from there returns to round 1, no model call", (await owner.getByTestId("alpha-spread-look").count()) === 3 && upstream.length === calls);
+
+  // Submitting is a new brief: new session, history and So far cleared.
+  const abandonsBefore = await abandons();
+  await req.click();
+  await owner.locator("#alpha-feeling").waitFor({ timeout: 5000 });
+  await owner.getByRole("button", { name: "Cosy", exact: true }).click(); // off
+  await owner.getByRole("button", { name: "Interesting", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await sleep(300);
+  check(
+    "alpha-13: submitting from it starts a brand-new brief — one session.start, the old one abandoned, › greyed, the new words on top",
+    (await starts()) === startsBefore + 1 && (await abandons()) === abandonsBefore + 1 && !(await fwd.isEnabled()) && (await back.isEnabled()) &&
+      /^Interesting, Cold out · Work clothes/.test((await req.innerText()).trim()) && (await owner.getByTestId("alpha-memory").innerText().catch(() => "")).includes("Work") &&
+      !(await owner.getByTestId("alpha-memory").innerText().catch(() => "")).match(/Not:|No /),
+    `${startsBefore} → ${await starts()}`,
+  );
+
+  // A long brief: truncated, never colliding with the arrows or the edge.
+  await req.click();
+  await owner.locator("#alpha-feeling").waitFor({ timeout: 5000 });
+  await owner.getByTestId("alpha-clear").click();
+  await owner.locator("#alpha-feeling").fill("Dinner with his parents at the new place by the river, then drinks with friends");
+  await owner.getByRole("button", { name: "Walking a lot", exact: true }).click();
+  await owner.getByRole("button", { name: /Show me three/ }).click();
+  await owner.getByTestId("alpha-spread-look").first().waitFor({ timeout: 30000 });
+  await sleep(300);
+  const text = req.locator("span span").first();
+  const fit = await owner.evaluate(() => ({ page: document.documentElement.scrollWidth, vw: window.innerWidth }));
+  const rb = await req.boundingBox();
+  const fb = await fwd.boundingBox();
+  check(
+    "alpha-13: a long brief truncates inside the field — no overlap with ›, no sideways scroll",
+    (await text.evaluate((el) => el.scrollWidth > el.clientWidth)) && rb.x >= fb.x + fb.width && rb.x + rb.width <= 430 - 16 + 1 && fit.page <= fit.vw,
+    JSON.stringify({ ...fit, req: [Math.round(rb.x), Math.round(rb.x + rb.width)] }),
+  );
+  await both3("a13-8-long-brief");
 }
 
 /* ---------------------------------------------------------------- *
@@ -1525,7 +1668,7 @@ if (process.env.VIDEO) {
  * ---------------------------------------------------------------- */
 
 broken = true;
-if (await owner.getByRole("button", { name: "Start over" }).count()) await owner.getByRole("button", { name: "Start over" }).click();
+await owner.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
 await owner.getByRole("button", { name: "Sharp", exact: true }).click();
 await owner.getByRole("button", { name: /Show me three/ }).click();
 await owner.getByTestId("alpha-fallback").waitFor({ timeout: 30000 }).catch(() => {});

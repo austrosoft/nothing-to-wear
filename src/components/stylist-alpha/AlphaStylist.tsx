@@ -5,7 +5,7 @@ import Link from "next/link";
 import Sheet from "@/components/Sheet";
 import { ShortText } from "@/components/LongText";
 import Thinking, { LONG_STAGES } from "@/components/Thinking";
-import WearFor from "@/components/WearFor";
+import WearFor, { wearSummary } from "@/components/WearFor";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
@@ -54,6 +54,11 @@ class AlphaError extends Error {}
  */
 const PICKED_CHIP =
   "border-accent text-accent bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]";
+
+/** A small action, not a caption and not THE button: FAMILIAR's soft accent,
+ *  a pill 32px tall (alpha-13). The caller gives it a 44px tap. */
+const TINT_CHIP =
+  "inline-flex min-h-8 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3 text-[13px] font-semibold text-accent";
 
 /** Called from handlers only; module-level so the purity lint sees no render call. */
 const now = () => Date.now();
@@ -215,6 +220,10 @@ export default function AlphaStylist({
      screen, feeding the brief exactly like the chips. */
   const [todayOther, setTodayOther] = useState("");
   const request = [feeling.trim(), ...today, todayOther.trim()].filter(Boolean).join(". ");
+  /** The brief as the top row shows it: her words, then the filter. */
+  const requestLabel = [[feeling.trim(), ...today, todayOther.trim()].filter(Boolean).join(", "), wearSummary(wear)]
+    .filter(Boolean)
+    .join(" · ");
 
   async function call<T>(body: Record<string, unknown>): Promise<T> {
     const response = await fetch("/api/stylist-alpha", {
@@ -241,7 +250,9 @@ export default function AlphaStylist({
     });
   }
 
-  async function askSpread(further: boolean, mem: MemoryEntry[] = memory, move?: "new") {
+  /** `fresh`: round 1 of a new session, history started over — "Forget it"
+   *  (move "new") and a new brief from the request line (alpha-13) both. */
+  async function askSpread(further: boolean, mem: MemoryEntry[] = memory, move?: "new", fresh = move === "new") {
     if (!request.trim() || busy) return;
     if (!started.current) started.current = now();
     if (!sessionId.current) {
@@ -260,8 +271,8 @@ export default function AlphaStylist({
         shown: shown.current,
         further,
         move,
-        // "Forget it" is round 1 of a fresh session (alpha-12).
-        session: sess(move === "new" ? 1 : round + 1),
+        // "Forget it" and a new brief are round 1 of a fresh session (alpha-12/13).
+        session: sess(fresh ? 1 : round + 1),
       });
       setWearGaps(answer.wearGaps ?? []);
       if (answer.estimates) setLastMs(answer.estimates);
@@ -277,9 +288,10 @@ export default function AlphaStylist({
       setSpread(answer.looks);
       setPicked(null);
       explored.current = false;
-      setRound((r) => (move === "new" ? 1 : r + 1));
+      setRound((r) => (fresh ? 1 : r + 1));
       setStage("spread");
-      branch(move === "new");
+      setEditing(null);
+      branch(fresh);
       toTop();
     } catch (err) {
       fail(err);
@@ -359,8 +371,54 @@ export default function AlphaStylist({
     }
   }
 
+  /*
+   * THE REQUEST IS THE WAY BACK TO THE START (alpha-13). Dominik, after Start
+   * over went: there has to be a way to "erase this all completely", but
+   * opt-in, and it should blend in. So the request line at the top of every
+   * result is a field, like a search query: tapping it (or ‹ from the first
+   * screen) opens the ask screen filled in. Submitting is a brand-new brief —
+   * a new session, history and "So far" cleared. Leaving without submitting
+   * puts back exactly what was there, including what she typed meanwhile.
+   */
+  const [editing, setEditing] = useState<{
+    returnTo: number;
+    feeling: string;
+    today: string[];
+    todayOther: string;
+    wear: WearChoice;
+  } | null>(null);
+  function editRequest() {
+    if (busy || at < 0) return;
+    setEditing({ returnTo: at, feeling, today, todayOther, wear });
+    setSheet("none");
+    setStage("ask");
+    toTop();
+  }
+  function backToLooks() {
+    if (!editing) return;
+    setFeeling(editing.feeling);
+    setToday(editing.today);
+    setTodayOther(editing.todayOther);
+    setWear(editing.wear);
+    const to = editing.returnTo;
+    setEditing(null);
+    go(to);
+  }
+  function submitAsk() {
+    if (busy || !request.trim()) return;
+    if (!editing && historyLength === 0) {
+      void askSpread(false);
+      return;
+    }
+    // A new brief: everything from the old one goes, and it is measured as
+    // a new session (the old one abandoned unless it was saved).
+    startOver();
+    void askSpread(false, [], undefined, true);
+  }
+
   function startOver() {
     abandon();
+    setEditing(null);
     setWearGaps([]);
     setStage("ask");
     setMemory([]);
@@ -427,13 +485,37 @@ export default function AlphaStylist({
         className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
-          void askSpread(false);
+          submitAsk();
         }}
       >
+        {editing && (
+          <TopRow
+            onBack={null}
+            onForward={backToLooks}
+            forwardLabel="Back to your looks"
+            title={<p className="min-w-0 flex-1 truncate text-[14px] font-medium text-muted">New request</p>}
+          />
+        )}
         <div>
-          <label className="label" htmlFor="alpha-feeling">
-            How do you want to feel?
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="label mb-0" htmlFor="alpha-feeling">
+              How do you want to feel?
+            </label>
+            {request.trim() && (
+              <button
+                type="button"
+                data-testid="alpha-clear"
+                onClick={() => {
+                  setFeeling("");
+                  setToday([]);
+                  setTodayOther("");
+                }}
+                className="tap -mr-1 px-1 text-[13px] font-medium text-accent active:opacity-70"
+              >
+                Clear
+              </button>
+            )}
+          </div>
           <textarea
             id="alpha-feeling"
             rows={2}
@@ -445,7 +527,7 @@ export default function AlphaStylist({
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                void askSpread(false);
+                submitAsk();
               }
             }}
             disabled={Boolean(busy)}
@@ -538,10 +620,24 @@ export default function AlphaStylist({
 
   const top = (
     <TopRow
-      title={feeling.trim() || [...today, todayOther.trim()].filter(Boolean).join(", ")}
-      onStartOver={startOver}
-      onBack={at > 0 && !busy ? () => go(at - 1) : null}
+      // ‹ from the first screen is the ask screen, filled in (alpha-13).
+      onBack={busy ? null : at > 0 ? () => go(at - 1) : editRequest}
       onForward={at >= 0 && at < historyLength - 1 && !busy ? () => go(at + 1) : null}
+      title={
+        <button
+          type="button"
+          data-testid="alpha-request"
+          disabled={Boolean(busy)}
+          onClick={editRequest}
+          aria-label={`Change what you asked for: ${requestLabel}`}
+          className="flex min-h-11 min-w-0 flex-1 items-center active:opacity-70"
+        >
+          <span className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-edge bg-surface pl-3.5 pr-3">
+            <span className="min-w-0 flex-1 truncate text-left text-[14px] font-semibold">{requestLabel}</span>
+            <span aria-hidden className="shrink-0 text-[14px] text-muted">✎</span>
+          </span>
+        </button>
+      }
     />
   );
   const memoryRow = (
@@ -742,9 +838,12 @@ export default function AlphaStylist({
                   toTop();
                 }
               }}
-              className="tap -ml-1 px-1 text-[13px] font-medium text-accent active:opacity-70"
+              // alpha-13: a chip, not accent text that reads like a caption.
+              className="flex min-h-11 items-center active:opacity-70"
             >
-              ← Back to the three
+              <span className={TINT_CHIP}>
+                <span aria-hidden>←</span> Back to the three
+              </span>
             </button>
           )}
         </div>
@@ -791,18 +890,7 @@ export default function AlphaStylist({
                   swap
                 />
               </button>
-              {undo[p.itemId]?.length ? (
-                <button
-                  type="button"
-                  data-testid="alpha-undo"
-                  disabled={Boolean(busy)}
-                  onClick={() => undoSwap(p)}
-                  aria-label={`Undo: put back ${undo[p.itemId].at(-1)!.piece.name}`}
-                  className="tap -mb-2 w-full text-center text-[13px] text-muted active:opacity-70"
-                >
-                  ↶ Undo
-                </button>
-              ) : null}
+              {undo[p.itemId]?.length ? <UndoChip stack={undo[p.itemId]} disabled={Boolean(busy)} onUndo={() => undoSwap(p)} /> : null}
             </div>
           ))}
           {removed.map((slot) => (
@@ -1038,39 +1126,96 @@ export default function AlphaStylist({
  * ------------------------------------------------------------------ */
 
 /*
- * No round dots (alpha-11). Dominik: "It's our metric... I don't know what
- * that means... I don't want anything on the page the user is not deriving
- * value from." Rounds are still counted — stylist_events and /admin — just not
- * drawn. The empty span keeps the title centred against Start over.
+ * BACK AND FORWARD, TOP LEFT, LIKE A BROWSER (alpha-13). Dominik: "those back
+ * and forward buttons aren't very clear... the start over is very heavy...
+ * I'd rather just have them go back, back, back... at the top left corner...
+ * like browsers do." Two 44px buttons, each a filled circle so it reads as a
+ * button and not a glyph, greyed when there is nothing that way (never
+ * hidden). Start over is gone: ‹ from the first screen is the ask screen, and
+ * the request itself is the way to a new brief. No round dots (alpha-11) —
+ * rounds are counted in stylist_events and /admin, not drawn.
  */
 function TopRow({
   title,
-  onStartOver,
   onBack,
   onForward,
+  forwardLabel = "Forward",
 }: {
-  title: string;
-  onStartOver: () => void;
+  title: React.ReactNode;
   /** Null = nothing that way: the arrow stays, greyed (never hidden). */
   onBack: (() => void) | null;
   onForward: (() => void) | null;
+  forwardLabel?: string;
 }) {
-  const arrow = "tap grid w-11 place-items-center rounded-full text-[22px] leading-none text-muted active:bg-sunk disabled:opacity-30";
+  const arrow =
+    "grid size-11 shrink-0 place-items-center active:opacity-70 disabled:opacity-35 [&>span]:grid [&>span]:size-9 [&>span]:place-items-center [&>span]:rounded-full [&>span]:bg-sunk [&>span]:text-[22px] [&>span]:leading-none [&>span]:text-ink";
   return (
-    <div className="flex min-h-11 items-center gap-2">
-      <button type="button" onClick={onStartOver} className="tap -ml-1 w-[88px] px-1 text-left text-[13px] font-medium text-accent active:opacity-70">
-        Start over
+    <div className="-ml-1 flex min-h-11 items-center gap-1" data-testid="alpha-top-row">
+      <button type="button" aria-label="Back" data-testid="alpha-history-back" disabled={!onBack} onClick={onBack ?? undefined} className={arrow}>
+        <span className="pb-0.5">‹</span>
       </button>
-      <p className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold">{title}</p>
-      <div className="-mr-1.5 flex w-[88px] justify-end">
-        <button type="button" aria-label="Back" data-testid="alpha-history-back" disabled={!onBack} onClick={onBack ?? undefined} className={arrow}>
-          ‹
-        </button>
-        <button type="button" aria-label="Forward" data-testid="alpha-history-forward" disabled={!onForward} onClick={onForward ?? undefined} className={arrow}>
-          ›
-        </button>
-      </div>
+      <button type="button" aria-label={forwardLabel} data-testid="alpha-history-forward" disabled={!onForward} onClick={onForward ?? undefined} className={arrow}>
+        <span className="pb-0.5">›</span>
+      </button>
+      <div className="ml-1 flex min-w-0 flex-1">{title}</div>
     </div>
+  );
+}
+
+/*
+ * AN ACTION LOOKS LIKE AN ACTION (alpha-13). Dominik, of the grey "↶ Undo"
+ * under a swapped tile: "I actually didn't realize it was there... I thought
+ * it was a title... it should be clear, like, oh, that's what the AI
+ * recommended, and I can go back." A tinted pill (FAMILIAR's soft accent) that
+ * says what one tap brings back: the stylist's own pick (✦, the Stylist tab's
+ * mark) when that is what is underneath, otherwise the piece before. 32px of
+ * pill in a 44px tap, hung straight off the tile it belongs to.
+ */
+function UndoChip({
+  stack,
+  disabled,
+  onUndo,
+}: {
+  stack: { piece: AlphaPiece; wasYours: boolean }[];
+  disabled: boolean;
+  onUndo: () => void;
+}) {
+  const back = stack.at(-1)!;
+  const toStylist = stack.length === 1 && !back.wasYours;
+  return (
+    <button
+      type="button"
+      data-testid="alpha-undo"
+      disabled={disabled}
+      onClick={onUndo}
+      aria-label={toStylist ? `Back to the stylist's pick: ${back.piece.name}` : `Put back ${back.piece.name}`}
+      className="flex min-h-11 w-full items-start justify-center pt-1 active:opacity-70"
+    >
+      <span className={`${TINT_CHIP} max-w-full`}>
+        {toStylist ? (
+          <>
+            <Sparkle />
+            <span className="truncate">Stylist&apos;s pick</span>
+          </>
+        ) : (
+          <>
+            <span aria-hidden>↶</span>
+            <span className="truncate">Put back {back.piece.name}</span>
+          </>
+        )}
+      </span>
+    </button>
+  );
+}
+
+/** The Stylist tab's mark, small — "this is what the AI recommended". */
+function Sparkle() {
+  return (
+    // Nav.tsx's SparkIcon paths, filled at chip size.
+    <svg aria-hidden viewBox="0 0 24 24" className="size-4 shrink-0" fill="currentColor" stroke="currentColor" strokeWidth={1} strokeLinejoin="round">
+      <path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9z" />
+      <path d="M18.6 16.6 19 18l1.4.4-1.4.4-.4 1.4-.4-1.4-1.4-.4 1.4-.4z" />
+    </svg>
   );
 }
 
