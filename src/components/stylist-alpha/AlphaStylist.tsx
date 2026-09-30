@@ -36,8 +36,8 @@ import {
  * category, the wear filter) in code. Nothing here is persisted except a saved
  * look: "no" lasts this session only.
  *
- * Any failed request hands control back to the host, which shows classic with
- * one line — the alpha never draws its own error screen.
+ * Any failed request hands control back to the host, which shows one card
+ * with Try again — the alpha never draws its own error screen.
  */
 
 type Stage = "ask" | "spread" | "board" | "saved";

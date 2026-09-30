@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 /**
  * The one stylist event the server cannot see for itself: she left.
  *
- * Every other event is recorded where it happens, in /api/style. Abandonment
+ * Every other event is recorded where it happens, in /api/stylist-alpha. Abandonment
  * is the absence of a save, so the phone reports it — on leaving the page, or
  * on starting a new brief with the last one unsaved. Sent with sendBeacon, so
  * the body arrives as text and is parsed here rather than trusted.

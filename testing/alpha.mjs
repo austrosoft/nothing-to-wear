@@ -7,19 +7,19 @@
  *      no switch in the header or on /account, no "beta" wording; the retired
  *      switch endpoints are 404 and write nothing; /admin shows the switch
  *      numbers as history that ended at that ship.
- *   2. The classic source files are untouched (still in the repo, unreachable
- *      from any screen, so a revert is one commit): /api/style has no diff
- *      against the base branch, and stylist.ts differs only as allowed below.
+ *   2. (Retired: classic's source was kept untouched for a one-commit revert.
+ *      Dominik: "you can remove the old thing" — it is deleted, and so is
+ *      the guard that kept it unchanged.)
  *   3. The stylist works end to end against a stub model, every alpha-NN
  *      behaviour asserted where it was built.
  *   4. A FAILURE is one card with Try again, never a blank screen.
  *
  * Starts its own dev server and a stub Anthropic — stop any other `next dev`.
- *   node testing/alpha.mjs            (BASE_REF=origin/claude/epic-bell-s9yydk by default)
+ *   node testing/alpha.mjs
  */
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { rmSync, openSync, readFileSync } from "node:fs";
+import { rmSync, openSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { chromium } from "playwright";
 import { signIn, TEST_INVITE } from "./session.mjs";
@@ -29,7 +29,6 @@ const STUB_PORT = 4598;
 const BASE = `http://127.0.0.1:${PORT}`;
 const DIR = "/tmp/clother-alpha";
 const EXE = "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
-const BASE_REF = process.env.BASE_REF ?? "origin/claude/epic-bell-s9yydk";
 
 const fails = [];
 let saveTopY = null;
@@ -38,44 +37,6 @@ const check = (n, ok, d = "") => {
   if (!ok) fails.push(n);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/* ---------------------------------------------------------------- *
- * 2. Source — no server needed
- * ---------------------------------------------------------------- */
-
-const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
-// StylistWorkbench is allowed one change: alpha-03 moved its `Thinking` into
-// components/Thinking.tsx so both stylists share it. The API route is not.
-const untouched = git("diff", "--name-only", BASE_REF, "--", "src/app/api/style/route.ts").trim();
-check("/api/style has no diff against the base", untouched === "", untouched);
-/*
- * alpha-07 added ONE rule to validateOutfits — `removedSlots`, optional, which
- * classic never passes. So: outside validateOutfits, only `export` keywords
- * may differ; inside it, anything may, as long as nothing in the file passes
- * `removedSlots` (classic's call sites stay exactly as they were). The runtime
- * byte-identical check above is the real guarantee; this keeps the file honest.
- */
-const stylistSrc = readFileSync("src/lib/ai/stylist.ts", "utf8").split("\n");
-const vStart = stylistSrc.findIndex((l) => /^export function validateOutfits\(/.test(l)) + 1;
-const vEnd = vStart + stylistSrc.slice(vStart).findIndex((l) => /^}/.test(l)) + 1;
-const hunks = [...git("diff", "-U0", BASE_REF, "--", "src/lib/ai/stylist.ts").matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({
-  start: Number(m[3]),
-  count: m[4] === undefined ? 1 : Number(m[4]),
-  oldCount: m[2] === undefined ? 1 : Number(m[2]),
-}));
-const outside = hunks.filter((h) => h.count > 0 && (h.start < vStart || h.start + h.count - 1 > vEnd));
-const exportOnly = outside.every((h) => h.count === 1 && h.oldCount === 1);
-const passesRemoved = stylistSrc.some((l, i) => (i + 1 < vStart || i + 1 > vEnd) && /removedSlots/.test(l));
-check(
-  "stylist.ts: only `export` keywords outside validateOutfits, and classic never passes removedSlots",
-  exportOnly && !passesRemoved && outside.every((h) => {
-    // A one-line change outside validateOutfits must be exactly an `export` added or removed.
-    const old = git("show", `${BASE_REF}:src/lib/ai/stylist.ts`).split("\n")[h.start - 1] ?? "";
-    const now = stylistSrc[h.start - 1] ?? "";
-    return old.replace(/^export /, "") === now.replace(/^export /, "");
-  }),
-  `${hunks.length} hunks, ${outside.length} outside validateOutfits (lines ${vStart}-${vEnd})`,
-);
 
 /* ---------------------------------------------------------------- *
  * The stub model: records every request, answers from the catalogue it was sent
@@ -313,7 +274,7 @@ await both(b, "a13-10-account");
 
 check("alpha-13 f: the retired switch endpoint is 404 and writes nothing", (await api(b, "/api/stylist-version", { version: "alpha", source: "header" })).status === 404 && Number(await switchRows(bId)) === 0);
 check("…and the retired per-account grant is 404, to a stranger and to the owner", (await api(b, "/api/admin/alpha", { accountId: bId, access: true })).status === 404 && (await api(owner, "/api/admin/alpha", { accountId: bId, access: true })).status === 404 && (await acct(bId)).alpha_access === 0);
-check("…the classic route is still in the repo and still answers, for a one-commit revert", /Stub Navy Denim/.test((await api(b, "/api/style", { action: "suggest", request: "something cute for dinner" })).text));
+check("…and the classic route is gone", (await api(b, "/api/style", { action: "suggest", request: "something cute for dinner" })).status === 404);
 
 await owner.goto(`${BASE}/admin`, { waitUntil: "networkidle" });
 check(

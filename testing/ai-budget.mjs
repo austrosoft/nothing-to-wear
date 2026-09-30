@@ -3,7 +3,7 @@
  *
  * The invite code stops a stranger getting a closet; nothing stopped an
  * account that already has one from spending his Anthropic credits as fast as
- * it can issue requests. `/api/capture`, `/api/analyze` and `/api/style` had
+ * it can issue requests. `/api/capture`, `/api/analyze` and the stylist had
  * no limit of any kind while the four credential routes were correctly
  * guarded — the open-signup problem one door further in, and he is handing
  * this app to people he has not met.
@@ -176,10 +176,10 @@ check(
 // key the answer is a different error — what is asserted is that the envelope
 // carries a readable sentence either way, which is the shape the UI renders.
 const styled = await page.evaluate(async () => {
-  const r = await fetch("/api/style", {
+  const r = await fetch("/api/stylist-alpha", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "suggest", request: "something warm" }),
+    body: JSON.stringify({ action: "spread", request: "something warm", wear: "any", memory: [], shown: [] }),
   });
   return { status: r.status, body: await r.json() };
 });

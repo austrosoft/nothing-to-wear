@@ -11,8 +11,8 @@ import { useEffect, useState } from "react";
  * while it waits. The seconds count up live; the caption advances through
  * `stages` as time passes.
  *
- * Extracted from StylistWorkbench's own `Thinking` (alpha-03) with its markup
- * unchanged, so classic renders exactly what it did.
+ * Extracted from the classic stylist's own `Thinking` (alpha-03) with its
+ * markup unchanged.
  */
 export interface ThinkingStage {
   at: number;

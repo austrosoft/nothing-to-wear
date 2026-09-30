@@ -21,8 +21,8 @@ export default async function StylistPage() {
    * ONE STYLIST (alpha-13 f). Dominik, 30 Sep: "we can remove this as beta.
    * This is now the official screen... we're ready for this to be prime
    * time." The switch is gone and every account gets this one, including
-   * accounts that had switched back. The classic workbench is still in the
-   * repo, unreachable from here, so going back is one commit.
+   * accounts that had switched back. The classic workbench has since been
+   * deleted: "you can remove the old thing."
    */
   const wearCounts = {
     any: owned.length,

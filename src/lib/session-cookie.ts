@@ -8,7 +8,7 @@
  * whole app with "Native module not found: node:crypto" on every route,
  * including the login page you would need in order to fix it.
  *
- * Same shape as `lib/images/url.ts` and `lib/ai/depths.ts`: the constant lives
+ * Same shape as `lib/images/url.ts` and `lib/profile-fields.ts`: the constant lives
  * where both sides can reach it, and the machinery stays where it belongs.
  */
 /*

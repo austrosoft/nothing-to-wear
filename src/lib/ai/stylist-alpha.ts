@@ -39,10 +39,9 @@ import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, type Category, type OutfitSlot } from "
 /**
  * THE ALPHA STYLIST — "a delightful outfit, every time" (product-02, alpha-01).
  *
- * Its own file on purpose: classic must not change while this is tried, so
- * everything classic already does well (the catalogue line, candidate
- * selection, id validation, the profile and wear-note blocks) is IMPORTED from
- * `stylist.ts`, and nothing here is imported back.
+ * The only stylist since classic was deleted. The shared half — the catalogue
+ * line, candidate selection, id validation, the profile and wear-note blocks —
+ * is IMPORTED from `stylist.ts`, and nothing here is imported back.
  *
  * The division of labour is the sketch's: the model composes and explains; the
  * app remembers what she said, checks every look against it and decides what
@@ -328,8 +327,8 @@ function lookSchema(withLevel: boolean) {
     ...(withLevel
       ? { level: z.enum(ALPHA_LEVELS).describe("familiar = the safe look, stretch = one real move, wild = the wild card — one of each.") }
       : {}),
-    // The same field description classic's quick path was fixed with — see
-    // `suggestionSchema` in stylist.ts. Flat names are a description problem.
+    // The same field description classic's quick path was fixed with (see
+    // CLAUDE.md, "the `name` field"). Flat names are a description problem.
     name: z
       .string()
       .describe(

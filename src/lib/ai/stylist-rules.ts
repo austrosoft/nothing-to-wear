@@ -12,8 +12,8 @@ import {
 
 /**
  * HER RULES FOR ONE REQUEST — the Work / Non-work filter and her Keep / Not
- * this / "What was off?" — in one place, so the classic stylist and the alpha
- * import the same implementation rather than growing two.
+ * this / "What was off?" — in one place. Written when two stylists shared it;
+ * the classic one is gone, and the stylist imports it from here.
  *
  * The filter is the stylist's first HARD filter, and that does not contradict
  * "weights, never filters" in `selectCandidates`: that rule is about what the
@@ -80,11 +80,6 @@ export function applyHerRules(owned: Item[], input: HerRulesInput): HerRules {
   };
 }
 
-/** Counts only: no garment names, no note text. */
-export function logCritique(keep: number, reject: number, note: string | undefined): void {
-  console.log(`[style] rerun keep=${keep} reject=${reject} note=${note?.trim() ? "yes" : "no"}`);
-}
-
 /** The slots a filtered closet must be able to fill, and how it can. */
 export function wearGapsFor(pool: Item[]): OutfitSlot[] {
   const has = new Set(pool.map((i) => CATEGORY_TO_SLOT[i.category as Category]));
@@ -96,28 +91,6 @@ export function wearGapsFor(pool: Item[]): OutfitSlot[] {
   }
   if (!has.has("shoes")) gaps.push("shoes");
   return gaps;
-}
-
-/**
- * What she said about earlier looks, under its own heading so it cannot be
- * mistaken for the request itself. Kept pieces are named (they are in the
- * catalogue); rejected ones are not — they have been removed, and naming what
- * is gone invites the model to reach for it.
- */
-export function serialiseCritique(keep: Item[], note: string | undefined): string {
-  const lines: string[] = [];
-  if (keep.length) {
-    lines.push(
-      `She KEPT these from an earlier look. Every outfit you propose must include all of them:\n${keep
-        .map((i) => `- ${i.id}: ${i.name}`)
-        .join("\n")}`,
-    );
-  }
-  if (note?.trim()) {
-    lines.push(`What she said was off about the earlier looks: "${note.trim()}"`);
-  }
-  if (!lines.length) return "";
-  return `\n\nHer feedback on the looks already shown for this request (this is her critique, not a new request):\n\n${lines.join("\n\n")}`;
 }
 
 /** The filter, said to the model so it does not wonder where half the closet went. */

@@ -7,7 +7,7 @@
  * `profile.ts` pulls in the database, so importing the union from there fails
  * the build with `Can't resolve 'fs'`, and only `next build` catches it.
  *
- * Same split, and same reason, as `lib/ai/depths.ts` and `lib/images/url.ts`.
+ * Same split, and same reason, as `lib/images/url.ts` and `lib/session-cookie.ts`.
  */
 export type StyleFor = "men" | "women";
 

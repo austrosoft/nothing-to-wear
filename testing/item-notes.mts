@@ -85,16 +85,13 @@ check("a long note is clipped by the allowance", noteText.length < long.length +
 check("at a sentence boundary, never half a sentence", /\.["]$/.test(noteText), noteText);
 
 /* ---------------------------------------------------------------- *
- * Both stylists: the same line, and a rule that says what it means
+ * The stylist: the same line, and a rule that says what it means
  * ---------------------------------------------------------------- */
 
-const classic = readFileSync("src/lib/ai/stylist.ts", "utf8");
 const alpha = readFileSync("src/lib/ai/stylist-alpha.ts", "utf8");
-check("the alpha builds its catalogue from the same serialiseItem", /\.map\(\(i\) => serialiseItem\(i, chars\)\)/.test(alpha));
-check("the classic one does too", /\.map\(\(item\) => serialiseItem\(item, descriptionChars\)\)/.test(classic));
+check("the stylist builds its catalogue from the same serialiseItem", /\.map\(\(i\) => serialiseItem\(i, chars\)\)/.test(alpha));
 const RULE = /her notes on a garment are her rules for when to wear it[^.]*outrank your own reading of the garment/i;
-check("the classic system prompt ranks her note above its own reading", RULE.test(classic));
-check("the alpha system prompt does too", RULE.test(alpha));
+check("the stylist's system prompt ranks her note above its own reading", RULE.test(alpha));
 
 /* ---------------------------------------------------------------- *
  * The screen

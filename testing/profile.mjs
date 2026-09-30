@@ -111,24 +111,27 @@ check(
 // audiences are allowed to differ and only one of them softens.
 check("the prompt does not soften", /These are not preferences/.test(src));
 
+// The stylist's system prompt — stylist-alpha.ts, the only stylist since
+// classic was deleted.
+const stylistSrc = readFileSync("src/lib/ai/stylist-alpha.ts", "utf8");
+const system = stylistSrc.slice(stylistSrc.indexOf("const SYSTEM = `"), stylistSrc.indexOf("`;", stylistSrc.indexOf("const SYSTEM = `")));
 check(
   "the system prompt says the two are different kinds of instruction",
-  /not the same kind of instruction/i.test(src) && /do not trade off against the request/i.test(src),
+  /"Steer towards" is taste/.test(system) && /"Never do these" are constraints/.test(system) && /wrong however good it is/.test(system),
 );
 check(
   "and tells it to style within the convention rather than hedge",
-  /MENSWEAR or in WOMENSWEAR/.test(src) && /hedging between them/i.test(src),
+  /man in menswear or a woman in womenswear/.test(system) && /never hedge between the two/i.test(system),
 );
+check("and the profile block reaches the model", /serialiseProfile\(profile\)/.test(stylistSrc));
 
 /* ---------------------------------------------------------------- *
- * "Surprise me" must not be able to unset who you are
+ * Nothing the stylist switches off may unset who you are
  * ---------------------------------------------------------------- */
 
-const suggest = src.slice(src.indexOf("export async function suggestOutfits"));
 check(
-  "the profile is read outside the fresh/setting branch",
-  /const profile = await styleProfile\(\);/.test(suggest) &&
-    !/options\.fresh[^\n]*styleProfile/.test(suggest),
+  "the profile is read on every ask, outside the wear-notes setting's branch",
+  /^\s*styleProfile\(\),$/m.test(stylistSrc) && !/wearNotesEnabled[^\n]*styleProfile/.test(stylistSrc),
   "ignoring past outfits is not permission to dress a man in womenswear",
 );
 

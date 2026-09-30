@@ -46,27 +46,27 @@ AI prompts, and validation all read from it. Do not hardcode these lists anywher
 `client.messages.parse()` with `zodOutputFormat` for anything structured — never
 parse JSON out of free text.
 
-**The stylist asks two different questions, and the model is not the lever.**
-Quick is the default and runs on submit; deeper paths are actions on a RESULT,
-never a choice made before one exists. "Quick as default. But then it should be
-very clear that you say more options."
+**There is one stylist, and the model is not the lever.** It is
+`src/lib/ai/stylist-alpha.ts` behind `/api/stylist-alpha`, drawn by
+`components/stylist-alpha/`. `src/lib/ai/stylist.ts` is its shared half — the
+catalogue line, candidate selection, the profile and wear-note blocks and
+`validateOutfits` — and holds no prompt and makes no call. The classic
+stylist (`StylistWorkbench`, `/api/style`, `depths.ts`) is deleted: "you can
+remove the old thing. We don't need that in the code base anymore."
 
-Opus at high effort writing three outfits is 18.9s. The same model at low effort
-writing ONE is 3.1s — output tokens went 1360 to 190 and took the wait with
-them. So quick is not "deep on a cheaper model", it is a smaller ask: one
-outfit, a one-sentence rationale, "the first good answer, not the best
-possible". Both depths are one code path with two configs; the number of
-outfits and the effort are parameters.
+The lesson classic measured still sets the shape: Opus at high effort writing
+three outfits was 18.9s; the same model at low effort writing ONE was 3.1s —
+output tokens went 1360 to 190 and took the wait with them. The size of the
+ask and the effort are the levers, not the model.
 
-- `src/lib/ai/depths.ts` is **client-safe and imports nothing** — the UI needs
-  to name a depth, and `stylist.ts` pulls in the database and the SDK. The
-  model, effort and token budget stay server-side in `stylist.ts`, keyed by the
-  same union so a new depth fails the build until both halves are answered.
-- **Quick does not hang off `CLOTHER_MODEL`.** That variable is the default for
-  photo tagging and for the deep stylist; sharing it means the next person who
-  sets it to save money on bulk labelling silently changes the stylist too.
-  Sonnet over Haiku for quick was a choice about voice, not speed — Haiku is
-  faster and cheaper and names every look "Effortlessly put together".
+- `stylist-alpha-types.ts` is **client-safe** — the screen needs the names, and
+  `stylist-alpha.ts` pulls in the database and the SDK.
+- **The stylist does not hang off `CLOTHER_MODEL`.** It runs on `QUICK_MODEL`
+  (in `stylist.ts`). `CLOTHER_MODEL` is the default for photo tagging; sharing
+  it means the next person who sets it to save money on bulk labelling silently
+  changes the stylist too. Sonnet over Haiku was a choice about voice, not
+  speed — Haiku is faster and cheaper and names every look "Effortlessly put
+  together".
 - **`shortfall` lets it decline, and the bar is "not appropriate", never "not
   ideal".** One nullable sentence on the whole answer — not per outfit, because
   it is about the closet against the request, and because an answer with NO
@@ -81,59 +81,45 @@ outfits and the effort are parameters.
   fires on requests a full closet serves fine. The bar belongs in the prompt and
   the check belongs in an eval over closet sizes — at 48 garments nothing should
   fire.
-- **"Try another" never repeats a combination, and the GUARANTEE IS IN CODE.**
-  "It keeps suggesting the same thing... sometimes I just want quick, like try
-  again, try again, before I go to the more advanced one. And of course, if we
-  run out of things, that's fine. Like the same combination should not appear
-  twice."
+- **A combination is never shown twice in a session, and the GUARANTEE IS IN
+  CODE.** "It keeps suggesting the same thing... And of course, if we run out
+  of things, that's fine. Like the same combination should not appear twice."
 
   The prompt names what has been shown and the server checks the answer: a
-  returned repeat is dropped and the call retried, up to `EXCLUDE_RETRIES`.
-  "Do not repeat these" as a prompt rule alone is the shape of instruction the
+  returned repeat is dropped and the call retried, up to `RETRIES`. "Do not
+  repeat these" as a prompt rule alone is the shape of instruction the
   shortfall bench measured the model ignoring — and here a repeat IS the
   complaint, so he spots the failure instantly. The prompt saves the retry most
   of the time; the filter is what makes it true.
 
-  **A combination is the SET, not a garment.** The same trousers with a
-  different top is a different outfit and is where variety comes from in a
-  fifteen-piece closet; excluding used garments would empty it in three taps.
+  **A combination is the SET, not a garment** (`lookSignature`). The same
+  trousers with a different top is a different outfit and is where variety
+  comes from in a fifteen-piece closet; excluding used garments would empty it
+  in three taps.
 
-  **Scoped to the brief, not the session.** A combination that was right for
-  "something warm" is a fine answer to "smart casual", and session-scoping
-  would start refusing correct answers by the afternoon. The client keeps the
-  signatures in a ref — losing them on reload is fine.
-
-  **It is not "Surprise me" and must not be folded into it.** That ignores the
-  wear feedback, a statement about history; this refuses a repeat, a statement
-  about this conversation. One parameter with two meanings is how a lever stops
-  being predictable.
+  **Scoped to the session — one brief — not to the account.** A combination
+  that was right for "something warm" is a fine answer to "smart casual".
 
   Out of combinations, the offer goes away and the reason takes its place. A
   button that silently does nothing is this feature's failure mode.
-- `DEEPER` is a menu with one row. He has already named the next two, "multiple
-  options" and "think harder"; those are entries, not rewrites.
-- **The `name` field needs its own instruction, and low effort is why.** Quick
-  shipped "Wrap Dress Cute Day" and "Easy Elegance" against deep's "Olive Silk,
-  Dark Leather" — with the same model it had been benchmarked on. The
-  description was "short evocative name, max 5 words" in both depths, and a
-  prompt that says spend no effort weighing things spends none on the name
+- **The `name` field needs its own instruction, and low effort is why.**
+  Classic's quick path shipped "Wrap Dress Cute Day" and "Easy Elegance"
+  against deep's "Olive Silk, Dark Leather" — with the same model it had been
+  benchmarked on. The description was "short evocative name, max 5 words", and
+  a prompt that says spend no effort weighing things spends none on the name
   either. Raising the effort did not fix it; describing the field did, for
-  free. Anything else that reads flat on the quick path is a description to
-  sharpen before it is a model to change.
+  free, and the stylist carries that description. Anything else that reads flat
+  is a description to sharpen before it is a model to change.
 - Whatever it costs is on the button before it is tapped, and the numbers round
-  UP: quick benched 3.1s and measured 4.0s live, deep benched 18.9s and
-  measured 16.5s. An optimistic number is the one that makes the app feel slow.
-  A three-second wait and a twenty-second wait are not the same screen either —
-  `Thinking` reads from the depth rather than promising 20-40 seconds for
-  everything.
-- **The actions on a result are CHIPS ABOVE THE LOOK, not cards below it.**
-  "Move options up. They're very hidden." As full-width rows under the outfit
-  they were past the board, the name, the rationale, the piece list and Save —
-  off the bottom of a 932px screen. Moving those rows up as they were solved
-  that by hiding the ANSWER instead: 250px of actions put the outfit's name and
-  Save below the fold, which is worse. Chips cost about 50px for the same three
-  actions in the same order. Wrapped, not scrolled — a closed set, so every
-  option has to be on screen. The cost still rides on the deep one, inline.
+  UP (`estimateSeconds`, the measured 75th percentile): classic's quick benched
+  3.1s and measured 4.0s live, deep benched 18.9s and measured 16.5s. An
+  optimistic number is the one that makes the app feel slow.
+- **The actions on a result sit ABOVE THE LOOK, not below it.** Learned on
+  classic's result screen: "Move options up. They're very hidden." As
+  full-width rows under the outfit they were off the bottom of a 932px screen;
+  moving those rows up as they were hid the ANSWER instead. Compact chips
+  solved both. Wrapped, not scrolled — a closed set, so every option has to be
+  on screen.
 
 - **The prompt says what outerwear is FOR, and that is what stops the blazer.**
   A seven-garment closet returned blazer + graphic tee + jeans for both
@@ -326,14 +312,8 @@ npx tsx testing/warmth-gate.mjs   # the gate, and the two things it must NOT gat
   not move; `clip` now ends at a sentence, or at worst a word, never inside one.
 
 ```bash
-node testing/stylist-modes.mjs      # which depth is asked for, and what she is told it costs
 node testing/catalogue-budget.mjs   # descriptions survive whole, and the old clip still inverts
 ```
-
-It stubs `/api/style` on purpose: a test that needs an API key is a test that
-never runs, and which depth the client requests is entirely on this side of the
-wire. It does NOT check that quick is really three seconds — that is a
-benchmark, not a browser assertion.
 
 **Images are content-addressed.** `saveImage()` returns a row id; serve via
 `/api/images/[id]?v=thumb|full|card|detail`. Never write into `public/` and
@@ -757,10 +737,10 @@ clothes" into the prompt, because nothing else could say it.
     not hidden in a menu; chips there were a fourth wall of pills and signal
     "pick several". No tap-to-clear, no "not set".
   - Stylist: ONE segmented control, `For [ Anything | Work | Not work ]`,
-    under the request and above the examples (`WearFor`, shared by classic
-    and the alpha; `SegmentedChoice` is the track both controls use). The
-    three chips it replaced sat under "Dress me" in the example prompts'
-    shape and read as more prompts. **It is ALWAYS rendered, and an option
+    under the request and above the examples (`WearFor`; `SegmentedChoice` is
+    the track it and the garment form's control share). The three chips it
+    replaced sat under "Dress me" in the example prompts' shape and read as
+    more prompts. **It is ALWAYS rendered, and an option
     with none of its own tag behind it is DISABLED**, with one line under the
     track saying why and linking to Select mode. It used to be hidden until
     she had tagged something, and hidden read as removed — Dominik, 29 Sep:
@@ -784,15 +764,14 @@ clothes" into the prompt, because nothing else could say it.
   trimmed, because a look missing a piece is not the look she judged. A slot the
   filter empties ("no work shoes") is said and linked to Select mode, never
   invented around.
-- **Keep / Not this / "What was off?" on a look.** Tap a piece to cycle.
-  Kept pieces must be in every later look (enforced in `validateOutfits`),
-  rejected ones leave the catalogue, the note goes under its own heading as her
-  critique. ALL of it carries to every rerun of the same brief — Try another,
-  deeper, Surprise me — and clears for a new brief or filter. Logged as counts
-  only: `[style] rerun keep=N reject=M note=yes|no`.
+- **Keep / Not this on a look.** Kept pieces must be in every later look
+  (enforced in `validateOutfits`), rejected ones leave the catalogue, and
+  everything she said carries to every later round of the session and clears
+  for a new brief. Counts only reach `stylist_events`.
 
 ```bash
-node testing/work-filter.mjs   # 019 replayed from the file; the three controls on screen; the prompt per filter; every rerun keeps her word
+node testing/work-filter.mjs   # 019 replayed from the file; the three controls on screen
+node testing/alpha.mjs         # the stylist's half: the prompt per filter, and every round keeps her word
 ```
 
 **There is ONE stylist since 30 Sep, and the switch is history.** Dominik:
@@ -801,32 +780,32 @@ switch... we're ready for this to be prime time now."* (alpha-13 f). Every
 account gets the new stylist (`stylist-alpha.ts`, `AlphaStylist`), including
 accounts that had switched back to classic. The header switch, the `/account`
 row and the `/admin` per-account toggle are gone; `/api/stylist-version` and
-`/api/admin/alpha` answer 404 and write nothing; signup no longer writes a
-`version.switch` row. `/admin` still shows the switch numbers, labelled as
+`/api/admin/alpha` are deleted (Next's own 404, nothing written); signup no
+longer writes a `version.switch` row. `/admin` still shows the switch numbers, labelled as
 history that ended at that ship — they are the record of how the beta went.
 
-- **The classic stylist is still in the repo, unreachable from any screen**:
-  `StylistWorkbench`, `/api/style`, `depths.ts` and the classic half of
-  `stylist.ts`. Going back is one commit. Deleting it (alpha-13 g) was asked
-  for and is PENDING Dominik's go-ahead — a delete was refused by the
-  session's permission check, so nothing was removed.
+- **The classic stylist is deleted** (alpha-13 g, on Dominik's go-ahead):
+  `StylistWorkbench`, `/api/style`, `depths.ts`, the classic half of
+  `stylist.ts` and `lib/stylist-version.ts` down to `switchSummary`. Going back
+  means the git history, not a flag.
 - **A failure is a card with Try again**, not a fall back to classic. It never
   shows a blank screen, and a spent budget shows the server's own sentence.
-- **The measured lessons below were written against classic's prompt.** Two
-  were missing from the new one and were ported on 30 Sep: a warmth shortfall
-  requires having used the warmest thing, and menswear/womenswear is a
-  convention to style within, never to hedge. The outerwear rule, the
-  shortfall bar and the name/shortfall `.describe()` fixes were already there.
-  Quick/deep, `DEEPER`, "Try another" and "Surprise me" are classic features;
-  the new stylist's equivalents are the spread, More like this, None of these
-  and Forget it.
+- **The measured stylist lessons in this file were won against classic's
+  prompt.** Two were missing from the new one and were ported on 30 Sep: a
+  warmth shortfall requires having used the warmest thing, and
+  menswear/womenswear is a convention to style within, never to hedge. The
+  outerwear rule, the shortfall bar and the name/shortfall `.describe()` fixes
+  were already there. Quick/deep, `DEEPER`, "Try another" and "Surprise me"
+  went with classic; the stylist's equivalents are the spread, More like this,
+  None of these and Forget it.
 
 **The stylist is measured per version, and the table cannot hold a word of
 hers.** `stylist_events` (migration 017, `lib/stylist-events.ts`) records
 session.start, round.shown, round.reaction, look.saved and session.abandon, each
-tagged `classic` or `alpha`, with a round number, counts and ms since the session
-started. It exists so the alpha stylist is judged against a baseline instead of a
-feeling, and it is written for classic from the day it shipped for that reason.
+tagged with the stylist that wrote it, with a round number, counts and ms since
+the session started. It was built so the alpha was judged against classic's
+baseline instead of a feeling; rows tagged `classic` are that history, and
+every new row is `alpha`.
 The schema has NO text column, and the test asserts the column list, because the
 day someone adds "just the request, for debugging" is the day her words leave
 the product. A session is one brief on the phone; a rerun is a round; leaving,
@@ -846,8 +825,8 @@ how to best optimize."* And the standing rule: *"getting good labels is better
 than 0.02$ savings"* — this is measurement, not a reason to downgrade a model.
 
 - `metered()` in `lib/ai/usage.ts` wraps each call where it is made and writes
-  `model_calls` (migration 018): feature (`label | label_retry | style_quick |
-  style_deep | style_alpha`), model, the four token counts from
+  `model_calls` (migration 018): feature (`label | label_retry | style_alpha`,
+  plus `style_quick | style_deep`, classic's, now history only), model, the four token counts from
   `response.usage`, ms, ok. FAILED calls are rows too, with zero tokens. No
   prompt, no answer, no garment — the test asserts the column list.
 - **No dollar amount is stored.** `PRICES` in `lib/ai/client.ts` is the only
@@ -1504,7 +1483,9 @@ screen prints both numbers.
   `forgetWearHistory()` leaves `wear_count` and `last_worn_at` alone: they are
   the counters, they predate the log, and zeroing them would erase how often
   she has worn something as a side-effect of clearing what she said about it.
-- **"Surprise me" is per-request and is an action ON a result.** The wish
+- **"Surprise me" was per-request and an action ON a result** — a classic
+  feature, deleted with it; the reasoning stands for anything that replaces
+  it. The wish
   arrives when she looks at a suggestion and it feels like last week's, so
   asking her to decide up front whether to ignore her own history is a choice
   made blind — the same reason the deeper questions are result actions. It is

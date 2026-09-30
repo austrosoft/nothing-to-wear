@@ -96,8 +96,8 @@ const Body = z.discriminatedUnion("action", [
 
 /**
  * The stylist's endpoint — every account's since 30 Sep (alpha-13 f). It
- * was 404 for an account whose switch was off; there is no switch now. The
- * classic `/api/style` is still in the repo, unused by any screen.
+ * was 404 for an account whose switch was off; there is no switch now, and
+ * the classic `/api/style` it replaced has been deleted.
  *
  * Logs COUNTS only — no garment names, no request text, no notes. Measurement
  * by version is alpha-01 part 2 (`stylist_events`, Builder 2); until that

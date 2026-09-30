@@ -1,8 +1,7 @@
 /**
  * The alpha stylist's shapes and fixed vocabularies. CLIENT-SAFE: imports
- * nothing that touches the database or the SDK, for the same reason
- * `depths.ts` does — the screen needs these names and `stylist-alpha.ts` pulls
- * in the whole server.
+ * nothing that touches the database or the SDK — the screen needs these
+ * names and `stylist-alpha.ts` pulls in the whole server.
  */
 import type { BoardItem } from "@/lib/render/types";
 import {

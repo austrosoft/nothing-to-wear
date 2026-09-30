@@ -16,16 +16,15 @@
  *            segmented "For" (always shown; an option greys out until she has
  *            tagged something for it — wear-03), and
  *            Select as a header action with a two-decision bar, Reset and Undo.
- * stylist-05 Work is a HARD filter: the catalogue the model sees holds only
- *            work + anytime; an answer naming anything else is rejected and
- *            asked again; an empty slot is said, not invented around.
- * stylist-06 Keep / Not this / "What was off?": kept pieces are in the next
- *            look, rejected ones never come back, and ALL of it carries to
- *            every later rerun of the brief — then clears for a new one.
  *
- * A stub model builds its looks from the catalogue it is actually sent, so
- * every assertion about the filter is an assertion about the real prompt.
- * No key needed. Starts its own dev server — stop any other `next dev` first.
+ * The stylist's half — Work as a HARD filter on what the model is sent, Keep /
+ * Not this, and what the stylist records — was classic's and was asserted
+ * here through classic's screen. Classic is deleted; the stylist's own
+ * versions of those checks live in testing/alpha.mjs. What stays here is the
+ * shared "For" control on /stylist.
+ *
+ * A stub model labels the captured photo. No key needed. Starts its own dev
+ * server — stop any other `next dev` first.
  *   node testing/work-filter.mjs
  */
 import { spawn } from "node:child_process";
@@ -55,9 +54,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- the model: labels photos, and dresses from the catalogue it is sent ----
 
-const prompts = [];
 let calls = 0;
-const plan = { forceNext: null, dropKeptNext: false };
 const GARMENT = {
   name: "Stub navy tee", category: "top", subcategory: "t-shirt", brand: null,
   colors: [{ name: "navy", hex: "#1f2a4a" }], pattern: "solid", material: null,
@@ -65,46 +62,16 @@ const GARMENT = {
   styleDescription: "A plain navy tee.", uprightRotation: "0", confidence: 0.9,
 };
 
-function dress(text) {
-  const lines = text.split("\n");
-  const catalogue = lines
-    .map((l) => l.split(" | "))
-    .filter((f) => f.length > 5 && /^[\w-]{12}$/.test(f[0]))
-    .map((f) => ({ id: f[0], category: f[2] }));
-  const keptAt = lines.findIndex((l) => l.startsWith("She KEPT"));
-  const kept = keptAt < 0 ? [] : lines.slice(keptAt + 1).filter((l) => l.startsWith("- ")).map((l) => l.slice(2, 14));
-  const pieces = [];
-  for (const slot of ["top", "bottom", "shoes"]) {
-    const keep = plan.dropKeptNext ? null : catalogue.find((c) => c.category === slot && kept.includes(c.id));
-    // Ignoring her Keep means genuinely leaving it out, not landing on it by rotation.
-    const options = catalogue.filter(
-      (c) => c.category === slot && !(plan.dropKeptNext && kept.includes(c.id)),
-    );
-    const pick = keep ?? options[calls % Math.max(1, options.length)];
-    if (pick) pieces.push({ itemId: pick.id, slot, styleNote: null });
-  }
-  if (plan.forceNext) {
-    pieces[0] = { itemId: plan.forceNext, slot: "top", styleNote: null };
-    plan.forceNext = null;
-  }
-  plan.dropKeptNext = false;
-  return { shortfall: null, outfits: [{ name: `Stub look ${calls}`, rationale: "Because.", pieces }] };
-}
-
 const stub = createServer((req, res) => {
   let body = "";
   req.on("data", (d) => (body += d));
   req.on("end", () => {
     calls++;
-    const parsed = JSON.parse(body || "{}");
-    const text = parsed.messages?.[0]?.content?.map((c) => c.text ?? "").join("\n") ?? "";
-    const vision = /Catalogue this garment|photos are all of the same garment/.test(text);
-    if (!vision) prompts.push(text);
     res.setHeader("content-type", "application/json");
     res.end(
       JSON.stringify({
         id: `msg_${calls}`, type: "message", role: "assistant", model: "stub",
-        content: [{ type: "text", text: JSON.stringify(vision ? GARMENT : dress(text)) }],
+        content: [{ type: "text", text: JSON.stringify(GARMENT) }],
         stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
       }),
     );
@@ -220,7 +187,7 @@ await page.goto(`${BASE}/stylist`, { waitUntil: "networkidle" });
 // Attached, not visible: the first compile of /stylist can hold the page in
 // its loading state past the default wait, and the question here is only
 // whether the rendered page carries the control.
-await page.locator("#vibe").waitFor({ state: "attached", timeout: 60000 });
+await page.getByTestId("wear-for").first().waitFor({ state: "attached", timeout: 60000 });
 // wear-03: hidden read as removed, so it is always there, greyed where it cannot act.
 {
   const wf = page.getByTestId("wear-for");
@@ -338,34 +305,7 @@ const workCards = await page.locator('a[href^="/closet/"]').count();
 await shot("3-closet-work-filter");
 check("the closet's Work chip shows only work garments", workCards === 4, `${workCards} cards`);
 
-// ---- stylist-05 ---------------------------------------------------------------
-
-const idsIn = (text) => new Set(text.split("\n").map((l) => l.split(" | ")[0]).filter((s) => /^[\w-]{12}$/.test(s)));
-const style = (body) => api("/api/style", { action: "suggest", request: "office day", ...body });
-
-let r = await style({ wear: "work" });
-const sentWork = idsIn(prompts.at(-1));
-const allowed = new Set([W1, W3, W2, W4, A1, A2, U1, U2, X]);
-check("Work: the model is sent only work + anytime garments", [...sentWork].every((id) => allowed.has(id)) && sentWork.size === 9, [...sentWork].join(","));
-check("…non-work never reaches it", ![N1, N2].some((id) => sentWork.has(id)));
-check("…and the untouched ones do, as the default Anytime he chose", [U1, U2].every((id) => sentWork.has(id)));
-check("…and is told why", /This is for WORK/.test(prompts.at(-1)));
-check("…and the look it returns is all work", r.outfits[0]?.pieces.every((p) => allowed.has(p.itemId)), JSON.stringify(r.outfits[0]?.pieces));
-
-const before = calls;
-plan.forceNext = N1;
-r = await style({ wear: "work" });
-check("an answer naming a non-work piece is REJECTED, not trimmed", !r.outfits.some((o) => o.pieces.some((p) => p.itemId === N1)));
-check("…and asked again", calls - before === 2, `${calls - before} calls`);
-check("…and says so in the log", /\[style\] rejected=1 reason=rules/.test(logText()));
-
-r = await style({ wear: "any" });
-check("Any: non-work garments are in too", [N1, N2].every((id) => idsIn(prompts.at(-1)).has(id)));
-
-await api("/api/items/wear-type", { ids: [A1, A2, U2], wearType: "non_work" });
-r = await style({ wear: "work" });
-check("a slot the filter empties is said: no work shoes", JSON.stringify(r.wearGaps) === '["shoes"]', JSON.stringify(r.wearGaps));
-await api("/api/items/wear-type", { ids: [A1, A2, U2], wearType: "anytime" });
+// ---- the stylist's For control, once she has tagged ------------------------
 
 await page.goto(`${BASE}/stylist`);
 // Visible only: mid-navigation the outgoing and incoming trees can both carry
@@ -376,105 +316,27 @@ const opts = (await forControl.getByRole("radio").allInnerTexts()).join("|");
 check("once she has tagged, the Use clothes from control offers Everything | Work | Not work", opts === "Everything|Work|Not work", opts);
 check("…it defaults to Everything", (await forControl.locator('[aria-checked="true"]').getAttribute("data-value")) === "any");
 check("…both options live, and the line gone", (await forControl.getByRole("radio").evaluateAll((els) => els.every((e) => !e.disabled))) && (await forControl.getByTestId("wear-for-hint").count()) === 0);
-const [forTop, exTop] = await Promise.all([
-  forControl.evaluate((e) => e.getBoundingClientRect().top),
-  page.getByRole("button", { name: "Dress me" }).evaluate((e) => e.getBoundingClientRect().top),
-]);
-check("…and sits above Dress me, under the request", forTop < exTop);
 check("…and is not a chip", (await forControl.locator(".chip").count()) === 0);
 await shot("0-stylist-for");
 
-// ---- stylist-06, through the screen --------------------------------------------
+// ---- what the stylist records has no room for words ----------------------------
 
-await forControl.locator('[data-value="work"]').click();
-await page.locator("#vibe").fill("office day");
-await page.getByRole("button", { name: "Dress me" }).click();
-await page.locator("[data-piece]").first().waitFor({ timeout: 30000 });
-const firstLook = await page.locator("[data-piece]").evaluateAll((els) => els.map((e) => e.getAttribute("data-piece")));
-const [keepId, rejectId] = firstLook; // the top, the bottom
-check("the collapsed request says what it is for", /office day · Work clothes/.test(await page.getByRole("button", { name: /Change/ }).innerText()));
-await page.locator(`[data-piece="${keepId}"]`).click();
-await page.locator(`[data-piece="${rejectId}"]`).click();
-await page.locator(`[data-piece="${rejectId}"]`).click();
-check("tap cycles: Keep", (await page.locator(`[data-piece="${keepId}"]`).getAttribute("data-mark")) === "keep");
-check("…tap twice: Not this", (await page.locator(`[data-piece="${rejectId}"]`).getAttribute("data-mark")) === "reject");
-await page.getByTestId("what-was-off").getByRole("button", { name: "Too formal" }).click();
-await shot("4-stylist-look-marked");
-await page.getByTestId("what-was-off").scrollIntoViewIfNeeded();
-await shot("5-stylist-what-was-off");
-
-const beforeRerun = calls;
-plan.dropKeptNext = true; // the first answer ignores her Keep, and must be refused
-await page.getByTestId("try-with-feedback").click();
-await until(async () => (calls - beforeRerun >= 2 ? true : null), 30000);
-await page.locator("[data-piece]").first().waitFor();
-await sleep(500);
-const rerunPrompt = prompts.at(-1);
-check("the rerun tells the model what she kept", rerunPrompt.includes(`She KEPT`) && rerunPrompt.includes(`- ${keepId}:`));
-check("…and what was off, under its own heading", /this is her critique, not a new request/.test(rerunPrompt) && /Too formal/.test(rerunPrompt));
-check("…and the rejected piece is gone from the catalogue", !idsIn(rerunPrompt).has(rejectId));
-const secondLook = await page.locator("[data-piece]").evaluateAll((els) => els.map((e) => e.getAttribute("data-piece")));
-check("a look missing her Keep was refused and asked again", calls - beforeRerun === 2, `${calls - beforeRerun} calls`);
-check("the next look HAS her kept piece, still marked Keep", secondLook.includes(keepId) && (await page.locator(`[data-piece="${keepId}"]`).getAttribute("data-mark")) === "keep");
-check("…and not the one she said no to", !secondLook.includes(rejectId));
-check("the log carries counts only", /\[style\] rerun keep=1 reject=1 note=yes/.test(logText()) && !/Too formal/.test(logText()));
-
-await page.getByRole("button", { name: "Try another", exact: true }).click();
-await until(async () => (prompts.at(-1) !== rerunPrompt ? true : null), 30000);
-const third = prompts.at(-1);
-check("EVERY later rerun still carries it: kept, note, and the rejected piece gone", third.includes(`- ${keepId}:`) && /Too formal/.test(third) && !idsIn(third).has(rejectId));
-check("…and the Work filter stayed set", /This is for WORK/.test(third));
-
-await page.locator("[data-piece]").first().waitFor();
-await page.getByRole("button", { name: /Change/ }).click();
-await page.locator("#vibe").fill("dinner out");
-await page.getByRole("button", { name: "Dress me" }).click();
-await until(async () => (/dinner out/.test(prompts.at(-1)) ? true : null), 30000);
-check("a NEW brief starts clean", !/She KEPT|her critique/.test(prompts.at(-1)) && idsIn(prompts.at(-1)).has(rejectId));
-
-// ---- alpha-01 part 2: what the stylist records, and what it must not ----------
-
-await page.locator("[data-piece]").first().waitFor();
-await page.getByRole("button", { name: /save to my outfits/i }).first().click();
-await page.getByRole("link", { name: /saved/i }).first().waitFor({ timeout: 15000 });
-await sleep(500);
-const events = (
-  // Styling sessions only: signing up now records which stylist the account
-  // is on (version.switch, beta-default), and that is not part of a brief.
-  await db.execute("select session_id, version, event, round, looks, keep, reject, ms from stylist_events where event != 'version.switch' order by id")
-).rows;
-const sessions = [...new Set(events.map((e) => e.session_id))];
-const first = events.filter((e) => e.session_id === sessions[0]);
-const trail = first.map((e) => `${e.event}@${e.round}`).join(" ");
-check(
-  "the first brief is recorded round by round, and its abandonment",
-  /^session\.start@1 round\.shown@1 round\.reaction@2 round\.shown@2 round\.reaction@3 round\.shown@3 session\.abandon@3$/.test(trail),
-  trail,
-);
-const reaction = first.find((e) => e.event === "round.reaction");
-check("…a reaction carries COUNTS: keep 1, reject 1", Number(reaction?.keep) === 1 && Number(reaction?.reject) === 1);
-check("…every event is tagged classic", events.every((e) => e.version === "classic"));
-check("…and ms only ever grows", first.every((e, i) => i === 0 || Number(e.ms) >= Number(first[i - 1].ms)));
-const second = events.filter((e) => e.session_id === sessions[1]);
-check("the new brief is a new session, and her save is recorded", second.some((e) => e.event === "session.start") && second.some((e) => e.event === "look.saved"));
 const columns = (await db.execute("pragma table_info(stylist_events)")).rows.map((r) => r.name);
 check(
   "the table has no room for words: no garment names, no request, no note",
   columns.join(",") === "id,account_id,session_id,version,event,round,looks,keep,reject,ms,created_at",
   columns.join(","),
 );
-check("…and nothing she typed reached it", !JSON.stringify(events).match(/office|dinner|formal/i));
 
 // ---- cost-01: every call is a row, and the rows hold no words -----------------
 const calls_ = (await db.execute("select feature, model, ok, input_tokens, output_tokens from model_calls")).rows;
 const byFeature = (f) => calls_.filter((r) => r.feature === f);
-check("every stylist call is a cost row, on the quick model", byFeature("style_quick").length === prompts.length && byFeature("style_quick").every((r) => r.model === "claude-sonnet-5-5"), `${byFeature("style_quick").length} rows, ${prompts.length} calls`);
 check("the capture's label is a cost row, on the label model", byFeature("label").length >= 1 && byFeature("label").every((r) => r.model === "claude-opus-5-5"));
-check("…with the tokens the API reported", byFeature("style_quick").every((r) => Number(r.input_tokens) === 1 && Number(r.output_tokens) === 1));
+check("…with the tokens the API reported", byFeature("label").every((r) => Number(r.input_tokens) === 1 && Number(r.output_tokens) === 1));
 const costCols = (await db.execute("pragma table_info(model_calls)")).rows.map((r) => r.name).join(",");
 check("the cost table has no room for a prompt or an answer", costCols === "id,account_id,feature,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,ms,ok,created_at", costCols);
 
 await browser.close();
-if (fails.length) console.log(logText().split("\n").filter((l) => /\[style\]|rror/.test(l)).slice(-20).join("\n"));
+if (fails.length) console.log(logText().split("\n").filter((l) => /rror/.test(l)).slice(-20).join("\n"));
 console.log(fails.length ? `\n${fails.length} FAILED` : "\nall passed");
 await shutdown(fails.length ? 1 : 0);

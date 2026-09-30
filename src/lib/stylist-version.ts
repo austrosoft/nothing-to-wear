@@ -1,82 +1,16 @@
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
-import { currentAccountId } from "@/lib/accounts";
-import { recordStylistEvent } from "@/lib/stylist-events";
+import type { SwitchSource } from "@/lib/stylist-events-shared";
 
 /**
- * THE BETA SWITCH'S HISTORY, and the plumbing a revert would need.
+ * THE BETA SWITCH'S HISTORY.
  *
- * Since 30 Sep (alpha-13 f) there is one stylist for every account: no
- * screen reads `stylistChoice()` and /api/stylist-version answers 404. What
- * is still live is `switchSummary()`, which /admin shows as history that
- * ended at that ship. The rest stays so a revert is one commit, not a
- * rewrite. Migration 016 (the column), 020 (the default) — both untouched.
+ * Since 30 Sep (alpha-13 f) there is one stylist for every account, and the
+ * classic stylist and the switch's plumbing have since been deleted. What is
+ * left is `switchSummary()`, which /admin shows as history that ended at that
+ * ship. Migration 016 (the column), 020 (the default) — both untouched.
  */
-// One vocabulary with the measurement (stylist_events is tagged by version).
-export { STYLIST_VERSIONS, type StylistVersion } from "@/lib/stylist-events-shared";
-import type { StylistVersion, SwitchSource } from "@/lib/stylist-events-shared";
-
-export interface StylistChoice {
-  /**
-   * Whether this account sees the switch. EVERYONE, since alpha-02: Dominik
-   * wants it open and self-serve — "try the new version, switch back
-   * anytime". Kept as a field so the screens still ask rather than assume,
-   * and `accounts.alpha_access` stays in the table, read by nothing but
-   * /admin's row, harmless.
-   */
-  access: boolean;
-  /** What it gets. The new stylist by default since 30 Sep (migration 020,
-   *  signup); whatever she last chose once she has touched the switch. */
-  version: StylistVersion;
-}
-
-export async function stylistChoice(): Promise<StylistChoice> {
-  const accountId = await currentAccountId();
-  const db = await getDb();
-  const [row] = await db
-    .select({ version: t.accounts.stylistVersion })
-    .from(t.accounts)
-    .where(eq(t.accounts.id, accountId))
-    .limit(1);
-  return { access: true, version: row?.version === "alpha" ? "alpha" : "classic" };
-}
-
-/**
- * The account's own switch, and a `version.switch` event when it actually
- * changed — stickiness is the question the alpha has to answer: who tries
- * it, who goes back, and how soon. A tap that changes nothing records nothing.
- */
-export async function setStylistVersion(
-  version: StylistVersion,
-  source: SwitchSource,
-): Promise<{ changed: boolean }> {
-  const accountId = await currentAccountId();
-  const before = (await stylistChoice()).version;
-  if (before === version) return { changed: false };
-  const db = await getDb();
-  await db
-    .update(t.accounts)
-    .set({ stylistVersion: version })
-    .where(eq(t.accounts.id, accountId));
-  await recordStylistEvent(
-    accountId,
-    { id: `switch-${source}`, round: 0, ms: 0, version },
-    "version.switch",
-  );
-  return { changed: true };
-}
-
-/** /admin's grant row. Harmless since alpha-02: nothing gates on it now. */
-export async function setAlphaAccess(accountId: string, access: boolean): Promise<boolean> {
-  const db = await getDb();
-  const updated = await db
-    .update(t.accounts)
-    .set({ alphaAccess: access ? 1 : 0 })
-    .where(eq(t.accounts.id, accountId))
-    .returning({ id: t.accounts.id });
-  return updated.length > 0;
-}
 
 export interface SwitchSummary {
   /** Accounts that switched the new stylist on THEMSELVES (not by default). */
