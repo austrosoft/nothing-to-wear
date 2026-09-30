@@ -61,7 +61,6 @@ export default async function AdminPage() {
       name: t.accounts.name,
       email: t.accounts.email,
       createdAt: t.accounts.createdAt,
-      alphaAccess: t.accounts.alphaAccess,
       items: sql<number>`(select count(*) from ${t.items} where ${t.items.accountId} = ${t.accounts.id})`,
       signedIn: sql<number>`(select count(*) from ${t.sessions} where ${t.sessions.accountId} = ${t.accounts.id})`,
     })
@@ -80,8 +79,10 @@ export default async function AdminPage() {
    */
   const stylist = await stylistSummary();
   /*
-   * Stickiness of the new stylist (alpha-02): who switched it on, who went
-   * back, and how soon. Counts and times only.
+   * Stickiness of the new stylist while it was a beta (alpha-02 to 30 Sep):
+   * who switched it on, who went back, and how soon. HISTORICAL since
+   * alpha-13 f retired the switch — nothing writes a version.switch row any
+   * more, so these numbers stop where the beta stopped. Counts and times only.
    */
   const switches = await switchSummary();
   const span = (s: number | null) =>
@@ -158,10 +159,13 @@ export default async function AdminPage() {
                 <span className="capitalize">{v.version}</span>, after a look: Adjust this one {v.adjusts} · Something new {v.news}
               </p>
             ))}
-          <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-edge pt-2.5 text-[13px] tabular-nums" data-testid="switch-summary">
-            {/* Since 30 Sep the new stylist is the default (migration 020): an
-                account put on it is not an opt-in, and its revert is the
-                signal worth watching. */}
+          <p className="mt-3 border-t border-edge pt-2.5 text-[11px] font-medium uppercase tracking-wide text-muted" data-testid="switch-history">
+            The beta switch · history, ended 30 Sep
+          </p>
+          <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[13px] tabular-nums" data-testid="switch-summary">
+            {/* Frozen at the ship that made this the only stylist (alpha-13 f).
+                "…of those, from the default" was the revert signal while the
+                beta was the default (migration 020). */}
             <dt>Switched to the new stylist</dt>
             <dd className="text-right">{switches.optedIn}</dd>
             <dt>On it by default</dt>
@@ -172,8 +176,6 @@ export default async function AdminPage() {
             <dd className="text-right">{switches.backFromDefault}</dd>
             <dt>Median time before switching back</dt>
             <dd className="text-right">{span(switches.medianSecondsBeforeBack)}</dd>
-            <dt>On it now</dt>
-            <dd className="text-right">{switches.onNow}</dd>
           </dl>
           <p className="mt-1.5 text-[11px] text-muted">
             Flips from the stylist header: {switches.bySource.header} · from Account: {switches.bySource.account}
@@ -209,7 +211,6 @@ export default async function AdminPage() {
                 createdAt={row.createdAt}
                 items={Number(row.items)}
                 sessions={Number(row.signedIn)}
-                alphaAccess={row.alphaAccess === 1}
               />
             </li>
           ))}

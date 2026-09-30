@@ -9,10 +9,8 @@ import {
   WEAR_CHOICES,
 } from "@/lib/ai/stylist-alpha-types";
 import { recordStylistEvent, StylistSessionSchema } from "@/lib/stylist-events";
-import { stylistChoice } from "@/lib/stylist-version";
 import { createOutfit } from "@/lib/outfits/repo";
 import { getItem } from "@/lib/items/repo";
-import { NotFoundError } from "@/lib/errors";
 import { OUTFIT_SLOTS } from "@/lib/taxonomy";
 
 export const runtime = "nodejs";
@@ -97,10 +95,9 @@ const Body = z.discriminatedUnion("action", [
 ]);
 
 /**
- * The alpha stylist's own endpoint. Classic's `/api/style` is not touched.
- *
- * Every action is refused with a 404 for an account whose switch is not on:
- * an alpha that anybody can call directly is not behind a switch.
+ * The stylist's endpoint — every account's since 30 Sep (alpha-13 f). It
+ * was 404 for an account whose switch was off; there is no switch now. The
+ * classic `/api/style` is still in the repo, unused by any screen.
  *
  * Logs COUNTS only — no garment names, no request text, no notes. Measurement
  * by version is alpha-01 part 2 (`stylist_events`, Builder 2); until that
@@ -108,7 +105,7 @@ const Body = z.discriminatedUnion("action", [
  */
 export async function POST(request: Request) {
   try {
-    if ((await stylistChoice()).version !== "alpha") throw new NotFoundError("Not found");
+    // Every account's stylist since alpha-13 f — no version gate.
     const body = Body.parse(await request.json());
 
     if (body.action === "spread" || body.action === "round") {

@@ -1,10 +1,7 @@
 import Link from "next/link";
-import StylistWorkbench from "@/components/StylistWorkbench";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { isAIConfigured } from "@/lib/ai/client";
 import { listItems } from "@/lib/items/repo";
-import { stylistChoice, type StylistChoice } from "@/lib/stylist-version";
-import VersionSwitch from "@/components/stylist-alpha/VersionSwitch";
 import AlphaHost from "@/components/stylist-alpha/AlphaHost";
 import { estimateSeconds } from "@/lib/ai/stylist-alpha";
 
@@ -21,11 +18,11 @@ export default async function StylistPage() {
   const owned = await listItems({ status: "owned", labelledOnly: true });
 
   /*
-   * THE ALPHA SWITCH (alpha-01). Without the owner's grant this is
-   * `{ access: false, version: "classic" }` and the page below renders the
-   * tree it always has: no switch in the header, the same workbench. And if
-   * reading the choice fails for any reason, the answer is classic — the
-   * alpha must never be the reason this page does not load.
+   * ONE STYLIST (alpha-13 f). Dominik, 30 Sep: "we can remove this as beta.
+   * This is now the official screen... we're ready for this to be prime
+   * time." The switch is gone and every account gets this one, including
+   * accounts that had switched back. The classic workbench is still in the
+   * repo, unreachable from here, so going back is one commit.
    */
   const wearCounts = {
     any: owned.length,
@@ -40,38 +37,19 @@ export default async function StylistPage() {
     },
   };
 
-  const choice: StylistChoice = await stylistChoice().catch(() => ({
-    access: false,
-    version: "classic" as const,
-  }));
-
   return (
     <>
-      <PageHeader
-        title="Stylist"
-        subtitle="Dressed from what you own"
-        action={choice.access ? <VersionSwitch version={choice.version} /> : undefined}
-      />
+      <PageHeader title="Stylist" subtitle="Dressed from what you own" />
       <Screen>
         {owned.length > 0 ? (
-          choice.version === "alpha" ? (
-            <AlphaHost
-              aiConfigured={isAIConfigured()}
-              closetSize={owned.length}
-              wearCounts={wearCounts}
-              boot={{
-                spreadSeconds: estimateSeconds("spread"),
-                roundSeconds: estimateSeconds("round"),
-                wearCounts,
-              }}
-            />
-          ) : (
-            <StylistWorkbench
-              aiConfigured={isAIConfigured()}
-              closetSize={owned.length}
-              wearCounts={wearCounts}
-            />
-          )
+          <AlphaHost
+            aiConfigured={isAIConfigured()}
+            boot={{
+              spreadSeconds: estimateSeconds("spread"),
+              roundSeconds: estimateSeconds("round"),
+              wearCounts,
+            }}
+          />
         ) : (
           <EmptyCloset />
         )}

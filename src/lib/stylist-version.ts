@@ -5,13 +5,13 @@ import { currentAccountId } from "@/lib/accounts";
 import { recordStylistEvent } from "@/lib/stylist-events";
 
 /**
- * Which stylist an account sees, and whether it may choose.
+ * THE BETA SWITCH'S HISTORY, and the plumbing a revert would need.
  *
- * "I want to have a way to do alpha tests that don't ruin existing
- * experience." Migration 016. The owner's per-account grant came first; since
- * alpha-02 the switch is open to everyone ("try the new version, switch back
- * anytime") and only `stylist_version` decides. Screens read it through
- * `stylistChoice()`, never raw.
+ * Since 30 Sep (alpha-13 f) there is one stylist for every account: no
+ * screen reads `stylistChoice()` and /api/stylist-version answers 404. What
+ * is still live is `switchSummary()`, which /admin shows as history that
+ * ended at that ship. The rest stays so a revert is one commit, not a
+ * rewrite. Migration 016 (the column), 020 (the default) — both untouched.
  */
 // One vocabulary with the measurement (stylist_events is tagged by version).
 export { STYLIST_VERSIONS, type StylistVersion } from "@/lib/stylist-events-shared";

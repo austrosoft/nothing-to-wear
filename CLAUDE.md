@@ -795,20 +795,31 @@ clothes" into the prompt, because nothing else could say it.
 node testing/work-filter.mjs   # 019 replayed from the file; the three controls on screen; the prompt per filter; every rerun keeps her word
 ```
 
-**The new stylist is the default since 30 Sep, and a revert is the signal.**
-Dominik: *"can you have beta mode by default on."* Migration 020 moved every
-account that had never touched the switch to `alpha`; anyone who ever switched
-kept her choice, and signup writes `alpha` itself (the column DEFAULT is still
-`classic` — SQLite cannot change one in place). The switch stays, one tap back.
-Each default is a `version.switch` row with the `default` source, so `/admin`
-never counts it as an opt-in and shows "…of those, from the default" — a person
-switching back from the default is the number that says whether it was right.
-Browser tests that are about classic get it back through `signIn`'s default,
-which taps the switch like a person would.
+**There is ONE stylist since 30 Sep, and the switch is history.** Dominik:
+*"we can remove this as beta. This is now the official screen. Remove the beta
+switch... we're ready for this to be prime time now."* (alpha-13 f). Every
+account gets the new stylist (`stylist-alpha.ts`, `AlphaStylist`), including
+accounts that had switched back to classic. The header switch, the `/account`
+row and the `/admin` per-account toggle are gone; `/api/stylist-version` and
+`/api/admin/alpha` answer 404 and write nothing; signup no longer writes a
+`version.switch` row. `/admin` still shows the switch numbers, labelled as
+history that ended at that ship — they are the record of how the beta went.
 
-```bash
-npx tsx testing/beta-default.mts   # 020 replayed from the file: who moves, who stays
-```
+- **The classic stylist is still in the repo, unreachable from any screen**:
+  `StylistWorkbench`, `/api/style`, `depths.ts` and the classic half of
+  `stylist.ts`. Going back is one commit. Deleting it (alpha-13 g) was asked
+  for and is PENDING Dominik's go-ahead — a delete was refused by the
+  session's permission check, so nothing was removed.
+- **A failure is a card with Try again**, not a fall back to classic. It never
+  shows a blank screen, and a spent budget shows the server's own sentence.
+- **The measured lessons below were written against classic's prompt.** Two
+  were missing from the new one and were ported on 30 Sep: a warmth shortfall
+  requires having used the warmest thing, and menswear/womenswear is a
+  convention to style within, never to hedge. The outerwear rule, the
+  shortfall bar and the name/shortfall `.describe()` fixes were already there.
+  Quick/deep, `DEEPER`, "Try another" and "Surprise me" are classic features;
+  the new stylist's equivalents are the spread, More like this, None of these
+  and Forget it.
 
 **The stylist is measured per version, and the table cannot hold a word of
 hers.** `stylist_events` (migration 017, `lib/stylist-events.ts`) records

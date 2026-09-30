@@ -45,7 +45,12 @@ type Stage = "ask" | "spread" | "board" | "saved";
 const FEELINGS = ["Cute", "Sharp", "Cosy", "Interesting", "Off-duty", "Formal, not stuffy"];
 const TODAY = ["Walking a lot", "Cold out", "Warm out", "Rain"];
 
-class AlphaError extends Error {}
+class AlphaError extends Error {
+  /** The server's own sentence, when it gave one (a spent budget, say). */
+  constructor(message: string, readonly say?: string) {
+    super(message);
+  }
+}
 
 /**
  * A picked chip is an OUTLINE, never the action's solid fill. With both in
@@ -75,7 +80,8 @@ export default function AlphaStylist({
 }: {
   aiConfigured: boolean;
   boot: AlphaBoot;
-  onFail: (why: string) => void;
+  /** `why` is for the log; `say`, when there is one, is for her. */
+  onFail: (why: string, say?: string) => void;
 }) {
   const [stage, setStage] = useState<Stage>("ask");
   const [feeling, setFeeling] = useState("");
@@ -232,12 +238,16 @@ export default function AlphaStylist({
       body: JSON.stringify(body),
     });
     const payload = await response.json().catch(() => null);
-    if (!payload?.ok) throw new AlphaError(`status ${response.status}`);
+    if (!payload?.ok) {
+      // A 429 carries a sentence meant for her; anything else is our fault.
+      throw new AlphaError(`status ${response.status}`, response.status === 429 && typeof payload?.error === "string" ? payload.error : undefined);
+    }
     return payload.data as T;
   }
 
   function fail(err: unknown) {
-    onFail(err instanceof AlphaError ? err.message : "exception");
+    if (err instanceof AlphaError) onFail(err.message, err.say);
+    else onFail("exception");
   }
 
   function remember(entries: MemoryEntry[]) {
@@ -435,13 +445,8 @@ export default function AlphaStylist({
     started.current = 0;
   }
 
-  if (!aiConfigured) {
-    return (
-      <p className="card px-3.5 py-3 text-[13px] leading-relaxed text-muted">
-        The stylist needs an API key. Switch the new stylist off to see the usual setup note.
-      </p>
-    );
-  }
+  // AlphaHost shows the setup note; this is only a guard.
+  if (!aiConfigured) return null;
 
   /*
    * THE WAIT REPLACES WHAT IT IS ABOUT TO REPLACE, at the top (alpha-03).

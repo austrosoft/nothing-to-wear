@@ -1,30 +1,15 @@
-import { z } from "zod";
-import { ok, handleError } from "@/lib/api";
-import { STYLIST_VERSIONS, setStylistVersion } from "@/lib/stylist-version";
-import { TAP_SOURCES } from "@/lib/stylist-events-shared";
+import { fail } from "@/lib/api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const Input = z.object({
-  version: z.enum(STYLIST_VERSIONS),
-  /** Which switch was tapped, for stickiness. */
-  source: z.enum(TAP_SOURCES).default("header"),
-});
-
 /**
- * "New stylist (alpha)" on or off, for the signed-in account.
- *
- * Open to every account since alpha-02. Switching writes the choice and one
- * `version.switch` event, nothing else: both stylists save to the same
- * `outfits` table, so there is nothing to migrate and nothing lost.
+ * RETIRED (alpha-13 f, 30 Sep). This was the "New stylist (beta)" switch; there
+ * is one stylist now and no screen offers the switch. It answers 404 rather
+ * than flipping a column nothing reads, and — the point — rather than writing
+ * `version.switch` rows into a history /admin now shows as ended.
+ * `setStylistVersion` in lib/stylist-version.ts is left for the revert.
  */
-export async function POST(req: Request) {
-  try {
-    const { version, source } = Input.parse(await req.json());
-    const { changed } = await setStylistVersion(version, source);
-    return ok({ version, changed });
-  } catch (err) {
-    return handleError(err);
-  }
+export async function POST() {
+  return fail("Not found", 404);
 }

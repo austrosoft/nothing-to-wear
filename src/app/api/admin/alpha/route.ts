@@ -1,34 +1,19 @@
-import { z } from "zod";
-import { ok, fail, handleError } from "@/lib/api";
+import { fail, handleError } from "@/lib/api";
 import { requireOwner } from "@/lib/owner";
-import { setAlphaAccess } from "@/lib/stylist-version";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const Input = z.object({
-  accountId: z.string().min(1).max(64),
-  access: z.boolean(),
-});
-
 /**
- * Grants or revokes the alpha stylist for one account, as the owner.
- *
- * "He tries it first, then turns it on for her. Nobody else ever sees a
- * switch." Gated on its own like every /api/admin route — a page gate
- * protects a page, not a POST endpoint — and a stranger gets 404.
+ * RETIRED (alpha-13 f, 30 Sep): the per-account "New stylist (beta)" grant.
+ * Every account has the one stylist now, and /admin no longer shows the
+ * toggle. Still gated like every /api/admin route, so a stranger gets the
+ * same 404 as ever and the owner gets a 404 that says why.
  */
-export async function POST(req: Request) {
+export async function POST() {
   try {
-    const owner = await requireOwner();
-    const { accountId, access } = Input.parse(await req.json());
-    if (!(await setAlphaAccess(accountId, access))) {
-      return fail("No such account.", 404);
-    }
-    console.warn(
-      `[admin] ${owner.accountId} ${access ? "granted" : "revoked"} alpha stylist for "${accountId}"`,
-    );
-    return ok({ accountId, access });
+    await requireOwner();
+    return fail("The beta switch was retired on 30 Sep: every account has the one stylist.", 404);
   } catch (err) {
     return handleError(err);
   }
