@@ -215,6 +215,7 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
 
       {!quick && (
         <>
+          <MyNotes id={id("notes")} value={value.notes} onChange={(v) => set("notes", v)} />
           <LongText
             id={id("style")}
             label="How it styles"
@@ -250,6 +251,8 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
       {showMore && (
         <div className="space-y-4">
           {quick && <Scales value={value} set={set} />}
+
+          {quick && <MyNotes id={id("notes")} value={value.notes} onChange={(v) => set("notes", v)} />}
 
           {quick && (
             <LongText
@@ -326,12 +329,6 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
             options={[...ITEM_STATUSES]}
             onChange={(v) => set("status", v)}
           />
-          <LongText
-            id={id("notes")}
-            label="Notes"
-            value={value.notes}
-            onChange={(v) => set("notes", v)}
-          />
         </div>
       )}
 
@@ -341,6 +338,35 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
 
       {children}
     </div>
+  );
+}
+
+/**
+ * Her words about a garment, where she can see them, and read by the stylist.
+ *
+ * item-notes-01. "Notes" sat at the bottom of "More details", and nothing sent
+ * it to either stylist, so a note like "very expensive, only for special
+ * occasions" was typed into a field that influenced nothing: the `style_for`
+ * trap again. Dominik: "we should bring it up and add 'my notes' where user
+ * can add any details".
+ *
+ * It sits directly ABOVE "How it styles" because the two are a pair: hers
+ * first, the catalogued description after. The model never writes this field,
+ * so everything in it is hers, and `serialiseItem` labels it that way.
+ *
+ * ONE example, prefixed "e.g.". A second example in the note's own voice reads
+ * as a note already written (the wear-log lesson).
+ */
+function MyNotes({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <LongText
+      id={id}
+      label="My notes"
+      hint="— the stylist reads this"
+      value={value}
+      placeholder="e.g. Expensive, save it for special occasions"
+      onChange={onChange}
+    />
   );
 }
 

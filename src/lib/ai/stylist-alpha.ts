@@ -353,6 +353,8 @@ You are given their catalogue, one garment per line:
 
 id | name | category | fit | colours | formality | warmth | seasons | how it styles
 
+Some lines end with her note: "…" — the owner's own words about that garment. Her notes on a garment are her rules for when to wear it, and they outrank your own reading of the garment.
+
 Rules:
 - Every itemId must be copied character for character from a catalogue line. Only the clothes in the catalogue exist; never suggest buying anything.
 - A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when they earn their place. Outerwear is for warmth, weather, or a formality the request asked for — never just to make a look feel finished.
