@@ -468,3 +468,14 @@ export const modelCalls = sqliteTable(
   (t) => [index("model_calls_time_idx").on(t.createdAt, t.feature)],
 );
 
+
+/**
+ * What 022 changed: every garment it moved from Anytime to Not for work, with
+ * the values it had. Nothing reads it; it is the way back if that move is ever
+ * undone.
+ */
+export const wearType022Backup = sqliteTable("wear_type_022_backup", {
+  itemId: text("item_id").primaryKey(),
+  wearType: text("wear_type"),
+  wearTypeSource: text("wear_type_source"),
+});

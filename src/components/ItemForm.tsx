@@ -143,13 +143,13 @@ export default function ItemForm({ value, onChange, mode = "full", children }: P
         Formality control's style, because three options are shown rather than
         hidden in a menu, and chips there were the bug: a fourth wall of pills
         on a form with 13 + 20 + 4. Ordered as a spectrum, so "both" sits in
-        the middle. Anytime is preselected and there is no tap-to-clear: every
-        garment has one (019).
+        the middle. Not for work is preselected (022) and there is no
+        tap-to-clear: every garment has one.
       */}
       <div>
         <span className="label">
           Worn for
-          {value.wearType !== "anytime" && (
+          {value.wearType !== DEFAULT_WEAR_TYPE && (
             <span className="normal-case tracking-normal opacity-70"> — the stylist&apos;s For reads this</span>
           )}
         </span>

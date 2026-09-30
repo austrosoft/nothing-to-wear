@@ -13,6 +13,7 @@ import {
   WEAR_TYPE_LABELS,
   type Category,
   type WearType,
+  WEAR_TYPE_EXCEPTIONS,
 } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,7 @@ export default async function ClosetPage({ searchParams }: Props) {
    * 019 nothing is untagged.
    */
   const wear: WearType | undefined =
-    wearParam === "work" || wearParam === "non_work" ? wearParam : undefined;
+    wearParam === "work" || wearParam === "anytime" || wearParam === "non_work" ? wearParam : undefined;
   const selecting = select === "1";
   /*
    * The one state view left, and it is not a duplicate of anything: labels she
@@ -187,8 +188,9 @@ export default async function ClosetPage({ searchParams }: Props) {
               />
             ))}
             {/* The exceptions, after the categories, each only while it has
-                any: "Work only 3", "Not for work 5". */}
-            {(["work", "non_work"] as const)
+                any: "Work only 3", "Anytime 5". Not for work is the default
+                (022), so it is most of the closet and gets no chip. */}
+            {WEAR_TYPE_EXCEPTIONS
               .filter((w) => wearCounts[w] > 0)
               .map((w) => (
                 <Chip

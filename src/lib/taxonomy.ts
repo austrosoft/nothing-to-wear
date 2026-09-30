@@ -125,7 +125,8 @@ export type ItemStatus = (typeof ITEM_STATUSES)[number];
  * `wear_type_source`, so the app's Anytime stays distinguishable from hers.
  *
  * The stylist filter reads this as a HARD rule: Work means work + anytime,
- * Non-work means non_work + anytime. So an untouched garment is in every look.
+ * Non-work means non_work + anytime. An untouched garment is Not for work
+ * (022), so it never reaches a Work look until she says it may.
  */
 export const WEAR_TYPES = ["anytime", "work", "non_work"] as const;
 export type WearType = (typeof WEAR_TYPES)[number];
@@ -141,8 +142,15 @@ export const WEAR_TYPE_LABELS: Record<WearType, string> = {
   non_work: "Not for work",
 };
 
-/** What a new garment is, until she says otherwise. */
-export const DEFAULT_WEAR_TYPE: WearType = "anytime";
+/**
+ * What a new garment is, until she says otherwise. Not for work since 022
+ * (Dominik, 30 Sep: "not work should be the default"), so Work looks hold
+ * only what she marked Work only or Anytime.
+ */
+export const DEFAULT_WEAR_TYPE: WearType = "non_work";
+
+/** The wear types worth ink on a card or a closet chip: everything but the default. */
+export const WEAR_TYPE_EXCEPTIONS = ["work", "anytime"] as const satisfies readonly WearType[];
 
 /** Who chose a garment's wear type. See migration 019. */
 export const WEAR_TYPE_SOURCES = ["her", "default"] as const;

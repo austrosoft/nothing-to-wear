@@ -62,8 +62,10 @@ export default function WearFor({
         >
           <span>
             {missing.length === 2
-              ? "Everything is Anytime for now. Tag pieces Work only or Not for work in your "
-              : `Tag pieces ${WEAR_TYPE_LABELS[missing[0]]} in your `}
+              ? "Nothing is tagged yet. Tag pieces Work only or Anytime in your "
+              : missing[0] === "work"
+                ? `Tag pieces ${WEAR_TYPE_LABELS.work} or ${WEAR_TYPE_LABELS.anytime} in your `
+                : `Tag pieces ${WEAR_TYPE_LABELS.non_work} in your `}
             <span className="font-medium text-accent">Closet</span>
             {missing.length === 2 ? " to use this." : " to use it."}
           </span>

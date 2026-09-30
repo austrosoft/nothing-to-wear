@@ -127,6 +127,19 @@ const wearIs = (id, wear, source) =>
   );
   check("019: a garment with no wear type becomes the app's Anytime", rows.untouched === "anytime/default", rows.untouched);
   check("…and one she tagged stays hers, even when she said Anytime", rows.hers === "work/her" && rows.hers2 === "anytime/her", JSON.stringify(rows));
+  // 022, replayed from the file: every Anytime becomes Not for work (his call,
+  // hers included), Work only is untouched, and the old values are kept.
+  for (const stmt of readFileSync("migrations/022_wear_type_not_for_work.sql", "utf8")
+    .split("\n").filter((l) => !l.startsWith("--")).join("\n").split(";").map((x) => x.trim()).filter(Boolean)) {
+    await mem.execute(stmt);
+  }
+  const after = Object.fromEntries(
+    (await mem.execute("select id, wear_type, wear_type_source from items")).rows.map((r) => [r.id, `${r.wear_type}/${r.wear_type_source}`]),
+  );
+  check("022: every Anytime is now Not for work, who chose it unchanged", after.untouched === "non_work/default" && after.hers2 === "non_work/her", JSON.stringify(after));
+  check("…Work only stays Work only", after.hers === "work/her");
+  const backup = (await mem.execute("select item_id, wear_type from wear_type_022_backup order by item_id")).rows.map((r) => `${r.item_id}=${r.wear_type}`);
+  check("…and what it moved is kept, to put back", backup.join(",") === "hers2=anytime,untouched=anytime", backup.join(","));
 }
 async function until(fn, ms = 30000) {
   const end = Date.now() + ms;
@@ -175,11 +188,11 @@ const up = await page.request.post(`${BASE}/api/images`, {
 const captured = (await (await page.request.post(`${BASE}/api/capture`, { data: { imageIds: [(await up.json()).data[0].id] } })).json()).data.item.id;
 await until(async () => (await db.execute({ sql: "select label_state from items where id=?", args: [captured] })).rows[0].label_state === "done");
 check(
-  "a captured, labelled garment is the app's Anytime — the model never guesses it",
-  (await wearOf(captured)) === "anytime" && (await sourceOf(captured)) === "default",
+  "a captured, labelled garment is the app's default, Not for work (022) — the model never guesses it",
+  (await wearOf(captured)) === "non_work" && (await sourceOf(captured)) === "default",
   `${await wearOf(captured)}/${await sourceOf(captured)}`,
 );
-check("…and so is one added with no wear type", (await wearOf(U1)) === "anytime" && (await sourceOf(U1)) === "default");
+check("…and so is one added with no wear type", (await wearOf(U1)) === "non_work" && (await sourceOf(U1)) === "default");
 await api(`/api/items/${captured}`, null, "DELETE");
 
 // Before she has tagged anything, the stylist has no "For" control at all.
@@ -193,14 +206,14 @@ await page.getByTestId("wear-for").first().waitFor({ state: "attached", timeout:
   const wf = page.getByTestId("wear-for");
   check("an untagged closet STILL shows the For control", (await wf.count()) === 1);
   check(
-    "…with Work and Not work disabled and Everything on",
+    "…with Work disabled (untouched is Not for work, 022), Not work usable and Everything on",
     (await wf.locator('[data-value="work"]').isDisabled()) &&
-      (await wf.locator('[data-value="non_work"]').isDisabled()) &&
+      !(await wf.locator('[data-value="non_work"]').isDisabled()) &&
       !(await wf.locator('[data-value="any"]').isDisabled()) &&
       (await wf.locator('[aria-checked="true"]').getAttribute("data-value")) === "any",
   );
   const hint = wf.getByTestId("wear-for-hint");
-  check("…and a line that says why, and links to Select mode", /Everything is Anytime for now/.test(await hint.innerText()) && (await hint.getAttribute("href")) === "/closet?select=1");
+  check("…and a line that says why, and links to Select mode", /Tag pieces Work only or Anytime/.test(await hint.innerText()) && (await hint.getAttribute("href")) === "/closet?select=1");
   check("…whose link is a real tap target", (await hint.evaluate((e) => e.getBoundingClientRect().height)) >= 44);
 }
 

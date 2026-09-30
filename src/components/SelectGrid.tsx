@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ItemCard from "./ItemCard";
 import StickyAction from "./StickyAction";
-import { WEAR_TYPE_LABELS, type WearType } from "@/lib/taxonomy";
+import { DEFAULT_WEAR_TYPE, WEAR_TYPE_LABELS, type WearType } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
 
 /**
@@ -75,7 +75,7 @@ export default function SelectGrid({ items }: { items: Item[] }) {
     return body.data.updated as number;
   }
 
-  /** `null` = back to the app's default Anytime. */
+  /** `null` = back to the app's default, Not for work. */
   async function apply(wearType: WearType | null) {
     if (!picked.size || busy) return;
     setBusy(true);
@@ -86,7 +86,7 @@ export default function SelectGrid({ items }: { items: Item[] }) {
       .map((i) => ({ id: i.id, wearType: i.wearTypeSource === "her" ? (i.wearType as WearType) : null }));
     try {
       const n = await post([...picked], wearType);
-      const label = `${n} set to ${WEAR_TYPE_LABELS[wearType ?? "anytime"]}`;
+      const label = `${n} set to ${WEAR_TYPE_LABELS[wearType ?? DEFAULT_WEAR_TYPE]}`;
       setLast({ label, previous });
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setLast(null), 6000);
@@ -170,10 +170,10 @@ export default function SelectGrid({ items }: { items: Item[] }) {
             <button
               type="button"
               disabled={none}
-              onClick={() => apply("non_work")}
+              onClick={() => apply("anytime")}
               className={`btn-ghost px-2 ${flat}`}
             >
-              {WEAR_TYPE_LABELS.non_work}
+              {WEAR_TYPE_LABELS.anytime}
             </button>
           </div>
           <button
@@ -182,7 +182,7 @@ export default function SelectGrid({ items }: { items: Item[] }) {
             onClick={() => apply(null)}
             className="tap w-full text-[13px] font-medium text-muted active:opacity-60 disabled:opacity-40"
           >
-            Reset to Anytime
+            Reset to Not for work
           </button>
         </div>
       </StickyAction>

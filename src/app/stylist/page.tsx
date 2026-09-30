@@ -32,8 +32,10 @@ export default async function StylistPage() {
     // Only work and non_work are ever hers alone (Anytime is also the default),
     // so these are the garments she has actually tagged.
     tagged: {
-      work: owned.filter((i) => i.wearType === "work").length,
-      non_work: owned.filter((i) => i.wearType === "non_work").length,
+      // Since 022 an untouched garment is Not for work, so Work is usable once
+      // anything is Work only or Anytime.
+      work: owned.filter((i) => i.wearType === "work" || i.wearType === "anytime").length,
+      non_work: owned.filter((i) => (i.wearType ?? "non_work") !== "work").length,
     },
   };
 
