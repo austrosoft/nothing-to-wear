@@ -839,6 +839,77 @@ check("…and none of B's classic calls were tagged alpha", classicEvents === 0)
 }
 
 /* ---------------------------------------------------------------- *
+ * alpha-09: undo a swap, one step at a time, per piece.
+ * ---------------------------------------------------------------- */
+{
+  const names = async () => owner.evaluate(() => [...document.querySelectorAll('[data-testid="alpha-piece"]')].map((i) => i.innerText));
+  const topIdx = async () => (await names()).findIndex((t) => /tee|shirt|knit/i.test(t));
+  const topName = async () => (await names())[await topIdx()].replace(/⇄|yours|✓/g, "").trim();
+  const beforeCalls = upstream.length;
+  const original = await topName();
+  const whyAtStart = await owner.getByTestId("alpha-why").count();
+
+  // Swap 1.
+  await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const first = await topName();
+  check(
+    "alpha-09: after a swap, a quiet ↶ Undo sits under that tile only",
+    first !== original && (await owner.getByTestId("alpha-undo").count()) === 1 && /↶ Undo/.test(await owner.getByTestId("alpha-undo").innerText()) &&
+      ((await owner.getByTestId("alpha-undo").boundingBox())?.height ?? 0) >= 44,
+    `${original} → ${first}`,
+  );
+  await both3("a09-1-after-swap");
+
+  // Swap 2, same slot, to something that is neither of the two.
+  await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
+  await owner.getByTestId("alpha-put-back").waitFor({ timeout: 10000 });
+  check("alpha-09: the piece sheet offers ↶ Put back <what was there>", (await owner.getByTestId("alpha-put-back").innerText()).includes(`Put back ${original}`));
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await sleep(300);
+  await both3("a09-4-put-back-sheet");
+  const options = await owner.locator('[data-testid="alpha-swap-for"] button').allInnerTexts();
+  const pick = options.findIndex((t) => !t.includes(original));
+  await owner.locator('[data-testid="alpha-swap-for"] button').nth(Math.max(0, pick)).click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await sleep(300);
+  const second = await topName();
+  check("alpha-09: swapped twice, the Undo is still there", second !== first && (await owner.getByTestId("alpha-undo").count()) === 1, `${first} → ${second}`);
+  await both3("a09-2-swapped-twice");
+
+  // Undo steps back ONE swap at a time.
+  await owner.getByTestId("alpha-undo").click();
+  await sleep(200);
+  check("alpha-09: one Undo goes back one step, and there is still one to go", (await topName()) === first && (await owner.getByTestId("alpha-undo").count()) === 1, await topName());
+  await owner.getByTestId("alpha-undo").click();
+  await sleep(200);
+  const tiles = (await names()).join(" | ");
+  check(
+    "alpha-09: back to the original — no Undo left, not marked 'yours', and the why line is back",
+    (await topName()) === original && (await owner.getByTestId("alpha-undo").count()) === 0 && !/yours/.test(tiles) &&
+      (await owner.getByTestId("alpha-why").count()) === whyAtStart,
+    tiles,
+  );
+  check("alpha-09: swaps and undos never call the model", upstream.length === beforeCalls, `${beforeCalls} → ${upstream.length}`);
+  await both3("a09-3-undone");
+
+  // A new look clears the history: swap, then More like this.
+  await owner.getByTestId("alpha-piece").nth(await topIdx()).click();
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().waitFor({ timeout: 10000 });
+  await owner.locator('[data-testid="alpha-swap-for"] button').first().click();
+  await owner.locator('[role="dialog"]').waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+  await owner.getByTestId("alpha-undo").waitFor({ timeout: 5000 });
+  await owner.getByTestId("alpha-adjust").click();
+  await owner.getByTestId("alpha-adjust-go").click();
+  await owner.waitForFunction(() => /Stub Adjusted/.test(document.body.innerText) && document.querySelector('[data-testid="alpha-piece"]'), null, { timeout: 30000 }).catch(() => {});
+  await sleep(300);
+  check("alpha-09: a new look (More like this) clears the undo history", (await owner.getByTestId("alpha-undo").count()) === 0);
+}
+
+/* ---------------------------------------------------------------- *
  * alpha-07: take a piece OUT — an empty slot she can fill or leave, and
  * the next generation must not bring that slot back.
  * ---------------------------------------------------------------- */

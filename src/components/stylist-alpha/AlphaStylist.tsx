@@ -83,6 +83,14 @@ export default function AlphaStylist({
   const [look, setLook] = useState<AlphaLook | null>(null);
   /** Pieces SHE put in on "Make it yours" — the rest of the saved look is ours. */
   const [yours, setYours] = useState<string[]>([]);
+  /*
+   * ONE SWAP BACK AT A TIME (alpha-09). Dominik: "just having a one by one
+   * reverse is better." Keyed by the piece NOW on the board: each entry is the
+   * piece it replaced and whether that one counted as hers, so an undo puts
+   * back exactly what was there, bookkeeping included. Covers only the look
+   * on screen — a new look, a save or a new brief clears it.
+   */
+  const [undo, setUndo] = useState<Record<string, { piece: AlphaPiece; wasYours: boolean }[]>>({});
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -239,6 +247,7 @@ export default function AlphaStylist({
       if (next) {
         shown.current = [...shown.current, lookSignature(next.pieces)];
         setLook({ ...next, level: look.level });
+        setUndo({});
         setRound((r) => r + 1);
         toTop();
       } else {
@@ -272,6 +281,7 @@ export default function AlphaStylist({
         session: sess(Math.max(1, round)),
       });
       savedOnce.current = true;
+      setUndo({});
       setSaved({ id: outfit.id, seconds });
       setStage("saved");
     } catch (err) {
@@ -289,6 +299,7 @@ export default function AlphaStylist({
     setSpread([]);
     setLook(null);
     setYours([]);
+    setUndo({});
     setRound(0);
     setShortfall(null);
     setNotice(null);
@@ -522,6 +533,7 @@ export default function AlphaStylist({
                   data-testid={picked === i ? "alpha-go" : undefined}
                   onClick={() => {
                     setLook(l);
+                    setUndo({});
                     if (!explored.current) setRound((r) => r + 1);
                     explored.current = true;
                     setStage("board");
@@ -563,6 +575,19 @@ export default function AlphaStylist({
        no_category entries in memory. Forget the "No bags" chip and the empty
        tile goes with it; there is no second copy to fall out of step. */
     const removed = [...slotsRemoved(memory)].filter((slot) => !look.pieces.some((p) => p.slot === slot));
+    const undoSwap = (current: AlphaPiece) => {
+      const stack = undo[current.itemId];
+      const last = stack?.at(-1);
+      if (!last) return;
+      setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === current.itemId ? last.piece : p)) });
+      // The piece going back is hers only if it was hers before the swap.
+      setYours([...yours.filter((id) => id !== current.itemId), ...(last.wasYours ? [last.piece.itemId] : [])]);
+      setUndo((u) => {
+        const rest = without(u, current.itemId);
+        return stack.length > 1 ? { ...rest, [last.piece.itemId]: stack.slice(0, -1) } : rest;
+      });
+      setSheet("none");
+    };
     const removePiece = (piece: AlphaPiece) => {
       if (look.pieces.length <= 1) return; // never an empty look
       const entry: MemoryEntry = { kind: "no_category", value: piece.slot, label: `No ${plural(piece.slot)}` };
@@ -574,6 +599,7 @@ export default function AlphaStylist({
       ]);
       setLook({ ...look, pieces: look.pieces.filter((p) => p.itemId !== piece.itemId) });
       setYours(yours.filter((id) => id !== piece.itemId));
+      setUndo((u) => without(u, piece.itemId));
       setSheet("none");
       void call({ action: "remove", slot: piece.slot, session: sess(round) }).catch(() => {});
     };
@@ -630,23 +656,36 @@ export default function AlphaStylist({
           className={`grid gap-2 ${look.pieces.length + removed.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
         >
           {look.pieces.map((p) => (
-            <button
-              key={p.itemId}
-              type="button"
-              data-testid="alpha-piece"
-              disabled={Boolean(busy)}
-              onClick={() => setSheet({ piece: p })}
-              className="text-left active:opacity-70"
-            >
-              <Tile
-                piece={p}
-                big
-                kept={kept.has(p.itemId)}
-                dropped={rejected.has(p.itemId)}
-                mine={yours.includes(p.itemId)}
-                swap
-              />
-            </button>
+            <div key={p.itemId}>
+              <button
+                type="button"
+                data-testid="alpha-piece"
+                disabled={Boolean(busy)}
+                onClick={() => setSheet({ piece: p })}
+                className="block w-full text-left active:opacity-70"
+              >
+                <Tile
+                  piece={p}
+                  big
+                  kept={kept.has(p.itemId)}
+                  dropped={rejected.has(p.itemId)}
+                  mine={yours.includes(p.itemId)}
+                  swap
+                />
+              </button>
+              {undo[p.itemId]?.length ? (
+                <button
+                  type="button"
+                  data-testid="alpha-undo"
+                  disabled={Boolean(busy)}
+                  onClick={() => undoSwap(p)}
+                  aria-label={`Undo: put back ${undo[p.itemId].at(-1)!.piece.name}`}
+                  className="tap -mb-2 w-full text-center text-[13px] text-muted active:opacity-70"
+                >
+                  ↶ Undo
+                </button>
+              ) : null}
+            </div>
           ))}
           {removed.map((slot) => (
             <button
@@ -812,12 +851,19 @@ export default function AlphaStylist({
             onSwap={(next) => {
               // In place, no model call. Hers from now on: counted on save as
               // not ours, and the why line gives way.
-              setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === sheet.piece.itemId ? next : p)) });
-              setYours([...yours.filter((id) => id !== sheet.piece.itemId), next.itemId]);
+              const from = sheet.piece;
+              setLook({ ...look, pieces: look.pieces.map((p) => (p.itemId === from.itemId ? next : p)) });
+              setYours([...yours.filter((id) => id !== from.itemId), next.itemId]);
+              setUndo((u) => ({
+                ...without(u, from.itemId),
+                [next.itemId]: [...(u[from.itemId] ?? []), { piece: from, wasYours: yours.includes(from.itemId) }],
+              }));
               setSheet("none");
               void call({ action: "swap", session: sess(round) }).catch(() => {});
             }}
             onRemove={look.pieces.length > 1 ? () => removePiece(sheet.piece) : null}
+            putBack={undo[sheet.piece.itemId]?.at(-1)?.piece ?? null}
+            onPutBack={() => undoSwap(sheet.piece)}
             onFail={fail}
           />
         )}
@@ -1239,6 +1285,13 @@ function ColdSheet({
 
 /* --------------------------- 5 · tap a piece --------------------------- */
 
+/** A copy of `record` without `key`. */
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const copy = { ...record };
+  delete copy[key];
+  return copy;
+}
+
 /** The slots she removed: the no_category entries whose value is a slot. */
 function slotsRemoved(memory: MemoryEntry[]): Set<OutfitSlot> {
   return new Set(
@@ -1270,6 +1323,8 @@ function PieceSheet({
   onUnkeep,
   onSwap,
   onRemove,
+  putBack,
+  onPutBack,
   onFail,
 }: {
   piece: AlphaPiece;
@@ -1283,6 +1338,9 @@ function PieceSheet({
   onSwap: (next: AlphaPiece) => void;
   /** Null when this is the last piece: a look cannot be emptied. */
   onRemove: (() => void) | null;
+  /** alpha-09: the piece this one replaced, if she swapped it in. */
+  putBack: AlphaPiece | null;
+  onPutBack: () => void;
   onFail: (err: unknown) => void;
 }) {
   const swaps = useSwaps(piece, wear, memory, look, 6, onFail);
@@ -1308,6 +1366,16 @@ function PieceSheet({
   return (
     <Sheet open label={piece.name} onClose={onClose} head={<p className="truncate text-[17px] font-semibold">{piece.name}</p>}>
       <div className="space-y-3">
+        {putBack && (
+          <button
+            type="button"
+            data-testid="alpha-put-back"
+            onClick={onPutBack}
+            className="tap flex w-full items-center gap-2 rounded-xl border border-edge px-3 text-left active:opacity-70"
+          >
+            <span className="text-[14px] font-semibold">↶ Put back {putBack.name}</span>
+          </button>
+        )}
         <div data-testid="alpha-swap-for">
           <p className="label">Swap for one of yours</p>
           {swaps === null ? (
