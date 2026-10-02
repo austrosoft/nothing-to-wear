@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Sheet from "@/components/Sheet";
-import { imageUrl } from "@/lib/images/url";
 import { shrinkPersonPhoto } from "@/lib/images/shrink";
 import type { LookPreview as Preview, LookPreviewState, PreviewResult } from "@/lib/ai/tryon-shared";
 
@@ -15,16 +14,21 @@ import type { LookPreview as Preview, LookPreviewState, PreviewResult } from "@/
  * Dominik: "Any outfit (either saved or generated) has a button to 'preview
  * how I look' which then saves it for future (you can always regenerate)" —
  * and then, on where it sits: "the clothes, the main part; how it looks on
- * you is kind of an added benefit". So it is SECONDARY everywhere:
+ * you is kind of an added benefit".
  *
- *   - none yet: a tinted chip with its cost, among the look's actions;
- *   - waiting: a 96x128 tile in the same spot, animated, live seconds;
- *   - done: that tile with the picture ("On you"); a tap opens it full
- *     screen, where Regenerate and Change photo live.
+ * Placed directly UNDER the clothes, the same width, labelled "On you" —
+ * "clothes first then the area to see it on yourself" — and every state is
+ * the same card:
  *
- * The garments stay the hero: nothing here is a big image pushing the clothes
- * down. Keyed server-side by the SET of garments, so the picture made on a
- * stylist look is the one the saved outfit shows.
+ *   - none yet: a soft card with a faint figure and the tinted action with its
+ *     cost (never the solid accent); tapping the card is the action;
+ *   - waiting: that card animates, "Dressing you in …", live seconds;
+ *   - done: the picture fills it (capped at 60svh), "Filled in" under it and a
+ *     quiet Regenerate; a tap opens it full screen, Regenerate there too.
+ *
+ * The garments stay the hero by coming first. Keyed server-side by the SET
+ * of garments, so the picture made on a stylist look is the one the saved
+ * outfit shows.
  *
  * Client-safe: talks to `/api/try-on/preview` and `/api/try-on/photo` only.
  */
@@ -33,13 +37,16 @@ import type { LookPreview as Preview, LookPreviewState, PreviewResult } from "@/
 const TINT_CHIP =
   "inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3 text-[13px] font-semibold text-accent";
 
+/** The "On you" card: the width of the clothes, about 3:4, capped. */
+const CARD =
+  "relative flex aspect-[3/4] max-h-[360px] w-full items-center justify-center overflow-hidden rounded-2xl border border-edge bg-sunk";
+
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export default function LookPreview({
   itemIds,
   lookName,
   initial,
-  lead,
   disabled = false,
 }: {
   itemIds: string[];
@@ -47,8 +54,6 @@ export default function LookPreview({
   lookName: string;
   /** Server-rendered state; omitted, it is fetched (the stylist's looks have no page of their own). */
   initial?: LookPreviewState;
-  /** Other actions drawn first in the same row (the stylist's "Back to the three"). */
-  lead?: React.ReactNode;
   disabled?: boolean;
 }) {
   const sig = [...new Set(itemIds)].sort().join("+");
@@ -60,6 +65,13 @@ export default function LookPreview({
   const [saving, setSaving] = useState(false);
   const [big, setBig] = useState(false);
   const tileRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // A failure is seen where the person is looking: under a 60svh picture the
+  // sentence would otherwise land below the fold.
+  useEffect(() => {
+    if (error && !sheet) errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [error, sheet]);
 
   // The stylist's looks are not server pages: ask what is kept for this set.
   useEffect(() => {
@@ -173,69 +185,91 @@ export default function LookPreview({
   const preview = state?.preview ?? null;
 
   return (
-    <div className="space-y-2" data-testid="look-preview">
-      {/* The chip shares a row with the other small actions; the tile, once
-          there is one, takes its own row so nothing beside it floats mid-height. */}
-      {(lead || (!busy && !preview && state)) && (
-        <div className="flex flex-wrap items-center gap-x-2">
-          {lead}
-          {!busy && !preview && state && (
-            <button
-              type="button"
-              className="flex min-h-11 items-center active:opacity-70 disabled:opacity-50"
-              onClick={start}
-              disabled={disabled}
-              data-testid="look-preview-go"
-            >
-              <span className={TINT_CHIP}>
-                <PersonIcon /> Preview how I look · {state.estimate}
-              </span>
-            </button>
-          )}
-        </div>
-      )}
+    <section data-testid="look-preview">
+      {/*
+        CLOTHES FIRST, THEN "ON YOU" (preview-01 v2). Dominik: "a bit weird to
+        have a small box then a big box. Maybe clothes first then the area to
+        see it on yourself?" So this section sits directly under the pieces,
+        the same width, and every state lives in the same card: the offer,
+        the wait, the picture.
+      */}
+      <p className="label">On you</p>
 
       {busy ? (
-        <div ref={tileRef} className="flex items-center gap-3" data-testid="look-preview-waiting">
-          <WaitingTile />
-          <div className="min-w-0">
-            <p className="text-[13px] font-medium leading-snug" role="status" aria-live="polite">
+        <div ref={tileRef} className={CARD} data-testid="look-preview-waiting">
+          <Silhouette className="motion-safe:animate-pulse" />
+          <div className="thinking-sweep pointer-events-none absolute inset-0" aria-hidden />
+          <div className="relative flex flex-col items-center gap-1 px-6 text-center">
+            <span className="relative mb-1 flex size-2.5" aria-hidden>
+              <span className="absolute inline-flex size-full rounded-full bg-accent opacity-60 motion-safe:animate-ping" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
+            </span>
+            <p className="text-[15px] font-medium leading-snug" role="status" aria-live="polite">
               Dressing you in {lookName}…
             </p>
-            <p className="mt-0.5 text-[12px] tabular-nums text-muted" data-testid="look-preview-seconds">
+            <p className="text-[12px] tabular-nums text-muted" data-testid="look-preview-seconds">
               {elapsed}s · usually about 6s
             </p>
           </div>
         </div>
       ) : preview ? (
-        <div ref={tileRef} className="flex items-center gap-3">
+        <div ref={tileRef}>
           <button
             type="button"
             onClick={() => setBig(true)}
-            className="relative h-32 w-24 shrink-0 overflow-hidden rounded-xl border border-edge bg-sunk active:opacity-80"
+            className="block w-full overflow-hidden rounded-2xl border border-edge bg-sunk active:opacity-80"
             aria-label={`See yourself in ${lookName}, full screen`}
             data-testid="look-preview-tile"
           >
-            {/* `thumb` (500 wide) in a 96px box is 1.7x at 3x — inside 2x. */}
+            {/* `full` (1400 wide) for a box the width of the screen. */}
             {/* eslint-disable-next-line @next/next/no-img-element -- a stored rendition, sized for this box */}
-            <img src={imageUrl(preview.imageId, "thumb")} alt="" className="size-full object-cover" />
+            <img
+              src={preview.url}
+              alt={`You in ${lookName}`}
+              className="mx-auto max-h-[60svh] w-full object-contain"
+              data-testid="look-preview-image"
+            />
           </button>
-          <button type="button" onClick={() => setBig(true)} className="tap min-w-0 text-left active:opacity-70">
-            <span className="block text-[13px] font-semibold">On you</span>
-            <span className="mt-0.5 block text-[12px] text-accent">See it full size ›</span>
-            {preview.filled.length > 0 && (
-              <span className="mt-1 block text-[12px] leading-snug text-muted" data-testid="look-preview-filled">
-                Filled in: {preview.filled.join(", ")}
-              </span>
-            )}
-          </button>
+          {preview.filled.length > 0 && (
+            <p className="mt-2 text-[12px] leading-snug text-muted" data-testid="look-preview-filled">
+              Filled in: {preview.filled.join(", ")}
+            </p>
+          )}
+          {state && (
+            <button
+              type="button"
+              className="flex min-h-11 items-center gap-1 text-[13px] font-medium text-accent active:opacity-70 disabled:opacity-50"
+              onClick={() => void generate(true)}
+              disabled={disabled}
+              data-testid="look-preview-regenerate-inline"
+            >
+              <span aria-hidden>↻</span> Regenerate · {state.estimate}
+            </button>
+          )}
         </div>
+      ) : state ? (
+        <button
+          type="button"
+          className={`${CARD} w-full active:opacity-80 disabled:opacity-50`}
+          onClick={start}
+          disabled={disabled}
+          data-testid="look-preview-go"
+        >
+          <Silhouette />
+          <span className="relative flex flex-col items-center gap-2 px-6">
+            <span className={TINT_CHIP} data-testid="look-preview-go-label">
+              <PersonIcon /> Preview how I look · {state.estimate}
+            </span>
+            <span className="text-[13px] text-muted">See these clothes on you</span>
+          </span>
+        </button>
       ) : null}
 
       {error && (
         <p
+          ref={errorRef}
           role="alert"
-          className="rounded-xl border border-edge bg-sunk px-3 py-2 text-[13px] leading-snug"
+          className="mt-2 rounded-xl border border-edge bg-sunk px-3 py-2 text-[13px] leading-snug"
           data-testid="look-preview-error"
         >
           {error}
@@ -335,24 +369,22 @@ export default function LookPreview({
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
-/** The wait, in the tile the picture will land in: a figure that breathes and a sheen. */
-function WaitingTile() {
+/** A faint figure, so the empty card says what will appear in it. */
+function Silhouette({ className = "" }: { className?: string }) {
   return (
-    <div className="relative h-32 w-24 shrink-0 overflow-hidden rounded-xl border border-edge bg-sunk" aria-hidden>
-      <svg viewBox="0 0 24 32" className="absolute inset-0 m-auto h-20 text-edge motion-safe:animate-pulse" fill="currentColor">
-        <circle cx="12" cy="5" r="3.2" />
-        <path d="M7.5 10h9l1.5 10h-3l-.5 11h-2.2l-.3-8-.3 8H9.5L9 20H6z" />
-      </svg>
-      <span className="absolute right-1.5 top-1.5 flex size-2.5">
-        <span className="absolute inline-flex size-full rounded-full bg-accent opacity-60 motion-safe:animate-ping" />
-        <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
-      </span>
-      <div className="thinking-sweep pointer-events-none absolute inset-0" />
-    </div>
+    <svg
+      viewBox="0 0 24 32"
+      className={`pointer-events-none absolute inset-0 m-auto h-3/4 text-edge opacity-70 ${className}`}
+      fill="currentColor"
+      aria-hidden
+    >
+      <circle cx="12" cy="5" r="3.2" />
+      <path d="M7.5 10h9l1.5 10h-3l-.5 11h-2.2l-.3-8-.3 8H9.5L9 20H6z" />
+    </svg>
   );
 }
 

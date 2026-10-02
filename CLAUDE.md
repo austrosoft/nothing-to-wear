@@ -1632,8 +1632,18 @@ by outfit row, so the picture made on a stylist look is the one the saved
 outfit — and any other outfit with the same pieces — shows. One component,
 `components/LookPreview.tsx`, on the stylist's look and `/outfits/[id]`; the
 beta cards show the small "On you" picture. It is SECONDARY everywhere: *"the
-clothes, the main part; how it looks on you is kind of an added benefit"* — a
-tinted chip, then a 96x128 tile; Regenerate lives in the full-screen layer.
+clothes, the main part; how it looks on you is kind of an added benefit"*.
+
+**Clothes first, then "On you", one width.** The first layout put a small
+tile beside the look: *"a bit weird to have a small box then a big box. Maybe
+clothes first then the area to see it on yourself?"* So the section sits
+directly UNDER the pieces (on the stylist, before Why it works), the same
+width, and every state lives in one card: the offer (3:4, capped at 360px, a
+faint silhouette, a TINTED "Preview how I look · ~4¢" — never solid, Save
+stays the one solid button), the wait (same card, sheen, live seconds), the
+picture (`full`, capped at 60svh), then "Filled in" and a quiet Regenerate.
+A failure scrolls itself into view: under a 60svh picture it would otherwise
+land below the fold. The beta CARDS keep a 36x48 inset thumbnail.
 
 - A kept preview is returned with NO model call; only Regenerate spends.
   Regenerate deletes the old picture unless `imageInUse()` (which now counts

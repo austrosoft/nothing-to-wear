@@ -282,8 +282,12 @@ const filesFor = (id) => {
     return [];
   }
 };
-async function shoot(page, name) {
+async function shoot(page, name, focusPreview = false) {
   if (!SHOTS) return;
+  if (focusPreview) {
+    await page.evaluate(() => document.querySelector('[data-testid="look-preview"]')?.scrollIntoView({ block: "end" }));
+    await page.evaluate(() => window.scrollBy(0, 90)); // clear the tab bar
+  }
   mkdirSync(SHOT_DIR, { recursive: true });
   for (const s of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: s });
@@ -335,18 +339,30 @@ try {
   /* ---- (a) the chip on a saved outfit, no preview yet ---- */
   await a.goto(`${BASE}/outfits/${lookId}`, { waitUntil: "networkidle" });
   const go = a.getByTestId("look-preview-go");
-  const goText = (await go.innerText().catch(() => "")).trim();
-  check("saved outfit: the chip says what it does and what it costs", /^Preview how I look · ~\d+¢$/.test(goText), goText);
+  const goText = (await a.getByTestId("look-preview-go-label").innerText().catch(() => "")).trim();
+  check("saved outfit: the action says what it does and what it costs", /^Preview how I look · ~\d+¢$/.test(goText), goText);
+  check("…with one muted line under it", /See these clothes on you/.test(await go.innerText()));
   const chipStyle = await go.evaluate((el) => {
-    const pill = el.querySelector("span");
+    const pill = el.querySelector('[data-testid="look-preview-go-label"]');
     const box = el.getBoundingClientRect();
     const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
     return { bg: getComputedStyle(pill).backgroundColor, color: getComputedStyle(pill).color, h: box.height, top: box.top, accent };
   });
   check("…tinted, never the solid accent fill", !/^rgb\(31, 95, 79\)$/.test(chipStyle.bg) && chipStyle.bg !== "rgba(0, 0, 0, 0)", chipStyle.bg);
   check("…a 44px tap target", chipStyle.h >= 44, `${chipStyle.h}`);
-  check("…above the look, on the first screen", chipStyle.top < 200, `top ${Math.round(chipStyle.top)}px`);
-  await shoot(a, "a-outfit-chip");
+  const placement = await a.evaluate(() => {
+    const sec = document.querySelector('[data-testid="look-preview"]');
+    const board = sec.parentElement.previousElementSibling;
+    const s = sec.getBoundingClientRect();
+    const b = board.getBoundingClientRect();
+    const label = sec.querySelector(".label");
+    return { below: s.top >= b.bottom, sameWidth: Math.abs(s.width - b.width) < 1, label: label?.textContent.trim(), labelUpper: getComputedStyle(label).textTransform };
+  });
+  check("…clothes first: the On you section sits directly under the board, the same width", placement.below && placement.sameWidth, JSON.stringify(placement));
+  check("…labelled On you in the label style", placement.label === "On you" && placement.labelUpper === "uppercase");
+  const cardBox = await go.boundingBox();
+  check("…the empty card is about 3:4 and capped at 360px", cardBox.height <= 360 && cardBox.height > 200, `${Math.round(cardBox.width)}x${Math.round(cardBox.height)}`);
+  await shoot(a, "a-outfit-chip", true);
 
   /* ---- no kept photo: 400 from the route, the sheet in the UI ---- */
   let heard = gemini.length;
@@ -372,7 +388,7 @@ try {
   check("…and the sheet has closed", (await a.getByTestId("look-preview-sheet").count()) === 0);
   await sleep(1200);
   check("…which counts", /^[1-9]\d*s/.test(await a.getByTestId("look-preview-seconds").innerText()));
-  await shoot(a, "c-waiting");
+  await shoot(a, "c-waiting", true);
   await a.getByTestId("look-preview-tile").waitFor({ timeout: 30000 });
   geminiDelay = 0;
   check("one Gemini call", gemini.length === heard + 1, `${gemini.length - heard}`);
@@ -405,17 +421,19 @@ try {
   check("one look_previews row, keyed by the sorted set", rows1.length === 1 && rows1[0].signature === [...set].sort().join("+") && rows1[0].person_image_id === kept.id, JSON.stringify(rows1));
   const img1 = rows1[0]?.image_id;
   const tileSrc = await a.getByTestId("look-preview-tile").locator("img").getAttribute("src");
-  check("the tile is the thumb rendition, never a cutout or card", tileSrc === `/api/images/${img1}?v=thumb`, tileSrc);
+  check("the picture is the full rendition, never a cutout or card", tileSrc === `/api/images/${img1}?v=full`, tileSrc);
+  await a.getByTestId("look-preview-tile").locator("img").evaluate((i) => (i.complete ? null : new Promise((r) => (i.onload = r))));
   const tileBox = await a.getByTestId("look-preview-tile").boundingBox();
-  check("…a small tile (96x128), not a big image pushing the clothes down", Math.round(tileBox.width) === 96 && Math.round(tileBox.height) === 128, `${tileBox.width}x${tileBox.height}`);
+  check("…it fills the On you card, the width of the clothes, capped at 60% of the screen", Math.round(tileBox.width) === 398 && tileBox.height <= 932 * 0.6 + 2, `${tileBox.width}x${tileBox.height}`);
+  check("…with a quiet Regenerate under it", /^↻ Regenerate · ~\d+¢$/.test((await a.getByTestId("look-preview-regenerate-inline").innerText()).replace(/\s+/g, " ").trim()));
   check("…and it loaded", await a.getByTestId("look-preview-tile").locator("img").evaluate((i) => (i.complete && i.naturalWidth > 0) || new Promise((r) => { i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); })));
   check("no sideways scroll", await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  await shoot(a, "d-outfit-preview");
+  await shoot(a, "d-outfit-preview", true);
 
   /* ---- kept: reload, cached POST, lookup in any order ---- */
   heard = gemini.length;
   await a.reload({ waitUntil: "networkidle" });
-  check("after a reload the picture is still there", (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${img1}?v=thumb`);
+  check("after a reload the picture is still there", (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${img1}?v=full`);
   const again = await preview(a, set);
   check("a second POST without regenerate is the kept one: cached, same image", again.status === 200 && again.body?.data?.cached === true && again.body.data.imageId === img1);
   const rev = await lookup(a, [jeans, tee]);
@@ -461,21 +479,26 @@ try {
   const sGo = a.getByTestId("look-preview-go");
   await sGo.waitFor({ timeout: 10000 });
   const sBox = await sGo.boundingBox();
+  const lastPiece = await a.getByTestId("alpha-piece").last().boundingBox();
+  const whyBox = await a.getByTestId("alpha-why-block").boundingBox();
   const backBox = await a.getByTestId("alpha-back-to-three").boundingBox();
-  const firstPiece = await a.getByTestId("alpha-piece").first().boundingBox();
-  check("stylist look: the chip sits with Back to the three, above the pieces", Math.abs(sBox.y - backBox.y) < 4 && sBox.y < firstPiece.y, `chip ${Math.round(sBox.y)} back ${Math.round(backBox.y)} piece ${Math.round(firstPiece.y)}`);
+  check(
+    "stylist look: On you comes after the pieces and before Why it works; Back to the three is back in its row",
+    sBox.y > lastPiece.y + lastPiece.height && sBox.y + sBox.height < whyBox.y && backBox.y < lastPiece.y,
+    `card ${Math.round(sBox.y)} pieces end ${Math.round(lastPiece.y + lastPiece.height)} why ${Math.round(whyBox.y)}`,
+  );
   check(
     "…and Save this look is still the only solid button",
     (await a.evaluate(() => [...document.querySelectorAll(".btn-primary, .btn-block")].filter((b) => b.offsetParent).map((b) => b.textContent.trim()))).join("|") === "Save this look",
   );
-  await shoot(a, "e-stylist-chip");
+  check("stylist look: no sideways scroll", await a.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await shoot(a, "e-stylist-chip", true);
   heard = gemini.length;
   await sGo.click();
   await a.getByTestId("look-preview-tile").waitFor({ timeout: 30000 });
   check("on the stylist a kept photo goes straight to a picture: one call", gemini.length === heard + 1);
   const stylistImg = (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")).match(/images\/([^?]+)/)[1];
-  await a.evaluate(() => window.scrollTo(0, 0));
-  await shoot(a, "f-stylist-preview");
+  await shoot(a, "f-stylist-preview", true);
   heard = gemini.length;
   await a.getByTestId("alpha-save").click();
   await a.getByTestId("alpha-saved").waitFor({ timeout: 10000 });
@@ -484,7 +507,7 @@ try {
   await a.getByTestId("look-preview-tile").waitFor({ timeout: 10000 });
   check(
     "saving that look shows THE SAME picture on the saved outfit — no new call",
-    (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${stylistImg}?v=thumb` && gemini.length === heard,
+    (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${stylistImg}?v=full` && gemini.length === heard,
   );
 
   /* ---- the outfits beta card ---- */
@@ -500,15 +523,19 @@ try {
     const tile = i.parentElement.getBoundingClientRect();
     return Math.round(r.width) === 36 && Math.round(r.height) === 48 && r.right <= tile.right && r.bottom <= tile.bottom;
   }));
-  check("…and every card fits the 430px screen: no sideways scroll, no card past the edge", await a.evaluate(() =>
-    document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
-    [...document.querySelectorAll('[data-testid="beta-look"]')].every((c) => c.getBoundingClientRect().right <= window.innerWidth)));
+  const fit = await a.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    cw: document.documentElement.clientWidth,
+    rights: [...document.querySelectorAll('[data-testid="beta-look"]')].map((c) => Math.round(c.getBoundingClientRect().right)),
+    iw: window.innerWidth,
+  }));
+  check("…and every card fits the 430px screen: no sideways scroll, no card past the edge", fit.sw <= fit.cw && fit.rights.every((r) => r <= fit.iw), JSON.stringify(fit));
   await shoot(a, "g-beta-cards");
   await Promise.all([a.waitForURL(new RegExp(`/outfits/${lookId}`)), card.click()]);
   await a.getByTestId("look-preview-tile").waitFor({ timeout: 10000 });
   check("beta: the opened look does not scroll sideways", await a.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
-  check("beta: opening the look shows the same control, with the picture", (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${img2}?v=thumb`);
-  await shoot(a, "h-beta-opened");
+  check("beta: opening the look shows the same control, with the picture", (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${img2}?v=full`);
+  await shoot(a, "h-beta-opened", true);
 
   /* ---- another account ---- */
   const cb = await newCtx();
@@ -554,6 +581,13 @@ try {
   const err = a.getByTestId("look-preview-error");
   await err.waitFor({ timeout: 15000 });
   const errText = await err.innerText();
+  // Wait on THE SENTENCE being on screen (a smooth scroll), not a fixed time.
+  await a
+    .waitForFunction(() => {
+      const r = document.querySelector('[data-testid="look-preview-error"]')?.getBoundingClientRect();
+      return r && r.top >= 0 && r.bottom <= window.innerHeight;
+    }, null, { timeout: 5000 })
+    .catch(() => {});
   check("the per-account cap still applies: the server's sentence beside the control", /You have had today's 3 try-ons/.test(errText) && gemini.length === heard, errText);
   const errBox = await err.boundingBox();
   check("…on screen", errBox && errBox.y >= 0 && errBox.y + errBox.height <= 932, `${errBox?.y}`);

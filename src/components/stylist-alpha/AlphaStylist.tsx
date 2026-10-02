@@ -841,45 +841,31 @@ export default function AlphaStylist({
             <span className="font-normal text-muted">Exploring: </span>
             {look.name}
           </p>
-          {/*
-            "PREVIEW HOW I LOOK" (preview-01) sits with the look's other
-            small actions, above it, as a tinted chip — never the solid fill,
-            which is Save this look's. Keyed by the set: a swap is a different
-            look, with its own (or no) kept picture.
-          */}
-          <LookPreview
-            key={lookSignature(look.pieces)}
-            itemIds={look.pieces.map((p) => p.itemId)}
-            lookName={look.name}
-            disabled={Boolean(busy)}
-            lead={
-              spread.length > 0 ? (
-                <button
-                  type="button"
-                  data-testid="alpha-back-to-three"
-                  disabled={Boolean(busy)}
-                  onClick={() => {
-                    // The same move as ‹ when the three are one step back; from a
-                    // later round it finds the three this look came from.
-                    let to = at - 1;
-                    while (to >= 0 && history.current[to]?.stage !== "spread") to--;
-                    if (to >= 0) go(to);
-                    else {
-                      setSheet("none");
-                      setStage("spread");
-                      toTop();
-                    }
-                  }}
-                  // alpha-13: a chip, not accent text that reads like a caption.
-                  className="flex min-h-11 items-center active:opacity-70"
-                >
-                  <span className={TINT_CHIP}>
-                    <span aria-hidden>←</span> Back to the three
-                  </span>
-                </button>
-              ) : null
-            }
-          />
+          {spread.length > 0 && (
+            <button
+              type="button"
+              data-testid="alpha-back-to-three"
+              disabled={Boolean(busy)}
+              onClick={() => {
+                // The same move as ‹ when the three are one step back; from a
+                // later round it finds the three this look came from.
+                let to = at - 1;
+                while (to >= 0 && history.current[to]?.stage !== "spread") to--;
+                if (to >= 0) go(to);
+                else {
+                  setSheet("none");
+                  setStage("spread");
+                  toTop();
+                }
+              }}
+              // alpha-13: a chip, not accent text that reads like a caption.
+              className="flex min-h-11 items-center active:opacity-70"
+            >
+              <span className={TINT_CHIP}>
+                <span aria-hidden>←</span> Back to the three
+              </span>
+            </button>
+          )}
         </div>
         {/*
           THE VISION (alpha-13): the picture of wearing it, no label, under the
@@ -942,6 +928,20 @@ export default function AlphaStylist({
               </span>
             </button>
           ))}
+        </div>
+        {/*
+          "ON YOU" (preview-01): directly under the pieces, the same width —
+          clothes first, then the area to see them on her. A tinted action,
+          never the solid fill, which is Save this look's. Keyed by the set: a
+          swap is a different look, with its own (or no) kept picture.
+        */}
+        <div className="pt-1">
+          <LookPreview
+            key={lookSignature(look.pieces)}
+            itemIds={look.pieces.map((p) => p.itemId)}
+            lookName={look.name}
+            disabled={Boolean(busy)}
+          />
         </div>
         {/*
           SELLING THE IDEA (alpha-10). Dominik: "a little bit of that 'selling

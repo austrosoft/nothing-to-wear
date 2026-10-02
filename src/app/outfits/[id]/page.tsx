@@ -101,22 +101,22 @@ export default async function OutfitPage({
           <ArchivedBanner id={outfit.id} since={formatOutfitDate(outfit.archivedAt)} />
         )}
 
-        {/*
-          "PREVIEW HOW I LOOK" (preview-01): an action above the look, as a
-          chip; once made, a small tile. The board stays the hero — "the
-          clothes, the main part; how it looks on you is kind of an added
-          benefit".
-        */}
-        {onYou && (
-          <div className="mb-2">
-            <LookPreview itemIds={outfit.pieces.map((p) => p.itemId)} lookName={outfit.name} initial={onYou} />
-          </div>
-        )}
-
         <OutfitBoard
           items={toBoardItems(outfit)}
           className="border border-edge"
         />
+
+        {/*
+          "ON YOU" (preview-01): clothes first, then the area to see them on
+          her — directly under the board, the same width. Dominik: "a bit weird
+          to have a small box then a big box. Maybe clothes first then the area
+          to see it on yourself?"
+        */}
+        {onYou && (
+          <div className="mt-4">
+            <LookPreview itemIds={outfit.pieces.map((p) => p.itemId)} lookName={outfit.name} initial={onYou} />
+          </div>
+        )}
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted">
           <OutfitSourceTag source={outfit.source} />
