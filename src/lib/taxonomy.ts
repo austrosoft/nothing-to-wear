@@ -230,6 +230,31 @@ export const CATEGORY_TO_SLOT: Record<Category, OutfitSlot | null> = {
 };
 
 /**
+ * The three things a body needs on it before a try-on picture is decent:
+ * something on top, something on the legs, something on the feet. Try-on
+ * (tryon-01) fills any of these a look lacks with a neutral basic — never
+ * leaves skin where clothes should be.
+ */
+export const TRYON_CORE = ["top", "bottom", "shoes"] as const;
+export type TryOnCore = (typeof TRYON_CORE)[number];
+
+/**
+ * Which of `TRYON_CORE` a look's pieces leave uncovered, read off
+ * `CATEGORY_TO_SLOT` rather than a second list. A `dress` slot covers top AND
+ * bottom. Outerwear covers NOTHING: a jacket with no top is a jacket over a
+ * white tee, not a jacket on bare skin.
+ */
+export function tryOnGaps(categories: readonly Category[]): TryOnCore[] {
+  const slots = new Set(categories.map((c) => CATEGORY_TO_SLOT[c]));
+  const covered: Record<TryOnCore, boolean> = {
+    top: slots.has("top") || slots.has("dress"),
+    bottom: slots.has("bottom") || slots.has("dress"),
+    shoes: slots.has("shoes"),
+  };
+  return TRYON_CORE.filter((slot) => !covered[slot]);
+}
+
+/**
  * Every fit value the database will accept, across all categories.
  *
  * THIS LIST ONLY EVER GROWS. The four at the bottom were added when fit became

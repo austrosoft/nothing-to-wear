@@ -48,6 +48,16 @@ export async function middleware(req: NextRequest) {
 
   if (req.cookies.get(SESSION_COOKIE)?.value) return NextResponse.next();
 
+  /*
+   * The try-on lab may also be called with an `x-lab-token` header instead of
+   * a session (tryon-01, for experiments run from the test service). Only the
+   * header's PRESENCE is checked here — the route compares it, timing-safe,
+   * against CLOTHER_TRYON_LAB_TOKEN and 404s unless the lab is switched on.
+   */
+  if (pathname === "/api/try-on/lab" && req.headers.get("x-lab-token")) {
+    return NextResponse.next();
+  }
+
   // An API call gets a status it can act on; a page gets the login screen.
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ ok: false, error: "Sign in first." }, { status: 401 });

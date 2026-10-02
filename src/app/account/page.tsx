@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { requireAccount } from "@/lib/accounts";
 import { countWears } from "@/lib/outfits/repo";
@@ -308,6 +309,21 @@ export default async function AccountPage({
           match one exactly. Small and last, because it is a thing you come
           looking for rather than a thing you read.
         */}
+        {/*
+          TRY-ON, a test (tryon-01). A quiet row for any signed-in account,
+          by the owner's decision on 2 Oct 2026 — not in the tab bar, because
+          it is an experiment to be removed or gated once it is judged.
+        */}
+        <Link
+          href="/try-on"
+          className="tap mt-6 flex items-center justify-between rounded-2xl border border-edge px-3.5 text-[14px] text-muted active:opacity-60"
+          data-testid="account-tryon"
+        >
+          <span>Try on (test)</span>
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </Link>
         <p className="mt-6 text-center text-[11px] text-muted">
           Account id <span className="font-mono">{user.accountId}</span>
         </p>

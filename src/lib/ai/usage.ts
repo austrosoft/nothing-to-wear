@@ -12,7 +12,16 @@ import { sql } from "drizzle-orm";
  *
  * Recording never throws into the call it measures.
  */
-export type ModelFeature = "label" | "label_retry" | "style_quick" | "style_deep" | "style_alpha";
+export type ModelFeature =
+  | "label"
+  | "label_retry"
+  | "style_quick"
+  | "style_deep"
+  | "style_alpha"
+  /** Virtual try-on (tryon-01): a GEMINI image call, not Claude — same table. */
+  | "tryon"
+  /** The try-on lab route (CLOTHER_TRYON_LAB=1 only): raw experiments. */
+  | "tryon_lab";
 
 interface UsageLike {
   input_tokens?: number | null;

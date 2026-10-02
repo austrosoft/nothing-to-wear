@@ -40,6 +40,15 @@ export const PRICES: Record<
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  /*
+   * Google, for try-on (tryon-01) — not Claude models, but `model_calls`
+   * prices every row from this one table. Output is mostly image tokens: one
+   * 1K picture is ~1120-1290 of them. Rates from ai.google.dev pricing, 2 Oct
+   * 2026 (gemini-2.5-flash-image was shut down that day). No caching used.
+   */
+  "gemini-3.1-flash-lite-image": { input: 0.25, output: 30, cacheRead: 0, cacheWrite: 0 },
+  "gemini-3.1-flash-image": { input: 0.5, output: 60, cacheRead: 0, cacheWrite: 0 },
+  "gemini-3-pro-image": { input: 2, output: 120, cacheRead: 0, cacheWrite: 0 },
 };
 
 /** Dollars for one call's tokens, or null when the model has no price. */

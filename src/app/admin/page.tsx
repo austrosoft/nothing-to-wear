@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, sql } from "drizzle-orm";
 import { PageHeader, Screen } from "@/components/PageHeader";
@@ -232,6 +233,10 @@ export default async function AdminPage() {
           Addresses and counts only — not what anybody owns. Accounts cannot be
           deleted from here: that would take a wardrobe&apos;s photos with it.
         </p>
+        {/* The try-on experiment (tryon-01), so the owner can find it. Its cost is the `tryon` line above. */}
+        <Link href="/try-on" className="tap mt-2 flex items-center text-[13px] text-muted underline" data-testid="admin-tryon">
+          Try on (test)
+        </Link>
       </Screen>
     </>
   );
