@@ -19,7 +19,7 @@
  *    rule): B reading, renaming, deleting, ticking or filling A's suitcase is a
  *    404, and A's suitcase is unchanged afterwards.
  * 5. PACK TICKS PERSIST: ticked on screen, still ticked after a reload.
- * 6. ON SCREEN at 430x932: the Beta link from /outfits, "zadg" naming the
+ * 6. ON SCREEN at 430x932: the beta switch on /outfits, "zadg" naming the
  *    brand with the way out beside it, the filter sheet's count, the create
  *    flow landing in the empty suitcase, and Add to suitcase from a look.
  *
@@ -206,6 +206,8 @@ async function garment(who, { name, brand, category, warmth, shape, color }) {
  * ---------------------------------------------------------------- */
 
 const A = await account("beta-a");
+// The beta is a per-account switch (024), off by default; section 6 drives it.
+check("A turns the beta on", (await A.post("/api/outfits-beta", { on: true })).status === 200);
 const G = {};
 for (const g of [
   ["blazer", "Black wool blazer", "Zadig & Voltaire", "outerwear", 4, "outerwear", "#1d1d1f"],
@@ -303,6 +305,7 @@ check("removing via the suitcase side works", pruned.status === 200);
  * ---------------------------------------------------------------- */
 
 const B = await account("beta-b");
+await B.post("/api/outfits-beta", { on: true });
 check("B cannot read A's suitcase (404)", (await B.api(`/api/suitcases/${japan}`)).status === 404);
 check("B cannot rename A's suitcase (404)", (await B.patch(`/api/suitcases/${japan}`, { name: "Taken" })).status === 404);
 check("…and the name was not written anyway", (await A.api(`/api/suitcases/${japan}`)).body?.data?.name === "Japan trip");
@@ -377,22 +380,29 @@ await shoot(A.page, "4b-suitcase-looks");
  * 6. On screen
  * ---------------------------------------------------------------- */
 
-await A.page.goto(`${BASE}/outfits`, { waitUntil: "networkidle" });
-const betaLink = A.page.getByTestId("outfits-beta-link");
-check("/outfits shows the Beta link inside 430x932", await onScreen(betaLink));
-const box = await betaLink.boundingBox();
+await A.post("/api/outfits-beta", { on: false });
+await A.page.goto(`${BASE}/outfits/beta`, { waitUntil: "networkidle" });
+check("switched off, /outfits/beta sends you to /outfits", new URL(A.page.url()).pathname === "/outfits");
+const betaSwitch = A.page.getByTestId("outfits-beta-switch");
+check("/outfits shows the beta switch inside 430x932", await onScreen(betaSwitch));
+check("…switched off", (await betaSwitch.getAttribute("aria-checked")) === "false");
+const box = await betaSwitch.boundingBox();
 check("…and it is a 44px tap target", Boolean(box && box.height >= 44 && box.width >= 44), JSON.stringify(box));
+check("no Style me button on /outfits", (await A.page.locator("header").getByText("Style me").count()) === 0);
 check(
   "/outfits is otherwise the classic list (full boards, archive link)",
   (await A.page.locator('header a[href="/outfits/archive"]').count()) === 1,
 );
 await shoot(A.page, "0-classic-outfits-header");
-await tapUntil(A.page, betaLink, async () => new URL(A.page.url()).pathname === "/outfits/beta");
-check("the Beta link opens /outfits/beta", new URL(A.page.url()).pathname === "/outfits/beta");
+await tapUntil(A.page, betaSwitch, async () => new URL(A.page.url()).pathname === "/outfits/beta");
+check("switching on opens the beta", new URL(A.page.url()).pathname === "/outfits/beta");
+await A.page.goto(`${BASE}/outfits`, { waitUntil: "networkidle" });
+check("…and it sticks: /outfits now IS the beta", new URL(A.page.url()).pathname === "/outfits/beta");
 await A.page.waitForLoadState("networkidle");
 check("six looks (the archived one is not listed)", (await A.page.getByTestId("beta-look").count()) === 6);
 check("the header names looks and suitcases", (await A.page.locator("header").innerText()).includes("6 looks · 3 suitcases"));
-check("the way back to classic is in the header", (await A.page.locator('header a[href="/outfits"]').count()) === 1);
+check("the switch is in the beta's header, on", (await A.page.getByTestId("outfits-beta-switch").getAttribute("aria-checked")) === "true");
+check("no Style me button on the beta either", (await A.page.locator("header").getByText("Style me").count()) === 0);
 await shoot(A.page, "1-beta-main");
 
 const search = A.page.getByTestId("beta-search");
@@ -487,6 +497,13 @@ for (let i = 0; i < 30 && !saved; i++) {
   if (!saved) await A.page.waitForTimeout(300);
 }
 check("Done saves the look into three suitcases", saved);
+
+/* Switching back loses nothing: the classic page, and every suitcase kept. */
+await A.page.goto(`${BASE}/outfits`, { waitUntil: "networkidle" });
+const onSwitch = A.page.getByTestId("outfits-beta-switch");
+await tapUntil(A.page, onSwitch, async () => new URL(A.page.url()).pathname === "/outfits");
+check("switching off returns to the classic page", new URL(A.page.url()).pathname === "/outfits");
+check("…and the suitcases are all still there", ((await A.api("/api/suitcases")).body?.data?.suitcases ?? []).length >= 3);
 
 await browser.close();
 finish();

@@ -117,3 +117,29 @@ export async function wearNotesEnabled(): Promise<boolean> {
   // would be the one direction that leaks: no row, no consent.
   return row?.wearNotes === 1;
 }
+
+/**
+ * Whether this account has the outfits beta switched on (migration 024).
+ * Read from the row on every request, like `wearNotesEnabled`, so a flip takes
+ * effect on the next tap. A missing row reads OFF: the classic page is the one
+ * that cannot surprise anybody.
+ */
+export async function outfitsBetaEnabled(): Promise<boolean> {
+  const accountId = await currentAccountId();
+  const db = await getDb();
+  const [row] = await db
+    .select({ on: t.accounts.outfitsBeta })
+    .from(t.accounts)
+    .where(eq(t.accounts.id, accountId))
+    .limit(1);
+  return row?.on === 1;
+}
+
+export async function setOutfitsBeta(on: boolean): Promise<void> {
+  const accountId = await currentAccountId();
+  const db = await getDb();
+  await db
+    .update(t.accounts)
+    .set({ outfitsBeta: on ? 1 : 0 })
+    .where(eq(t.accounts.id, accountId));
+}

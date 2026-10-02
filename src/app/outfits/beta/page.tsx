@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import BetaSwitch from "@/components/outfits-beta/BetaSwitch";
+import { outfitsBetaEnabled } from "@/lib/accounts";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import OutfitsBeta from "@/components/outfits-beta/OutfitsBeta";
 import NewSuitcase from "@/components/outfits-beta/NewSuitcase";
@@ -35,30 +38,25 @@ function filtersFrom(sp: Search): BetaFilters {
  */
 export default async function OutfitsBetaPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
+  // Switched off: the classic page is Outfits again.
+  if (!(await outfitsBetaEnabled())) redirect("/outfits");
   const tab = sp.tab === "suitcases" ? "suitcases" : "outfits";
   const { looks, suitcases } = await loadBeta();
   const suitcaseNames = Object.fromEntries(suitcases.map((s) => [s.id, s.name]));
 
   const subtitle = `${looks.length} ${looks.length === 1 ? "look" : "looks"} · ${suitcases.length} ${
     suitcases.length === 1 ? "suitcase" : "suitcases"
-  } · Beta`;
+  }`;
 
   return (
     <>
       <PageHeader
         title="Outfits"
         subtitle={subtitle}
-        // The way back to the classic page, which is unchanged.
-        back={{ href: "/outfits", label: "Back to the classic outfits page" }}
-        action={
-          tab === "suitcases" ? (
-            <NewSuitcase kind="header" />
-          ) : looks.length > 0 ? (
-            <Link href="/stylist" className="chip chip-on tap px-4">
-              Style me
-            </Link>
-          ) : undefined
-        }
+        // The switch is the way back to the classic page. On the Suitcases
+        // tab the header says "New suitcase" instead; the switch is one tab
+        // away, and making a suitcase is the thing that tab is for.
+        action={tab === "suitcases" ? <NewSuitcase kind="header" /> : <BetaSwitch on />}
       />
 
       <Screen>

@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import OutfitCard from "@/components/OutfitCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { countArchivedOutfits, getOutfit, listOutfits } from "@/lib/outfits/repo";
 import { ArchiveUndo } from "@/components/OutfitArchive";
-import BetaLink from "@/components/outfits-beta/BetaLink";
+import BetaSwitch from "@/components/outfits-beta/BetaSwitch";
+import { outfitsBetaEnabled } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +19,8 @@ interface Props {
 
 export default async function OutfitsPage({ searchParams }: Props) {
   const { source, archived: justArchived } = await searchParams;
+  // The beta switch is on: Outfits IS the beta for this account.
+  if (await outfitsBetaEnabled()) redirect("/outfits/beta");
   const active = SOURCES.includes(source as Source) ? (source as Source) : undefined;
 
   // Archived looks are not in this list (listOutfits defaults to active).
@@ -46,7 +50,7 @@ export default async function OutfitsPage({ searchParams }: Props) {
           nowhere; nothing is lost by its absence, because the only way a look
           gets in is the Archive action, and from that moment the count is
           here. The same subtitle-as-link the closet uses for /account, so
-          the header keeps its one action (Style me).
+          the header keeps its one action (the beta switch).
         */
         subtitle={
           archivedCount > 0
@@ -54,16 +58,9 @@ export default async function OutfitsPage({ searchParams }: Props) {
             : `${all.length} ${all.length === 1 ? "look" : "looks"}`
         }
         subtitleHref={archivedCount > 0 ? "/outfits/archive" : undefined}
-        // The outfits beta (suitcases, typo-tolerant search, filters) sits
-        // beside this page, not in place of it: this list is unchanged.
-        subtitleAside={<BetaLink />}
-        action={
-          all.length > 0 ? (
-            <Link href="/stylist" className="chip chip-on tap px-4">
-              Style me
-            </Link>
-          ) : undefined
-        }
+        // The header's one action is the beta switch. "Style me" was here and
+        // went: the Stylist tab is one tap away and does exactly that.
+        action={<BetaSwitch on={false} />}
       />
 
       <Screen>

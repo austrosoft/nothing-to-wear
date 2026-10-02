@@ -154,6 +154,11 @@ export const accounts = sqliteTable("accounts", {
    * while `alphaAccess` is 1; read it through `stylistVersion()`, never raw.
    */
   stylistVersion: text("stylist_version").notNull().default("classic"),
+  /**
+   * 0 | 1 — the outfits beta (suitcases, typo search, filters) is on for this
+   * account. Self-serve, flipped from the Outfits header. See migration 024.
+   */
+  outfitsBeta: integer("outfits_beta").notNull().default(0),
 });
 
 /**
