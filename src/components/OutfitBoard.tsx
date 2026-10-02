@@ -22,9 +22,16 @@ import { CATEGORY_LABELS } from "@/lib/taxonomy";
 export default function OutfitBoard({
   items,
   className,
+  variant = "card",
 }: {
   items: BoardItem[];
   className?: string;
+  /**
+   * The rendition each piece is drawn from. `card` suits a full-width board;
+   * a thumbnail-sized board (the outfits beta's list, ~104px wide) asks for
+   * `chip`, or every piece is several times the pixels its box can show.
+   */
+  variant?: "card" | "chip";
 }): React.ReactElement {
   const board = getRenderer().layout(items);
 
@@ -47,14 +54,14 @@ export default function OutfitBoard({
         <EmptyBoard />
       ) : (
         board.placed.map((piece, index) => (
-          <Piece key={`${piece.itemId}-${piece.slot}-${index}`} piece={piece} />
+          <Piece key={`${piece.itemId}-${piece.slot}-${index}`} piece={piece} variant={variant} />
         ))
       )}
     </div>
   );
 }
 
-function Piece({ piece }: { piece: PlacedItem }) {
+function Piece({ piece, variant }: { piece: PlacedItem; variant: "card" | "chip" }) {
   return (
     <div
       className="absolute"
@@ -73,7 +80,7 @@ function Piece({ piece }: { piece: PlacedItem }) {
         // The cutout route falls back to the full photo when no cut exists.
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={imageUrl(piece.imageId, "card")}
+          src={imageUrl(piece.imageId, variant)}
           alt={piece.name}
           loading="lazy"
           className="size-full object-contain"

@@ -3,6 +3,7 @@ import OutfitCard from "@/components/OutfitCard";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { countArchivedOutfits, getOutfit, listOutfits } from "@/lib/outfits/repo";
 import { ArchiveUndo } from "@/components/OutfitArchive";
+import BetaLink from "@/components/outfits-beta/BetaLink";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,9 @@ export default async function OutfitsPage({ searchParams }: Props) {
             : `${all.length} ${all.length === 1 ? "look" : "looks"}`
         }
         subtitleHref={archivedCount > 0 ? "/outfits/archive" : undefined}
+        // The outfits beta (suitcases, typo-tolerant search, filters) sits
+        // beside this page, not in place of it: this list is unchanged.
+        subtitleAside={<BetaLink />}
         action={
           all.length > 0 ? (
             <Link href="/stylist" className="chip chip-on tap px-4">

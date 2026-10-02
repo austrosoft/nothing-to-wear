@@ -479,3 +479,51 @@ export const wearType022Backup = sqliteTable("wear_type_022_backup", {
   wearType: text("wear_type"),
   wearTypeSource: text("wear_type_source"),
 });
+
+/**
+ * Suitcases — virtual groupings of saved outfits (migration 023). One outfit
+ * can be in many; deleting a suitcase never deletes an outfit.
+ */
+export const suitcases = sqliteTable(
+  "suitcases",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    name: text("name").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("suitcases_account_idx").on(t.accountId, t.createdAt)],
+);
+
+export const suitcaseOutfits = sqliteTable(
+  "suitcase_outfits",
+  {
+    suitcaseId: text("suitcase_id")
+      .notNull()
+      .references(() => suitcases.id, { onDelete: "cascade" }),
+    outfitId: text("outfit_id")
+      .notNull()
+      .references(() => outfits.id, { onDelete: "cascade" }),
+    addedAt: integer("added_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.suitcaseId, t.outfitId] }),
+    index("suitcase_outfits_outfit_idx").on(t.outfitId),
+  ],
+);
+
+/** The pack list's ticks: one row per garment packed for a suitcase. */
+export const suitcasePacked = sqliteTable(
+  "suitcase_packed",
+  {
+    suitcaseId: text("suitcase_id")
+      .notNull()
+      .references(() => suitcases.id, { onDelete: "cascade" }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    packedAt: integer("packed_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.suitcaseId, t.itemId] })],
+);

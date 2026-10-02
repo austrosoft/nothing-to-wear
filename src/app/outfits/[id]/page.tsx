@@ -19,15 +19,30 @@ import WearLog from "./WearLog";
 import { ArchiveOutfitButton, ArchivedBanner } from "@/components/OutfitArchive";
 import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, OUTFIT_SLOTS } from "@/lib/taxonomy";
+import AddToSuitcase from "@/components/outfits-beta/AddToSuitcase";
+import { listSuitcases, suitcasesForOutfit } from "@/lib/outfits/suitcases";
+
+/**
+ * Where Back goes when the look was opened from the outfits beta or one of
+ * its suitcases. Only those two shapes of path are honoured; anything else in
+ * `?back=` is ignored, so the parameter cannot send anyone off the app.
+ */
+function betaBack(back: string | undefined): string | null {
+  if (!back) return null;
+  return /^\/outfits\/(beta|suitcases\/[A-Za-z0-9_-]{1,40})(\?[^\s#]*)?$/.test(back) ? back : null;
+}
 
 export const dynamic = "force-dynamic";
 
 export default async function OutfitPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ back?: string }>;
 }) {
   const { id } = await params;
+  const fromBeta = betaBack((await searchParams).back);
   const outfit = await getOutfit(id);
   if (!outfit) notFound();
 
@@ -36,12 +51,14 @@ export default async function OutfitPage({
     (a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot),
   );
   const worn = wearSummary(outfit.wearCount, outfit.lastWornAt);
-  const [wears, wearNotesOn, suggestions] = await Promise.all([
+  const [wears, wearNotesOn, suggestions, suitcases, inSuitcases] = await Promise.all([
     wearsFor(id),
     wearNotesEnabled(),
     // Her own past phrasings, not a list we wrote. Empty for the first few
     // weeks, which is correct — there is no shortcut until she has typed.
     noteSuggestions(),
+    listSuitcases(),
+    suitcasesForOutfit(id),
   ]);
 
   return (
@@ -61,7 +78,9 @@ export default async function OutfitPage({
         back={
           outfit.archivedAt
             ? { href: "/outfits/archive", label: "Back to the archive" }
-            : { href: "/outfits", label: "Back to outfits" }
+            : fromBeta
+              ? { href: fromBeta, label: "Back" }
+              : { href: "/outfits", label: "Back to outfits" }
         }
         /*
           The header's one action. Archive is reversible and lands on a list
@@ -87,6 +106,16 @@ export default async function OutfitPage({
           {/* The saved date is the header's subtitle now; one copy is enough. */}
           {worn && <span>{worn}</span>}
         </div>
+
+        {/* Suitcases (outfits beta). Not offered on an archived look: it is
+            out of every list a suitcase draws from. */}
+        {!outfit.archivedAt && (
+          <AddToSuitcase
+            outfitId={outfit.id}
+            suitcases={suitcases.map((s) => ({ id: s.id, name: s.name, lookCount: s.outfitIds.length }))}
+            current={inSuitcases ?? []}
+          />
+        )}
 
         {/*
           HER REQUEST, IN FULL, wrapped and never clamped: it is the brief the

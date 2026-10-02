@@ -18,6 +18,7 @@ export function PageHeader({
   subtitleHref,
   back,
   action,
+  subtitleAside,
 }: {
   title: string;
   /** A string, or a live node (the closet's "3 selected"). */
@@ -31,7 +32,36 @@ export function PageHeader({
   back?: { href: string; label?: string };
   /** A single right-aligned action. Keep it to one. */
   action?: React.ReactNode;
+  /**
+   * A second, small link at the end of the subtitle line — /outfits' "Beta ›".
+   * It sits OUTSIDE the title block's own link (a link inside a link is not a
+   * link), and grows to 44px tall with negative margins so the 52px row does
+   * not move. Pages without it render exactly as before.
+   */
+  subtitleAside?: React.ReactNode;
 }) {
+  function titleBlock(compact: boolean) {
+    const grow = compact ? "" : "flex-1";
+    return subtitleHref ? (
+      <Link href={subtitleHref} className={`tap flex min-w-0 ${grow} flex-col justify-center active:opacity-60`}>
+        <h1 className="page-title truncate">{title}</h1>
+        {subtitle && (
+          <p className="flex items-center gap-0.5 truncate text-[12px] leading-tight text-muted">
+            <span className="truncate">{subtitle}</span>
+            <svg viewBox="0 0 24 24" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </p>
+        )}
+      </Link>
+    ) : (
+      <div className={`min-w-0 ${grow}`}>
+        <h1 className="page-title truncate">{title}</h1>
+        {subtitle && <p className="truncate text-[12px] leading-tight text-muted">{subtitle}</p>}
+      </div>
+    );
+  }
+
   return (
     <header
       className="sticky top-0 z-30 border-b border-edge bg-canvas/90 backdrop-blur-xl"
@@ -49,23 +79,13 @@ export function PageHeader({
             </svg>
           </Link>
         )}
-        {subtitleHref ? (
-          <Link href={subtitleHref} className="tap flex min-w-0 flex-1 flex-col justify-center active:opacity-60">
-            <h1 className="page-title truncate">{title}</h1>
-            {subtitle && (
-              <p className="flex items-center gap-0.5 truncate text-[12px] leading-tight text-muted">
-                <span className="truncate">{subtitle}</span>
-                <svg viewBox="0 0 24 24" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </p>
-            )}
-          </Link>
-        ) : (
-          <div className="min-w-0 flex-1">
-            <h1 className="page-title truncate">{title}</h1>
-            {subtitle && <p className="truncate text-[12px] leading-tight text-muted">{subtitle}</p>}
+        {subtitleAside ? (
+          <div className="flex min-w-0 flex-1 items-end gap-1.5">
+            <div className="min-w-0 shrink">{titleBlock(true)}</div>
+            <div className="shrink-0">{subtitleAside}</div>
           </div>
+        ) : (
+          titleBlock(false)
         )}
         {action}
       </div>
