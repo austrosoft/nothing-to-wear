@@ -9,10 +9,14 @@
  * It exists to judge quality, speed and cost before any real feature; remove
  * it or gate it once that is decided.
  *
- * NOTHING IS STORED. The person's photo is downscaled in memory, sent, and
- * dropped; the generated picture goes back in the response as a data URL. The
- * only row written is the `model_calls` cost row — tokens and timings, no
- * image, no prompt — which is also what the daily caps count.
+ * THE PERSON'S PHOTO IS KEPT; NOTHING ELSE IS. "I don't want to have to
+ * continually upload a picture of myself every time. I just pick one."
+ * (tryon-02.) It is an ordinary upload — `saveImage`, owned by the account,
+ * files on disk, served by `/api/images/[id]` with its ownership check — and
+ * `accounts.tryon_photo_id` points at it. Each generation reads the retained
+ * original and downscales it in memory. The generated picture still goes back
+ * in the response as a data URL and is never written, and the only other row
+ * is the `model_calls` cost row, which is also what the daily caps count.
  */
 import sharp from "sharp";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
@@ -20,7 +24,7 @@ import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { AppError, NotFoundError, UnreadableImageError } from "@/lib/errors";
 import { getOutfit } from "@/lib/outfits/repo";
-import { readVariant } from "@/lib/storage/images";
+import { ACCEPTED_MIME, accountOwnsImage, deleteImage, imageInUse, readVariant, saveImage } from "@/lib/storage/images";
 import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, tryOnGaps, type Category } from "@/lib/taxonomy";
 import { priceOf } from "./client";
 import { GEMINI_IMAGE_MODEL, GeminiNoImageError, generateImage, type GeminiImage } from "./gemini";
@@ -214,6 +218,58 @@ async function garmentImage(imageId: string): Promise<GeminiImage | null> {
   return { mimeType: "image/jpeg", data: data.toString("base64") };
 }
 
+/* ------------------------------------------------------------------------ *
+ * The kept photo (tryon-02)
+ * ------------------------------------------------------------------------ */
+
+/** The id of this account's kept try-on photo, or null. Ownership re-checked. */
+export async function keptTryOnPhotoId(accountId: string): Promise<string | null> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ id: t.accounts.tryonPhotoId })
+    .from(t.accounts)
+    .where(eq(t.accounts.id, accountId))
+    .limit(1);
+  const id = row?.id ?? null;
+  // Belt and braces: the pointer is only ever written with this account's own
+  // upload, but a photo that is not theirs must never be dressed.
+  if (!id || !(await accountOwnsImage(id, accountId))) return null;
+  return id;
+}
+
+/** Lets go of a photo that is no longer the kept one — unless something else uses it. */
+async function letGo(imageId: string | null) {
+  if (imageId && !(await imageInUse(imageId))) await deleteImage(imageId);
+}
+
+/**
+ * Keeps a new photo as this account's try-on photo and returns its id. The old
+ * one is deleted unless anything else still points at it — photos are deduped
+ * within a closet, so it may also be a garment's photo.
+ */
+export async function keepTryOnPhoto(accountId: string, photo: Buffer, mimeType: string): Promise<string> {
+  let saved;
+  try {
+    saved = await saveImage(photo, ACCEPTED_MIME.has(mimeType) ? mimeType : "image/jpeg");
+  } catch (err) {
+    throw new UnreadableImageError(err instanceof Error ? err.message : String(err));
+  }
+  const previous = await keptTryOnPhotoId(accountId);
+  const db = await getDb();
+  await db.update(t.accounts).set({ tryonPhotoId: saved.id }).where(eq(t.accounts.id, accountId));
+  if (previous && previous !== saved.id) await letGo(previous);
+  return saved.id;
+}
+
+/** Forgets the kept photo: the pointer, and the image itself if nothing else uses it. */
+export async function removeTryOnPhoto(accountId: string): Promise<boolean> {
+  const previous = await keptTryOnPhotoId(accountId);
+  const db = await getDb();
+  await db.update(t.accounts).set({ tryonPhotoId: null }).where(eq(t.accounts.id, accountId));
+  await letGo(previous);
+  return previous !== null;
+}
+
 /** A rough cost for the button, BEFORE the tap: ~3k input tokens, one 1K image out. */
 export function estimateTryOnDollars(model = GEMINI_IMAGE_MODEL): number | null {
   return priceOf(model, { input: 3000, output: 1290, cacheRead: 0, cacheWrite: 0 });
@@ -235,23 +291,29 @@ function orderPieces(pieces: Piece[]): Piece[] {
 }
 
 /**
- * One try-on for the signed-in account. The outfit is read through
+ * One try-on for the signed-in account, dressing its kept photo. The outfit is read through
  * `getOutfit`, which scopes to `currentAccountId()` — somebody else's look is
  * a 404, the same as one that does not exist.
  */
 export async function runTryOn({
   accountId,
-  photo,
+  photoId,
   outfitId,
 }: {
   accountId: string;
-  photo: Buffer;
+  /** An image id the caller has already checked belongs to `accountId`. */
+  photoId: string;
   outfitId: string;
 }): Promise<TryOnResult> {
   const t0 = Date.now();
   const outfit = await getOutfit(outfitId);
   if (!outfit) throw new NotFoundError("That look is not in your closet.");
 
+  // The retained original, not a rendition: `full` is WebP at 1400 and the
+  // original is what the phone sent (already ~1600 JPEG). Either way it goes
+  // to 1024 here.
+  const photo = (await readVariant(photoId, "original")) ?? (await readVariant(photoId, "full"));
+  if (!photo) throw new AppError("Your photo is missing on the server. Add it again.", 400);
   const person = await preparePerson(photo);
   const pieces = orderPieces(outfit.pieces).slice(0, MAX_GARMENTS);
 

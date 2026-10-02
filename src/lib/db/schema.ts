@@ -4,7 +4,7 @@
  * AND an edit here.
  */
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 export const images = sqliteTable(
   "images",
@@ -159,6 +159,13 @@ export const accounts = sqliteTable("accounts", {
    * account. Self-serve, flipped from the Outfits header. See migration 024.
    */
   outfitsBeta: integer("outfits_beta").notNull().default(0),
+  /**
+   * The photo try-on dresses, kept so it is chosen once (migration 025). An
+   * ordinary `images` row owned by this account; null means none is kept.
+   */
+  tryonPhotoId: text("tryon_photo_id").references((): AnySQLiteColumn => images.id, {
+    onDelete: "set null",
+  }),
 });
 
 /**

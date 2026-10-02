@@ -318,6 +318,27 @@ export async function deleteImage(id: string): Promise<void> {
   await db.delete(schema.images).where(whereEq(schema.images.id, id));
 }
 
+/**
+ * Whether anything still points at this image: a garment's photos or front,
+ * an outfit's cover, a body photo, or an account's kept try-on photo.
+ *
+ * Photos are content-addressed and deduped within a closet, so ONE row can be
+ * a garment's photo and the try-on photo at once — the same picture uploaded
+ * twice. Every "let go of a photo" path asks this before `deleteImage`, or one
+ * owner letting go blanks the other.
+ */
+export async function imageInUse(id: string): Promise<boolean> {
+  const db = await getDb();
+  const checks = await Promise.all([
+    db.select({ x: schema.itemImages.itemId }).from(schema.itemImages).where(whereEq(schema.itemImages.imageId, id)).limit(1),
+    db.select({ x: schema.items.id }).from(schema.items).where(whereEq(schema.items.primaryImageId, id)).limit(1),
+    db.select({ x: schema.outfits.id }).from(schema.outfits).where(whereEq(schema.outfits.coverImageId, id)).limit(1),
+    db.select({ x: schema.bodyPhotos.id }).from(schema.bodyPhotos).where(whereEq(schema.bodyPhotos.imageId, id)).limit(1),
+    db.select({ x: schema.accounts.id }).from(schema.accounts).where(whereEq(schema.accounts.tryonPhotoId, id)).limit(1),
+  ]);
+  return checks.some((rows) => rows.length > 0);
+}
+
 export async function hasVariant(id: string, variant: Variant) {
   try {
     await fs.access(variantPath(id, variant));

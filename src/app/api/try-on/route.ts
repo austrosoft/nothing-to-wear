@@ -2,7 +2,7 @@ import { z } from "zod";
 import { fail, handleError, ok } from "@/lib/api";
 import { currentAccountId } from "@/lib/accounts";
 import { GeminiNotConfiguredError, isGeminiConfigured } from "@/lib/ai/gemini";
-import { runTryOn } from "@/lib/ai/tryon";
+import { keepTryOnPhoto, keptTryOnPhotoId, runTryOn } from "@/lib/ai/tryon";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,9 +17,13 @@ const Fields = z.object({
 });
 
 /**
- * Virtual try-on (tryon-01): multipart `photo` + `outfitId`, back comes a
- * picture of the person wearing that look, as a data URL. Nothing is stored
- * but a cost row.
+ * Virtual try-on: multipart `outfitId` and an OPTIONAL `photo`; back comes a
+ * picture of the person wearing that look, as a data URL.
+ *
+ * The person's photo is KEPT per account (tryon-02): a `photo` sent here
+ * replaces the kept one and is then used; with none, the kept one is used;
+ * with neither, a 400 that says what to do. The generated picture is never
+ * stored. See `src/lib/ai/tryon.ts`.
  *
  * TEMPORARY EXPERIMENT, open to ANY signed-in account by the owner's decision
  * on 2 Oct 2026 — to be removed or gated later. The gate is the session:
@@ -34,16 +38,17 @@ export async function POST(req: Request) {
     const form = await req.formData();
     const { outfitId } = Fields.parse({ outfitId: form.get("outfitId") });
     const photo = form.get("photo");
-    if (!(photo instanceof File) || photo.size === 0) {
-      return fail("Add a photo of yourself first.", 422);
-    }
-    if (photo.size > MAX_BYTES) return fail("That photo is over 10MB — try a smaller one.", 413);
 
-    const result = await runTryOn({
-      accountId,
-      photo: Buffer.from(await photo.arrayBuffer()),
-      outfitId,
-    });
+    let photoId: string | null;
+    if (photo instanceof File && photo.size > 0) {
+      if (photo.size > MAX_BYTES) return fail("That photo is over 10MB — try a smaller one.", 413);
+      photoId = await keepTryOnPhoto(accountId, Buffer.from(await photo.arrayBuffer()), photo.type);
+    } else {
+      photoId = await keptTryOnPhotoId(accountId);
+    }
+    if (!photoId) return fail("Add a photo of yourself first.", 400);
+
+    const result = await runTryOn({ accountId, photoId, outfitId });
     return ok(result);
   } catch (err) {
     return handleError(err);

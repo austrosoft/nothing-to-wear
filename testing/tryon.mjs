@@ -20,13 +20,17 @@
  *   - the per-account cap, the lab cap and the GLOBAL cap each answer 429
  *     with their own sentence
  *   - the screen, driven by taps: photo, look, Generate, wait, result, tag
+ *   - the photo is KEPT (tryon-02): it survives a reload and is used with no
+ *     re-upload; another account gets 404 for it and has none of its own;
+ *     Remove clears the pointer and the files; no photo kept -> 400; a kept
+ *     photo that is also a garment's photo survives Remove
  *
  * It starts its own stub and its own dev servers on port 3760, so stop any
  * other `next dev` against this .next directory first.
  *
  *   node testing/tryon.mjs              # assertions
  *   SHOTS=1 node testing/tryon.mjs      # and the 430x932 screenshots, light + dark,
- *                                       # into coordination/ux/tryon-01/
+ *                                       # into coordination/ux/tryon-02/
  *
  * Running a server by hand against the stub instead: start this file's stub
  * logic (see `startStub`) on a port, then
@@ -35,7 +39,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { chromium } from "playwright";
 import { signIn, TEST_INVITE } from "./session.mjs";
@@ -45,7 +49,7 @@ const DIR = "/tmp/clother-tryon";
 const PORT = 3760;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.SHOTS === "1";
-const SHOT_DIR = "coordination/ux/tryon-01";
+const SHOT_DIR = "coordination/ux/tryon-02";
 const LAB_TOKEN = `throwaway-${Date.now()}`; // local only, never configured anywhere real
 
 const fails = [];
@@ -279,19 +283,43 @@ async function makeLook(page, name, pieces) {
   );
 }
 
+/** `photo` omitted: the server must dress the kept one, or say there is none. */
 async function tryOn(page, outfitId, photo) {
   return page.evaluate(
     async ([outfitId, b64]) => {
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const form = new FormData();
-      form.append("photo", new Blob([bytes], { type: "image/jpeg" }), "me.jpg");
+      if (b64) {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        form.append("photo", new Blob([bytes], { type: "image/jpeg" }), "me.jpg");
+      }
       form.append("outfitId", outfitId);
       const r = await fetch("/api/try-on", { method: "POST", body: form });
       return { status: r.status, body: await r.json().catch(() => null) };
     },
-    [outfitId, photo.toString("base64")],
+    [outfitId, photo ? photo.toString("base64") : null],
   );
 }
+
+async function removePhoto(page) {
+  return page.evaluate(async () => {
+    const r = await fetch("/api/try-on/photo", { method: "DELETE" });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  });
+}
+
+async function imageStatus(page, id, v = "thumb") {
+  return page.evaluate(async ([id, v]) => (await fetch(`/api/images/${id}?v=${v}`, { cache: "no-store" })).status, [id, v]);
+}
+
+const keptId = (name) => query(`SELECT tryon_photo_id AS id FROM accounts WHERE name = '${name}'`)[0]?.id ?? null;
+const filesFor = (id) => {
+  try {
+    return readdirSync(`${DIR}/uploads`).filter((f) => f.startsWith(`${id}.`));
+  } catch {
+    return [];
+  }
+};
+const personPart = () => heard.at(-1)?.body?.contents?.[0]?.parts?.[1]?.inlineData?.data ?? "";
 
 async function lab(page, payload, headers = {}) {
   return page.evaluate(
@@ -441,6 +469,37 @@ try {
 
     await d.getByTestId("tryon-photo").setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: PERSON });
     await d.getByTestId("tryon-preview").waitFor();
+    const dKept = keptId("ZZ tryon-screen");
+    check("choosing a photo keeps it on the account at once", !!dKept, `${dKept}`);
+
+    // The whole point: come back and it is still there, nothing to re-upload.
+    await d.reload({ waitUntil: "networkidle" });
+    const preview = d.getByTestId("tryon-preview");
+    check("after a reload the kept photo is shown under Your photo", await preview.isVisible().catch(() => false));
+    const previewSrc = (await preview.getAttribute("src")) ?? "";
+    check(
+      "served by /api/images as the thumb rendition, never a cutout or a card",
+      previewSrc === `/api/images/${dKept}?v=thumb`,
+      previewSrc,
+    );
+    check(
+      "and it actually loaded",
+      await d.evaluate(() => {
+        const i = document.querySelector('[data-testid="tryon-preview"]');
+        return !!i && i.complete && i.naturalWidth > 0;
+      }),
+    );
+    const photoLabel = await d.locator("label:has([data-testid=tryon-photo])").innerText();
+    check("the control says Change photo, with a Remove beside it", photoLabel.trim() === "Change photo" && (await d.getByTestId("tryon-remove-photo").isVisible()), photoLabel);
+    check(
+      "the photo input has no capture attribute, so the library is offered too",
+      (await d.getByTestId("tryon-photo").getAttribute("capture")) === null &&
+        (await d.getByTestId("tryon-photo").getAttribute("accept")) === "image/*",
+    );
+    check(
+      "the subtitle says the photo is kept",
+      /your photo is kept for next time/.test(await d.locator("header").first().innerText()),
+    );
     await d.getByTestId(`tryon-look-${lookD}`).click();
     const cta = d.getByTestId("tryon-generate");
     const ctaText = await cta.innerText();
@@ -469,8 +528,31 @@ try {
       "the page does not scroll sideways",
       await d.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     );
+    const dReq = heard.at(-1)?.body?.contents?.[0]?.parts ?? [];
+    check(
+      "Generate after the reload sent the kept photo (no re-upload) — person part present",
+      dReq.length >= 2 && !!dReq[1]?.inlineData?.data,
+      `${dReq.length} parts`,
+    );
     await d.evaluate(() => window.scrollTo(0, 0));
     await shoot("d-result");
+
+    // Remove, from the screen.
+    await d.getByTestId("tryon-remove-photo").click();
+    await d.getByTestId("tryon-preview").waitFor({ state: "detached" });
+    await d.reload({ waitUntil: "networkidle" });
+    check(
+      "Remove: after a reload there is no photo, and the control says Add photo",
+      (await d.getByTestId("tryon-preview").count()) === 0 &&
+        (await d.locator("label:has([data-testid=tryon-photo])").innerText()).trim() === "Add photo",
+    );
+    check("Remove clears the pointer", keptId("ZZ tryon-screen") === null);
+    check(
+      "and, used by nothing else, the image row and its files are gone",
+      query(`SELECT id FROM images WHERE id = '${dKept}'`).length === 0 && filesFor(dKept).length === 0,
+      filesFor(dKept).join(","),
+    );
+    check("its URL is now a 404", (await imageStatus(d, dKept)) === 404);
     await cd.close();
   }
 
@@ -506,11 +588,26 @@ try {
   const bPage = await b.locator("body").innerText();
   check("B's page lists B's look and none of A's", bPage.includes("B look") && !bPage.includes("Full look"));
 
+  // B has no kept photo, and cannot get at A's.
+  check("B's page shows no photo of its own", (await b.getByTestId("tryon-preview").count()) === 0);
+  const bNone = await tryOn(b, bLook);
+  check("B with nothing kept: 400", bNone.status === 400 && /Add a photo/.test(bNone.body?.error ?? ""), `${bNone.status}`);
+
   // B cannot use A's look — and the stub never hears about it.
   const before = heard.length;
   const stolen = await tryOn(b, fullLook, PERSON);
   check("B with A's outfit id: 404", stolen.status === 404 && stolen.body?.ok === false, `${stolen.status}`);
   check("and nothing was sent to the model", heard.length === before);
+
+  // Nothing kept yet: a 400 that says what to do, and nothing reaches the model.
+  const heardBeforeNone = heard.length;
+  const none = await tryOn(a, fullLook);
+  check(
+    "no photo sent and none kept: 400 \"Add a photo of yourself first.\"",
+    none.status === 400 && none.body?.error === "Add a photo of yourself first.",
+    `${none.status} ${none.body?.error}`,
+  );
+  check("and the stub heard nothing", heard.length === heardBeforeNone);
 
   // A: a full look.
   const full = await tryOn(a, fullLook, PERSON);
@@ -553,8 +650,14 @@ try {
   );
   check("the prompt says fully clothed", /fully clothed/i.test(parts[0]?.text ?? ""));
 
-  // A: jacket only.
-  const jacket = await tryOn(a, jacketLook, PERSON);
+  const aKept = keptId("ZZ tryon-a");
+  check("a photo sent with Generate becomes the kept one", !!aKept, `${aKept}`);
+  const fullPerson = personPart();
+
+  // A: jacket only — NO photo in the request. The kept one is dressed.
+  const jacket = await tryOn(a, jacketLook);
+  check("with no photo in the request, the kept one is used (200)", jacket.status === 200, `${jacket.status} ${jacket.body?.error ?? ""}`);
+  check("and it is the same picture that was sent before", personPart() === fullPerson && fullPerson.length > 0);
   check(
     "a jacket-only look reports top, bottom and shoes filled",
     JSON.stringify(jacket.body?.data?.filled) === JSON.stringify(["white tee", "grey trousers", "white sneakers"]),
@@ -565,6 +668,27 @@ try {
     "and the prompt names the fillers",
     /white crew-neck t-shirt/.test(jPrompt) && /mid-grey straight-leg trousers/.test(jPrompt) && /white low-top sneakers/.test(jPrompt),
   );
+
+  check("A can fetch A's kept photo", (await imageStatus(a, aKept)) === 200);
+  for (const v of ["thumb", "full", "original", "card"]) {
+    check(`B gets 404 for A's kept photo (?v=${v})`, (await imageStatus(b, aKept, v)) === 404);
+  }
+  // B sent the same bytes with its stolen-look attempt, which kept them as B's
+  // photo. Same picture, two closets: two rows, never one shared one.
+  const bKept = keptId("ZZ tryon-b");
+  check("the same photo in two closets is two image rows, never shared", !!bKept && bKept !== aKept, `${bKept} vs ${aKept}`);
+  const bDel = await removePhoto(b);
+  check(
+    "B's Remove removes B's photo only — A's is still kept and still served",
+    bDel.status === 200 && keptId("ZZ tryon-b") === null && keptId("ZZ tryon-a") === aKept && (await imageStatus(a, aKept)) === 200,
+    `${bDel.status} ${JSON.stringify(bDel.body)} a=${keptId("ZZ tryon-a")}`,
+  );
+  const bDel2 = await removePhoto(b);
+  check("Remove with nothing kept is harmless: removed=false", bDel2.status === 200 && bDel2.body?.data?.removed === false);
+  check("B's page still shows no photo after all that", await (async () => {
+    await b.reload({ waitUntil: "networkidle" });
+    return (await b.getByTestId("tryon-preview").count()) === 0;
+  })());
 
   // A: safety block.
   const blocked = await tryOn(a, blockLook, PERSON);
@@ -595,6 +719,28 @@ try {
     aCap.status === 429 && /You have had today's 3 try-ons/.test(aCap.body?.error ?? ""),
     `${aCap.status} ${aCap.body?.error}`,
   );
+
+  /* ---- Remove, when the kept photo is ALSO a garment's photo ---- */
+  // Same bytes in the same closet are one row (saveImage dedupes per account).
+  const sharedImg = await upload(a, PERSON);
+  check("the same photo uploaded as a garment is the same image row", sharedImg === aKept, `${sharedImg} vs ${aKept}`);
+  await a.evaluate(
+    async ([imageId]) =>
+      fetch("/api/items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Photo of me as a garment", category: "other", imageIds: [imageId] }),
+      }),
+    [sharedImg],
+  );
+  const aDel = await removePhoto(a);
+  check("A's Remove answers removed=true and clears the pointer", aDel.body?.data?.removed === true && keptId("ZZ tryon-a") === null);
+  check(
+    "but the image survives, because a garment still uses it",
+    query(`SELECT id FROM images WHERE id = '${aKept}'`).length === 1 && (await imageStatus(a, aKept)) === 200,
+  );
+  const aAfter = await tryOn(a, fullLook);
+  check("generate with no photo kept any more: 400", aAfter.status === 400, `${aAfter.status}`);
 
   /* ---- the lab ---- */
   const tiny = (await garment("#c0392b", SHAPES.top)).toString("base64");

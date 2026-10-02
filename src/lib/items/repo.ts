@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { getDb, sqlClient } from "@/lib/db";
-import { deleteImage } from "@/lib/storage/images";
+import { deleteImage, imageInUse } from "@/lib/storage/images";
 import { currentAccountId } from "@/lib/accounts";
 import { linkAnalysesToItem } from "./analyses";
 import * as t from "@/lib/db/schema";
@@ -393,12 +393,8 @@ export async function deleteItem(id: string): Promise<boolean> {
 
   if (rows.length > 0) {
     for (const { imageId } of linked) {
-      const stillUsed = await db
-        .select({ itemId: t.itemImages.itemId })
-        .from(t.itemImages)
-        .where(eq(t.itemImages.imageId, imageId))
-        .limit(1);
-      if (stillUsed.length === 0) await deleteImage(imageId);
+      // Not only other garments: the same photo may be the kept try-on photo.
+      if (!(await imageInUse(imageId))) await deleteImage(imageId);
     }
   }
 
@@ -917,12 +913,7 @@ export async function detachPhoto(
       .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)));
   }
 
-  const stillUsed = await db
-    .select({ itemId: t.itemImages.itemId })
-    .from(t.itemImages)
-    .where(eq(t.itemImages.imageId, imageId))
-    .limit(1);
-  if (stillUsed.length === 0) await deleteImage(imageId);
+  if (!(await imageInUse(imageId))) await deleteImage(imageId);
 
   logWrite("detach", accountId, itemId);
   return { imageIds: remaining };

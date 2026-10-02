@@ -1,0 +1,11 @@
+-- The try-on photo is KEPT, per account (tryon-02, 2 Oct).
+--
+-- Dominik: "I don't want to have to continually upload a picture of myself
+-- every time. I just pick one." So the person photo is an ordinary upload —
+-- content-addressed in `images`, owned by the account, files on disk — and
+-- this column is the pointer to it. Null means "no photo kept".
+--
+-- ON DELETE SET NULL, the same as items.primary_image_id: an image row that
+-- goes away must not leave a pointer at nothing. Removing the photo from the
+-- try-on screen clears this AND deletes the image when nothing else uses it.
+ALTER TABLE accounts ADD COLUMN tryon_photo_id TEXT REFERENCES images(id) ON DELETE SET NULL;

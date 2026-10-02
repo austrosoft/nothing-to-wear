@@ -1,7 +1,7 @@
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { requireAccount } from "@/lib/accounts";
 import { GEMINI_IMAGE_MODEL, isGeminiConfigured } from "@/lib/ai/gemini";
-import { estimateTryOnDollars } from "@/lib/ai/tryon";
+import { estimateTryOnDollars, keptTryOnPhotoId } from "@/lib/ai/tryon";
 import { formatCost } from "@/lib/ai/tryon-shared";
 import { listOutfits } from "@/lib/outfits/repo";
 import { TryOn, type TryOnLook } from "./TryOn";
@@ -20,9 +20,11 @@ export const metadata = { title: "Try on · Nothing to Wear" };
  * and cost are judged.
  *
  * Each account sees only its OWN looks: `listOutfits` scopes to the session.
+ * The person's photo is KEPT per account (tryon-02) and opens already chosen.
  */
 export default async function TryOnPage() {
-  await requireAccount();
+  const me = await requireAccount();
+  const savedPhotoId = await keptTryOnPhotoId(me.accountId);
   const outfits = await listOutfits(100, "active");
   const looks: TryOnLook[] = outfits
     .filter((o) => o.pieces.length > 0)
@@ -38,10 +40,11 @@ export default async function TryOnPage() {
 
   return (
     <>
-      <PageHeader title="Try on" subtitle="Test · nothing is saved" back={{ href: "/account" }} />
+      <PageHeader title="Try on" subtitle="Test · your photo is kept for next time" back={{ href: "/account" }} />
       <Screen>
         <TryOn
           looks={looks}
+          savedPhotoId={savedPhotoId}
           estimate={formatCost(estimateTryOnDollars())}
           model={GEMINI_IMAGE_MODEL}
           configured={isGeminiConfigured()}

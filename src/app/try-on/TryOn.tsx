@@ -9,9 +9,11 @@ import { formatCost, type TryOnResult } from "@/lib/ai/tryon-shared";
 /**
  * The try-on test screen (tryon-01). TEMPORARY EXPERIMENT — see page.tsx.
  *
- * The photo lives in this component's state only: chosen once, downscaled in
- * the browser, reused for every look he tries, gone on reload. Results are a
- * session-only list for comparing. Nothing here is written anywhere.
+ * The person's photo is KEPT per account (tryon-02): "I don't want to have to
+ * continually upload a picture of myself every time. I just pick one." It is
+ * downscaled in the browser and saved the moment it is chosen, so the page
+ * opens with it next time; Remove forgets it. Results are still a
+ * session-only list for comparing and are never written anywhere.
  */
 export interface TryOnLook {
   id: string;
@@ -46,19 +48,25 @@ async function shrink(file: File): Promise<Blob> {
   }
 }
 
+type PhotoState = "idle" | "saving" | "removing";
+
 export function TryOn({
   looks,
+  savedPhotoId,
   estimate,
   model,
   configured,
 }: {
   looks: TryOnLook[];
+  /** This account's kept photo, or null. Served by /api/images, which checks ownership. */
+  savedPhotoId: string | null;
   /** "~4¢", from PRICES on the server. */
   estimate: string;
   model: string;
   configured: boolean;
 }) {
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
+  const [photoId, setPhotoId] = useState<string | null>(savedPhotoId);
+  const [photoState, setPhotoState] = useState<PhotoState>("idle");
   const [lookId, setLookId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,29 +81,53 @@ export function TryOn({
     if (error) errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [error]);
 
-  // Revoke the old preview when the photo changes; the blob itself is kept in state.
-  useEffect(
-    () => () => {
-      if (photo) URL.revokeObjectURL(photo.url);
-    },
-    [photo],
-  );
-
+  /** Saved the moment it is chosen: that is what makes it there next time. */
   async function onFile(file: File | undefined) {
     if (!file) return;
     setError(null);
-    const blob = await shrink(file);
-    setPhoto({ blob, url: URL.createObjectURL(blob) });
+    setPhotoState("saving");
+    try {
+      const blob = await shrink(file);
+      const form = new FormData();
+      form.set("photo", blob, "photo.jpg");
+      const res = await fetch("/api/try-on/photo", { method: "POST", body: form });
+      const body = (await res.json().catch(() => null)) as
+        | { ok: true; data: { id: string } }
+        | { ok: false; error: string }
+        | null;
+      if (!body) throw new Error(`The server answered ${res.status} with nothing readable.`);
+      if (!body.ok) throw new Error(body.error);
+      setPhotoId(body.data.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPhotoState("idle");
+    }
+  }
+
+  async function removePhoto() {
+    setError(null);
+    setPhotoState("removing");
+    try {
+      const res = await fetch("/api/try-on/photo", { method: "DELETE" });
+      const body = (await res.json().catch(() => null)) as { ok: boolean; error?: string } | null;
+      if (!body?.ok) throw new Error(body?.error ?? `The server answered ${res.status}.`);
+      setPhotoId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPhotoState("idle");
+    }
   }
 
   async function generate() {
-    if (!photo || !look) return;
+    if (!photoId || !look) return;
     setError(null);
     setBusy(look.name);
     window.scrollTo({ top: 0 });
     try {
+      // No photo in the request: the server dresses the one it kept.
       const form = new FormData();
-      form.set("photo", photo.blob, "photo.jpg");
       form.set("outfitId", look.id);
       const res = await fetch("/api/try-on", { method: "POST", body: form });
       const body = (await res.json().catch(() => null)) as
@@ -121,7 +153,7 @@ export function TryOn({
         <p className="mt-1 text-[17px] font-semibold leading-snug">{busy}…</p>
         <Thinking
           stages={STAGES}
-          blurb={`One picture from ${model}. Nothing is saved — not your photo, not the result.`}
+          blurb={`One picture from ${model}. The result is not saved; your photo stays for next time.`}
         />
       </div>
     );
@@ -166,10 +198,10 @@ export function TryOn({
                 </p>
               )}
             </div>
-            {photo && (
-              // eslint-disable-next-line @next/next/no-img-element -- a local object URL
+            {photoId && (
+              // eslint-disable-next-line @next/next/no-img-element -- the 500px thumb, about the size of this box at 3x
               <img
-                src={photo.url}
+                src={imageUrl(photoId, "thumb")}
                 alt="Your photo"
                 className="mx-auto max-h-56 rounded-2xl border border-edge object-contain sm:max-h-none sm:w-full"
               />
@@ -186,29 +218,56 @@ export function TryOn({
           good light, fitted clothes.
         </p>
         <div className="mt-2.5 flex items-center gap-3">
-          {photo && (
-            // eslint-disable-next-line @next/next/no-img-element -- a local object URL
+          {photoId && (
+            /*
+             * `thumb` (500px wide), not `card`: card is derived from a cutout,
+             * and asking for one starts a cutout of a PERSON — nothing wants
+             * that. 96x128 is 288px wide at 3x, so 500 stays inside 2x.
+             */
+            // eslint-disable-next-line @next/next/no-img-element -- a stored rendition, sized for this box
             <img
-              src={photo.url}
+              src={imageUrl(photoId, "thumb")}
               alt="Your photo"
-              className="h-24 w-[72px] shrink-0 rounded-xl border border-edge object-cover"
+              className="h-32 w-24 shrink-0 rounded-xl border border-edge bg-sunk object-cover"
               data-testid="tryon-preview"
             />
           )}
-          <label className="btn-ghost cursor-pointer">
-            {photo ? "Change photo" : "Choose photo"}
-            <input
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              data-testid="tryon-photo"
-              onChange={(e) => {
-                void onFile(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </label>
+          <div className="flex flex-col items-start gap-1">
+            {/* No `capture`: iOS then offers the library as well as the camera. */}
+            <label
+              className={`btn-ghost cursor-pointer ${photoState !== "idle" ? "pointer-events-none opacity-60" : ""}`}
+            >
+              {photoState === "saving" ? "Saving…" : photoId ? "Change photo" : "Add photo"}
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                data-testid="tryon-photo"
+                disabled={photoState !== "idle"}
+                onChange={(e) => {
+                  void onFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {photoId && (
+              <button
+                type="button"
+                className="tap px-1 text-[13px] text-muted underline-offset-2 active:opacity-70 disabled:opacity-60"
+                data-testid="tryon-remove-photo"
+                disabled={photoState !== "idle"}
+                onClick={() => void removePhoto()}
+              >
+                {photoState === "removing" ? "Removing…" : "Remove"}
+              </button>
+            )}
+          </div>
         </div>
+        {photoId && (
+          <p className="mt-2 text-[12px] text-muted" data-testid="tryon-kept">
+            Kept on your account for next time. Only you can see it.
+          </p>
+        )}
       </section>
 
       {/* ------------------------------- looks ------------------------------- */}
@@ -280,7 +339,7 @@ export function TryOn({
             {error}
           </p>
         )}
-        {photo && look ? (
+        {photoId && look ? (
           <button
             type="button"
             className="btn-block min-h-[52px]"
@@ -291,7 +350,7 @@ export function TryOn({
           </button>
         ) : (
           <p className="text-center text-[13px] text-muted" data-testid="tryon-next-step">
-            {!photo ? "Add your photo, then pick a look." : "Pick a look to try on."}
+            {!photoId ? "Add your photo, then pick a look." : "Pick a look to try on."}
           </p>
         )}
       </div>
