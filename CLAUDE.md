@@ -1636,10 +1636,11 @@ clothes, the main part; how it looks on you is kind of an added benefit"*.
 
 **Clothes first, then "On you", one width.** The first layout put a small
 tile beside the look: *"a bit weird to have a small box then a big box. Maybe
-clothes first then the area to see it on yourself?"* So on `/outfits/[id]`
-(and the beta's opened look) the section sits directly UNDER the clothes; on
-the stylist it sits after How to wear it, just above Save this look —
-*"explain it and then show it"* (`ON_YOU_AT` in `AlphaStylist`, one line to
+clothes first then the area to see it on yourself?"* And then *"explain it
+and then show it"*, EVERYWHERE: on `/outfits/[id]` (and so the beta's opened
+look) it sits straight after the You asked / Why this works card, or right
+before the pieces list when there is none; on the stylist after How to wear
+it, just above Save this look (`ON_YOU_AT` in `AlphaStylist`, one line to
 move). Same width, one card for every state: the offer (3:4, capped at
 360px, a faint silhouette, a TINTED "Preview how I look" — never solid, Save
 stays the one solid button), the wait (same card, sheen, live seconds), the

@@ -54,6 +54,18 @@ export default async function OutfitPage({
   );
   const worn = wearSummary(outfit.wearCount, outfit.lastWornAt);
   const accountId = await currentAccountId();
+  const hasBrief = Boolean(outfit.occasion || outfit.rationale);
+  /*
+    "ON YOU" (preview-01): explain it, then show it — Dominik, of the stylist
+    first and then "everywhere". Directly after You asked / Why this works;
+    with no such card, right before the pieces list. Same width as the clothes.
+  */
+  const onYouSection = (state: Awaited<ReturnType<typeof lookPreviewState>> | null) =>
+    state && (
+      <div className="mt-4">
+        <LookPreview itemIds={outfit.pieces.map((p) => p.itemId)} lookName={outfit.name} initial={state} />
+      </div>
+    );
   const [wears, wearNotesOn, suggestions, suitcases, inSuitcases, onYou] = await Promise.all([
     wearsFor(id),
     wearNotesEnabled(),
@@ -106,18 +118,6 @@ export default async function OutfitPage({
           className="border border-edge"
         />
 
-        {/*
-          "ON YOU" (preview-01): clothes first, then the area to see them on
-          her — directly under the board, the same width. Dominik: "a bit weird
-          to have a small box then a big box. Maybe clothes first then the area
-          to see it on yourself?"
-        */}
-        {onYou && (
-          <div className="mt-4">
-            <LookPreview itemIds={outfit.pieces.map((p) => p.itemId)} lookName={outfit.name} initial={onYou} />
-          </div>
-        )}
-
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-muted">
           <OutfitSourceTag source={outfit.source} />
           {/* The saved date is the header's subtitle now; one copy is enough. */}
@@ -157,12 +157,15 @@ export default async function OutfitPage({
             )}
           </div>
         )}
+        {hasBrief && onYouSection(onYou)}
 
         {outfit.notes && (
           <p className="mt-3 text-[13px] leading-relaxed text-muted">
             {outfit.notes}
           </p>
         )}
+
+        {!hasBrief && onYouSection(onYou)}
 
         <div className="mt-4">
           {pieces.length > 0 && (

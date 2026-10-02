@@ -291,7 +291,7 @@ export default function LookPreview({
         <p
           ref={errorRef}
           role="alert"
-          className="mt-2 rounded-xl border border-edge bg-sunk px-3 py-2 text-[13px] leading-snug"
+          className="mt-2 scroll-mb-24 rounded-xl border border-edge bg-sunk px-3 py-2 text-[13px] leading-snug"
           data-testid="look-preview-error"
         >
           {error}

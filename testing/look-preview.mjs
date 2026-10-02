@@ -284,6 +284,26 @@ const filesFor = (id) => {
     return [];
   }
 };
+/** Where On you sits on /outfits/[id]: after the You asked card, else right before the pieces list. */
+async function onYouOrder(page) {
+  return page.evaluate(() => {
+    const sec = document.querySelector('[data-testid="look-preview"]');
+    const wrap = sec.parentElement;
+    const brief = document.querySelector('[data-testid="outfit-brief"]');
+    const piecesLabel = [...document.querySelectorAll("p.label")].find((p) => /^\d+ pieces?$/i.test(p.textContent.trim()));
+    const piecesBlock = piecesLabel?.parentElement;
+    const label = sec.querySelector(".label");
+    return {
+      hasBrief: Boolean(brief),
+      afterBrief: Boolean(brief) && wrap.previousElementSibling === brief,
+      beforePieces: wrap.nextElementSibling === piecesBlock,
+      piecesBelow: Boolean(piecesBlock) && piecesBlock.getBoundingClientRect().top >= sec.getBoundingClientRect().bottom,
+      sameWidth: Boolean(piecesBlock) && Math.abs(sec.getBoundingClientRect().width - piecesBlock.getBoundingClientRect().width) < 1,
+      label: label?.textContent.trim(),
+      labelUpper: label ? getComputedStyle(label).textTransform : null,
+    };
+  });
+}
 async function shoot(page, name, focusPreview = false) {
   if (!SHOTS) return;
   if (focusPreview) {
@@ -354,15 +374,8 @@ try {
   });
   check("…tinted, never the solid accent fill", !/^rgb\(31, 95, 79\)$/.test(chipStyle.bg) && chipStyle.bg !== "rgba(0, 0, 0, 0)", chipStyle.bg);
   check("…a 44px tap target", chipStyle.h >= 44, `${chipStyle.h}`);
-  const placement = await a.evaluate(() => {
-    const sec = document.querySelector('[data-testid="look-preview"]');
-    const board = sec.parentElement.previousElementSibling;
-    const s = sec.getBoundingClientRect();
-    const b = board.getBoundingClientRect();
-    const label = sec.querySelector(".label");
-    return { below: s.top >= b.bottom, sameWidth: Math.abs(s.width - b.width) < 1, label: label?.textContent.trim(), labelUpper: getComputedStyle(label).textTransform };
-  });
-  check("…clothes first: the On you section sits directly under the board, the same width", placement.below && placement.sameWidth, JSON.stringify(placement));
+  const placement = await onYouOrder(a);
+  check("…explain it, then show it: with no You asked card, On you sits right before the pieces list, the same width", !placement.hasBrief && placement.beforePieces && placement.sameWidth, JSON.stringify(placement));
   check("…labelled On you in the label style", placement.label === "On you" && placement.labelUpper === "uppercase");
   const cardBox = await go.boundingBox();
   check("…the empty card is about 3:4 and capped at 360px", cardBox.height <= 360 && cardBox.height > 200, `${Math.round(cardBox.width)}x${Math.round(cardBox.height)}`);
@@ -535,6 +548,8 @@ try {
     "saving that look shows THE SAME picture on the saved outfit — no new call",
     (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${stylistImg}?v=full` && gemini.length === heard,
   );
+  const savedOrder = await onYouOrder(a);
+  check("…and there On you comes straight after You asked / Why this works, before the pieces list", savedOrder.hasBrief && savedOrder.afterBrief && savedOrder.piecesBelow && savedOrder.sameWidth, JSON.stringify(savedOrder));
 
   /* ---- the outfits beta card ---- */
   await a.evaluate(async () => fetch("/api/outfits-beta", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: true }) }));
@@ -657,12 +672,14 @@ try {
   await a
     .waitForFunction(() => {
       const r = document.querySelector('[data-testid="look-preview-error"]')?.getBoundingClientRect();
-      return r && r.top >= 0 && r.bottom <= window.innerHeight;
+      const tab = document.querySelector("nav")?.getBoundingClientRect().top ?? window.innerHeight;
+      return r && r.top >= 0 && r.bottom <= tab;
     }, null, { timeout: 5000 })
     .catch(() => {});
   check("the per-account cap still applies: the server's sentence beside the control", /You have had today's 3 try-ons/.test(errText) && gemini.length === heard, errText);
   const errBox = await err.boundingBox();
-  check("…on screen", errBox && errBox.y >= 0 && errBox.y + errBox.height <= 932, `${errBox?.y}`);
+  const tabTop = await a.evaluate(() => document.querySelector("nav")?.getBoundingClientRect().top ?? 932);
+  check("…on screen, clear of the tab bar", errBox && errBox.y >= 0 && errBox.y + errBox.height <= tabTop, `${Math.round(errBox?.y)}+${Math.round(errBox?.height)} tab bar ${Math.round(tabTop)}`);
   check("…and the kept picture is untouched", (await q("select image_id from look_previews where account_id = ? and signature = ?", [aId, [...set].sort().join("+")]))[0]?.image_id === img2);
 
   /* ---- deleting a garment forgets the previews that held it ---- */
