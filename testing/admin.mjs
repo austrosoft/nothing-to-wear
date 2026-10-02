@@ -229,6 +229,52 @@ check(
 );
 
 /* ---------------------------------------------------------------- *
+ * Activity: counts and times, never what anybody owns or wrote
+ * ---------------------------------------------------------------- */
+
+/*
+ * Wardrobe text written straight into the stranger's closet: a look with a
+ * name, an occasion and a rationale, and a wearing with a note. The section
+ * must count them and print none of it.
+ */
+const nowS = Math.floor(Date.now() / 1000);
+query(
+  `INSERT INTO outfits (id, name, occasion, rationale, account_id, created_at, updated_at)
+   VALUES ('act-look', 'ACTIVITY-SECRET-LOOK', 'ACTIVITY-SECRET-OCCASION', 'ACTIVITY-SECRET-WHY', '${strangerId}', ${nowS}, ${nowS})`,
+);
+query(
+  `INSERT INTO wears (id, outfit_id, worn_on, note, created_at, account_id)
+   VALUES ('act-wear', 'act-look', '2026-01-01', 'ACTIVITY-SECRET-NOTE', ${nowS}, '${strangerId}')`,
+);
+await owner.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });
+const activity = owner.getByTestId("activity");
+const activityText = await activity.innerText().catch(() => "");
+check("the owner sees an Activity section", /activity/i.test(activityText));
+const strangerRow = await owner
+  .locator(`[data-activity-account="${strangerId}"]`)
+  .innerText()
+  .catch(() => "");
+check(
+  "the stranger's row says when, and counts the look and the wearing",
+  strangerRow.includes(strangerCreds.email) &&
+    /Last active (just now|\d+ min ago)/.test(strangerRow) &&
+    /Today\s+·\s+·\s+1\s+1/.test(strangerRow),
+  strangerRow.replace(/\s+/g, " "),
+);
+const whole = await owner.content();
+check(
+  "and no wardrobe text reaches the page",
+  !/ACTIVITY-SECRET/.test(whole),
+  "a look's name, occasion, rationale and a wear note were all in the database",
+);
+check(
+  "the day table scrolls in its own box, the page does not",
+  await owner.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  ),
+);
+
+/* ---------------------------------------------------------------- *
  * The owner fixes the address — tonight's actual bug
  * ---------------------------------------------------------------- */
 
