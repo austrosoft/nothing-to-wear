@@ -17,7 +17,9 @@
  *   - kept: after a reload the same picture, NO model call; a second POST
  *     without regenerate is cached; the GET lookup finds it in any id order
  *   - full screen: a layer with a history entry, Back closes it
- *   - Regenerate: one call, a new image, the old one gone (row, files, 404)
+ *   - Regenerate from the photo still kept: an in-page confirm first (Cancel,
+ *     Try again anyway, New photo -> keep it then regenerate); from a photo
+ *     since changed: straight through. One call each, the old image gone
  *   - the stylist's look shows the chip; making a preview there and saving
  *     the look shows THE SAME picture on the saved outfit, with no call
  *   - the outfits beta card shows the small "On you" picture (chip rendition)
@@ -302,6 +304,8 @@ rmSync(DIR, { recursive: true, force: true });
 const gStub = await startGemini();
 const aStub = await startAnthropic();
 const PERSON = await personPhoto();
+/** A different photo of the same person: new bytes, so a new kept photo, not a dedupe. */
+const PERSON2 = await sharp(PERSON).modulate({ brightness: 1.08 }).jpeg({ quality: 85 }).toBuffer();
 const browser = await chromium.launch({ executablePath: EXE });
 const newCtx = () => browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: SHOTS ? 2 : 1 });
 
@@ -340,7 +344,7 @@ try {
   await a.goto(`${BASE}/outfits/${lookId}`, { waitUntil: "networkidle" });
   const go = a.getByTestId("look-preview-go");
   const goText = (await a.getByTestId("look-preview-go-label").innerText().catch(() => "")).trim();
-  check("saved outfit: the action says what it does and what it costs", /^Preview how I look · ~\d+¢$/.test(goText), goText);
+  check("saved outfit: the action says what it does, and no price (owner: \"you don't need to tell them the price\")", goText === "Preview how I look", goText);
   check("…with one muted line under it", /See these clothes on you/.test(await go.innerText()));
   const chipStyle = await go.evaluate((el) => {
     const pill = el.querySelector('[data-testid="look-preview-go-label"]');
@@ -425,7 +429,7 @@ try {
   await a.getByTestId("look-preview-tile").locator("img").evaluate((i) => (i.complete ? null : new Promise((r) => (i.onload = r))));
   const tileBox = await a.getByTestId("look-preview-tile").boundingBox();
   check("…it fills the On you card, the width of the clothes, capped at 60% of the screen", Math.round(tileBox.width) === 398 && tileBox.height <= 932 * 0.6 + 2, `${tileBox.width}x${tileBox.height}`);
-  check("…with a quiet Regenerate under it", /^↻ Regenerate · ~\d+¢$/.test((await a.getByTestId("look-preview-regenerate-inline").innerText()).replace(/\s+/g, " ").trim()));
+  check("…with a quiet Regenerate under it", (await a.getByTestId("look-preview-regenerate-inline").innerText()).replace(/\s+/g, " ").trim() === "↻ Regenerate");
   check("…and it loaded", await a.getByTestId("look-preview-tile").locator("img").evaluate((i) => (i.complete && i.naturalWidth > 0) || new Promise((r) => { i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); })));
   check("no sideways scroll", await a.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await shoot(a, "d-outfit-preview", true);
@@ -438,6 +442,7 @@ try {
   check("a second POST without regenerate is the kept one: cached, same image", again.status === 200 && again.body?.data?.cached === true && again.body.data.imageId === img1);
   const rev = await lookup(a, [jeans, tee]);
   check("the GET lookup finds it with the ids in any order", rev.ok && rev.data.preview?.imageId === img1 && rev.data.hasPhoto === true);
+  check("…and says it was made from the photo still kept", rev.data.preview?.fromCurrentPhoto === true);
   check("…and none of that called Gemini", gemini.length === heard);
 
   /* ---- full screen, as a layer with a history entry ---- */
@@ -446,17 +451,37 @@ try {
   await a.getByTestId("look-preview-layer").waitFor();
   check("the tile opens the picture full screen (the full rendition)", (await a.getByTestId("look-preview-big").getAttribute("src")) === `/api/images/${img1}?v=full`);
   const regenText = (await a.getByTestId("look-preview-regenerate").innerText()).replace(/\s+/g, " ").trim();
-  check("…with Regenerate and its cost there", /^↻ Regenerate · ~\d+¢$/.test(regenText), regenText);
+  check("…with Regenerate there, no price", regenText === "↻ Regenerate", regenText);
   await a.getByTestId("look-preview-big").evaluate((i) => (i.complete ? null : new Promise((r) => (i.onload = r))));
   await shoot(a, "d2-full-screen");
   await a.goBack();
   await a.getByTestId("look-preview-layer").waitFor({ state: "detached", timeout: 5000 });
   check("the back gesture closes the layer and stays on the look", a.url() === urlBefore);
 
-  /* ---- Regenerate: one call, a new picture, the old one gone ---- */
+  /* ---- Regenerate from the SAME photo: the confirm first ---- */
   heard = gemini.length;
   await a.getByTestId("look-preview-tile").click();
   await a.getByTestId("look-preview-regenerate").click();
+  const confirmBox = a.getByTestId("look-preview-confirm");
+  await confirmBox.waitFor({ timeout: 5000 });
+  check("same photo: Regenerate asks first, in the page (not window.confirm)", (await a.getByText("Same photo as last time").count()) === 1 && /Your photo hasn.t changed, so the new picture may look much the same\./.test(await confirmBox.innerText()));
+  check("…offering New photo, Try again anyway and Cancel",
+    (await a.getByTestId("look-preview-confirm-new-photo").innerText()).trim() === "New photo" &&
+    (await a.getByTestId("look-preview-confirm-anyway").innerText()).trim() === "Try again anyway" &&
+    (await a.getByTestId("look-preview-confirm-cancel").innerText()).trim() === "Cancel");
+  check("…New photo is the picker itself: images, no capture attribute", (await a.getByTestId("look-preview-confirm-photo").getAttribute("accept")) === "image/*" && (await a.getByTestId("look-preview-confirm-photo").getAttribute("capture")) === null);
+  check("…and the layer closed behind it", (await a.getByTestId("look-preview-layer").count()) === 0);
+  check("…nothing spent asking", gemini.length === heard);
+  await shoot(a, "i-regenerate-confirm");
+  await a.getByTestId("look-preview-confirm-cancel").click();
+  await confirmBox.waitFor({ state: "detached", timeout: 5000 });
+  check("Cancel: no call, the same picture", gemini.length === heard && (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${img1}?v=full`);
+
+  /* ---- Try again anyway: one call, a new picture, the old one gone ---- */
+  await a.getByTestId("look-preview-regenerate-inline").click();
+  await confirmBox.waitFor({ timeout: 5000 });
+  check("the inline Regenerate asks the same question", await confirmBox.isVisible());
+  await a.getByTestId("look-preview-confirm-anyway").click();
   await a.waitForFunction((old) => {
     const img = document.querySelector('[data-testid="look-preview-tile"] img');
     return img && !img.getAttribute("src").includes(old);
@@ -480,12 +505,13 @@ try {
   await sGo.waitFor({ timeout: 10000 });
   const sBox = await sGo.boundingBox();
   const lastPiece = await a.getByTestId("alpha-piece").last().boundingBox();
-  const whyBox = await a.getByTestId("alpha-why-block").boundingBox();
+  const howBox = await a.getByText("How to wear it", { exact: true }).boundingBox();
+  const saveBox = await a.getByTestId("alpha-save").boundingBox();
   const backBox = await a.getByTestId("alpha-back-to-three").boundingBox();
   check(
-    "stylist look: On you comes after the pieces and before Why it works; Back to the three is back in its row",
-    sBox.y > lastPiece.y + lastPiece.height && sBox.y + sBox.height < whyBox.y && backBox.y < lastPiece.y,
-    `card ${Math.round(sBox.y)} pieces end ${Math.round(lastPiece.y + lastPiece.height)} why ${Math.round(whyBox.y)}`,
+    "stylist look: On you comes after How to wear it, just above Save this look (\"explain it and then show it\")",
+    sBox.y > lastPiece.y + lastPiece.height && sBox.y > howBox.y && sBox.y + sBox.height < saveBox.y && backBox.y < lastPiece.y,
+    `card ${Math.round(sBox.y)} how ${Math.round(howBox.y)} save ${Math.round(saveBox.y)}`,
   );
   check(
     "…and Save this look is still the only solid button",
@@ -572,12 +598,58 @@ try {
   check("…and the answer is stored, so it is not asked again", cBox && cBox.box === null);
   faceFound = true;
 
+  /* ---- Regenerate: New photo from the confirm, and a photo since changed ---- */
+  const cd = await newCtx();
+  const d = await cd.newPage();
+  const dCreds = await signIn(d, BASE, "lp-d");
+  const dId = (await q("select id from accounts where email = ?", [dCreds.email]))[0].id;
+  const dTop = await makeItem(d, "Ecru shirt", "top", "#eee8d5");
+  const dBottom = await makeItem(d, "Black trousers", "bottom", "#111111");
+  const dLook = await makeLook(d, "Ecru and black", [{ itemId: dTop, slot: "top" }, { itemId: dBottom, slot: "bottom" }]);
+  await keepPhoto(d, PERSON);
+  await sleep(500);
+  const dFirst = await preview(d, [dTop, dBottom]);
+  const dPhoto1 = (await q("select tryon_photo_id id from accounts where id = ?", [dId]))[0].id;
+  await d.goto(`${BASE}/outfits/${dLook}`, { waitUntil: "networkidle" });
+  heard = gemini.length;
+  await d.getByTestId("look-preview-regenerate-inline").click();
+  await d.getByTestId("look-preview-confirm").waitFor({ timeout: 5000 });
+  await d.getByTestId("look-preview-confirm-photo").setInputFiles({ name: "me2.jpg", mimeType: "image/jpeg", buffer: PERSON2 });
+  await d.waitForFunction((old) => {
+    const img = document.querySelector('[data-testid="look-preview-tile"] img');
+    return img && !img.getAttribute("src").includes(old);
+  }, dFirst.body?.data?.imageId, { timeout: 30000 });
+  const dRow = (await q("select image_id, person_image_id from look_previews where account_id = ?", [dId]))[0];
+  const dPhoto2 = (await q("select tryon_photo_id id from accounts where id = ?", [dId]))[0].id;
+  check("New photo: the photo is kept, then ONE call regenerates from it", gemini.length === heard + 1 && dPhoto2 !== dPhoto1 && dRow?.person_image_id === dPhoto2 && dRow.image_id !== dFirst.body?.data?.imageId, JSON.stringify({ calls: gemini.length - heard, dPhoto1, dPhoto2, dRow }));
+  check("…and the confirm has closed", (await d.getByTestId("look-preview-confirm").count()) === 0);
+
+  // The photo changes elsewhere (the /try-on page): this picture is now from an earlier one.
+  await keepPhoto(d, PERSON);
+  await d.reload({ waitUntil: "networkidle" });
+  const dState = await lookup(d, [dTop, dBottom]);
+  check("photo changed since: the GET says the picture is not from the current photo", dState.ok && dState.data.preview?.fromCurrentPhoto === false, JSON.stringify(dState.data?.preview));
+  await d.getByTestId("look-preview-tile").click();
+  check("…the full screen still says Made from an earlier photo of you", /Made from an earlier photo of you/.test(await d.getByTestId("look-preview-layer").innerText()));
+  await d.goBack();
+  await d.getByTestId("look-preview-layer").waitFor({ state: "detached", timeout: 5000 });
+  heard = gemini.length;
+  const dImg = dRow?.image_id;
+  await d.getByTestId("look-preview-regenerate-inline").click();
+  await d.waitForFunction((old) => {
+    const img = document.querySelector('[data-testid="look-preview-tile"] img');
+    return img && !img.getAttribute("src").includes(old);
+  }, dImg, { timeout: 30000 });
+  check("…so Regenerate goes straight through: no confirm, one call", gemini.length === heard + 1 && (await d.getByTestId("look-preview-confirm").count()) === 0, `${gemini.length - heard}`);
+  await cd.close();
+
   /* ---- the per-account cap, shown beside the control ---- */
   // A has spent 3 tryon calls today: the first, the regenerate, the stylist's.
   await a.goto(`${BASE}/outfits/${lookId}`, { waitUntil: "networkidle" });
   heard = gemini.length;
   await a.getByTestId("look-preview-tile").click();
   await a.getByTestId("look-preview-regenerate").click();
+  await a.getByTestId("look-preview-confirm-anyway").click(); // same photo: past the confirm
   const err = a.getByTestId("look-preview-error");
   await err.waitFor({ timeout: 15000 });
   const errText = await err.innerText();

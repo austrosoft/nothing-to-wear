@@ -1636,14 +1636,26 @@ clothes, the main part; how it looks on you is kind of an added benefit"*.
 
 **Clothes first, then "On you", one width.** The first layout put a small
 tile beside the look: *"a bit weird to have a small box then a big box. Maybe
-clothes first then the area to see it on yourself?"* So the section sits
-directly UNDER the pieces (on the stylist, before Why it works), the same
-width, and every state lives in one card: the offer (3:4, capped at 360px, a
-faint silhouette, a TINTED "Preview how I look · ~4¢" — never solid, Save
+clothes first then the area to see it on yourself?"* So on `/outfits/[id]`
+(and the beta's opened look) the section sits directly UNDER the clothes; on
+the stylist it sits after How to wear it, just above Save this look —
+*"explain it and then show it"* (`ON_YOU_AT` in `AlphaStylist`, one line to
+move). Same width, one card for every state: the offer (3:4, capped at
+360px, a faint silhouette, a TINTED "Preview how I look" — never solid, Save
 stays the one solid button), the wait (same card, sheen, live seconds), the
 picture (`full`, capped at 60svh), then "Filled in" and a quiet Regenerate.
-A failure scrolls itself into view: under a 60svh picture it would otherwise
-land below the fold. The beta CARDS keep a 36x48 inset thumbnail.
+A failure scrolls itself into view. The beta CARDS keep a 36x48 inset.
+
+**No price on it.** *"you don't need to tell them the price"* — no "~4¢" on
+any preview control; `/try-on` keeps its readout because it is a test tool.
+
+**Regenerate from the SAME photo asks first; from a changed one it does not.**
+The same inputs make much the same picture, so when the preview was made from
+the photo still kept (`fromCurrentPhoto`, on the GET too) an in-page sheet
+says "Same photo as last time" and offers New photo (the picker; kept, then
+regenerated from it), Try again anyway, Cancel. Never `window.confirm`. A
+preview from an earlier photo STAYS when the photo changes, says "Made from
+an earlier photo of you", and regenerates straight through.
 
 - A kept preview is returned with NO model call; only Regenerate spends.
   Regenerate deletes the old picture unless `imageInUse()` (which now counts

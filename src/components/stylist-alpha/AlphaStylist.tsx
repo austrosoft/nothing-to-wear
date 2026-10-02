@@ -67,6 +67,14 @@ const TINT_CHIP =
   "inline-flex min-h-8 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3 text-[13px] font-semibold text-accent";
 
 /** Called from handlers only; module-level so the purity lint sees no render call. */
+/**
+ * Where "On you" sits on the look (preview-01). Dominik chose after "How to
+ * wear it", just above Save this look — "explain it and then show it"; right
+ * after the pieces ("before-why") was the other candidate, and is this one
+ * line. The `as` keeps both branches type-checked.
+ */
+const ON_YOU_AT = "after-how-to-wear" as "before-why" | "after-how-to-wear";
+
 const now = () => Date.now();
 
 /** Where the thing she is waiting for, or looking at, now lives. */
@@ -785,6 +793,20 @@ export default function AlphaStylist({
     const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
     const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
     const swappedIn = look.pieces.some((p) => yours.includes(p.itemId));
+    /* "ON YOU" (preview-01): clothes first, then the area to see them on her,
+       the same width. A tinted action, never the solid fill, which is Save
+       this look's. Keyed by the set: a swap is a different look, with its own
+       (or no) kept picture. Where it sits is ON_YOU_AT. */
+    const onYou = (
+      <div className="pt-1">
+        <LookPreview
+          key={lookSignature(look.pieces)}
+          itemIds={look.pieces.map((p) => p.itemId)}
+          lookName={look.name}
+          disabled={Boolean(busy)}
+        />
+      </div>
+    );
     /* Slots she took out (alpha-07), from the one place that says so — the
        no_category entries in memory. Forget the "No bags" chip and the empty
        tile goes with it; there is no second copy to fall out of step. */
@@ -929,20 +951,7 @@ export default function AlphaStylist({
             </button>
           ))}
         </div>
-        {/*
-          "ON YOU" (preview-01): directly under the pieces, the same width —
-          clothes first, then the area to see them on her. A tinted action,
-          never the solid fill, which is Save this look's. Keyed by the set: a
-          swap is a different look, with its own (or no) kept picture.
-        */}
-        <div className="pt-1">
-          <LookPreview
-            key={lookSignature(look.pieces)}
-            itemIds={look.pieces.map((p) => p.itemId)}
-            lookName={look.name}
-            disabled={Boolean(busy)}
-          />
-        </div>
+        {ON_YOU_AT === "before-why" && onYou}
         {/*
           SELLING THE IDEA (alpha-10). Dominik: "a little bit of that 'selling
           the idea', how to wear it, why this works, could also give
@@ -971,6 +980,7 @@ export default function AlphaStylist({
             Tap any piece to swap it for something of yours.
           </p>
         </div>
+        {ON_YOU_AT === "after-how-to-wear" && onYou}
         {/*
           THREE INTENTS ON A LOOK (alpha-06). Dominik: "one is keep it, one is I
           want to do something with it, and one is I want something new. And

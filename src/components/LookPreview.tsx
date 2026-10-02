@@ -20,8 +20,9 @@ import type { LookPreview as Preview, LookPreviewState, PreviewResult } from "@/
  * "clothes first then the area to see it on yourself" — and every state is
  * the same card:
  *
- *   - none yet: a soft card with a faint figure and the tinted action with its
- *     cost (never the solid accent); tapping the card is the action;
+ *   - none yet: a soft card with a faint figure and the tinted action (never
+ *     the solid accent; no price — owner: "you don't need to tell them the
+ *     price"); tapping the card is the action;
  *   - waiting: that card animates, "Dressing you in …", live seconds;
  *   - done: the picture fills it (capped at 60svh), "Filled in" under it and a
  *     quiet Regenerate; a tap opens it full screen, Regenerate there too.
@@ -64,14 +65,16 @@ export default function LookPreview({
   const [sheet, setSheet] = useState(false);
   const [saving, setSaving] = useState(false);
   const [big, setBig] = useState(false);
+  /** "Same photo as last time" — Regenerate on a picture made from the photo still kept. */
+  const [confirm, setConfirm] = useState(false);
   const tileRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   // A failure is seen where the person is looking: under a 60svh picture the
   // sentence would otherwise land below the fold.
   useEffect(() => {
-    if (error && !sheet) errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [error, sheet]);
+    if (error && !sheet && !confirm) errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [error, sheet, confirm]);
 
   // The stylist's looks are not server pages: ask what is kept for this set.
   useEffect(() => {
@@ -140,8 +143,24 @@ export default function LookPreview({
     void generate(false);
   }
 
+  /**
+   * Regenerate. From the photo still kept, the same inputs make much the same
+   * picture, so say so first and offer the thing that would change it — a new
+   * photo (owner, preview-01). From a photo since changed it goes straight
+   * through: that is a different picture.
+   */
+  function requestRegenerate() {
+    if (busy || disabled) return;
+    if (state?.preview?.fromCurrentPhoto) {
+      setError(null);
+      setConfirm(true);
+      return;
+    }
+    void generate(true);
+  }
+
   /** Kept the moment it is chosen, then straight on into the picture. */
-  async function onFile(file: File | undefined) {
+  async function onFile(file: File | undefined, regenerate = false) {
     if (!file) return;
     setError(null);
     setSaving(true);
@@ -154,7 +173,10 @@ export default function LookPreview({
       if (!body.ok) throw new Error(body.error);
       setState((s) => (s ? { ...s, hasPhoto: true } : s));
       setSheet(false);
-      void generate(false);
+      setConfirm(false);
+      // A kept picture is returned as-is without `regenerate`; after a NEW
+      // photo from the confirm, the point is a picture from that photo.
+      void generate(regenerate);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -239,11 +261,11 @@ export default function LookPreview({
             <button
               type="button"
               className="flex min-h-11 items-center gap-1 text-[13px] font-medium text-accent active:opacity-70 disabled:opacity-50"
-              onClick={() => void generate(true)}
+              onClick={requestRegenerate}
               disabled={disabled}
               data-testid="look-preview-regenerate-inline"
             >
-              <span aria-hidden>↻</span> Regenerate · {state.estimate}
+              <span aria-hidden>↻</span> Regenerate
             </button>
           )}
         </div>
@@ -258,7 +280,7 @@ export default function LookPreview({
           <Silhouette />
           <span className="relative flex flex-col items-center gap-2 px-6">
             <span className={TINT_CHIP} data-testid="look-preview-go-label">
-              <PersonIcon /> Preview how I look · {state.estimate}
+              <PersonIcon /> Preview how I look
             </span>
             <span className="text-[13px] text-muted">See these clothes on you</span>
           </span>
@@ -313,6 +335,62 @@ export default function LookPreview({
         </div>
       </Sheet>
 
+      <Sheet
+        open={confirm}
+        label="Same photo as last time"
+        onClose={() => setConfirm(false)}
+        head={<p className="text-[17px] font-semibold">Same photo as last time</p>}
+      >
+        <div className="space-y-2 pb-2" data-testid="look-preview-confirm">
+          <p className="pb-1 text-[14px] leading-relaxed">
+            Your photo hasn&rsquo;t changed, so the new picture may look much the same.
+          </p>
+          {/* The picker itself, under the tap: no `capture`, so iOS offers the library too. */}
+          <label
+            className={`btn-block cursor-pointer ${saving ? "pointer-events-none opacity-60" : ""}`}
+            data-testid="look-preview-confirm-new-photo"
+          >
+            {saving ? "Saving…" : "New photo"}
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              data-testid="look-preview-confirm-photo"
+              disabled={saving}
+              onChange={(e) => {
+                void onFile(e.target.files?.[0], true);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn-ghost w-full"
+            data-testid="look-preview-confirm-anyway"
+            disabled={saving}
+            onClick={() => {
+              setConfirm(false);
+              void generate(true);
+            }}
+          >
+            Try again anyway
+          </button>
+          <button
+            type="button"
+            className="tap w-full text-[14px] text-muted active:opacity-70"
+            data-testid="look-preview-confirm-cancel"
+            onClick={() => setConfirm(false)}
+          >
+            Cancel
+          </button>
+          {error && (
+            <p role="alert" className="text-[13px]" data-testid="look-preview-confirm-error">
+              {error}
+            </p>
+          )}
+        </div>
+      </Sheet>
+
       {big && preview && state && (
         <div
           className="fixed inset-0 z-[60] flex flex-col bg-canvas"
@@ -355,11 +433,11 @@ export default function LookPreview({
                 data-testid="look-preview-regenerate"
                 onClick={() => {
                   window.history.back();
-                  void generate(true);
+                  requestRegenerate();
                 }}
               >
                 <span className={TINT_CHIP}>
-                  <span aria-hidden>↻</span> Regenerate · {state.estimate}
+                  <span aria-hidden>↻</span> Regenerate
                 </span>
               </button>
               <Link href="/try-on" className="tap flex items-center px-1 text-[13px] text-muted underline-offset-2 active:opacity-70">
