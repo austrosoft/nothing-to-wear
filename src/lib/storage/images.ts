@@ -320,7 +320,8 @@ export async function deleteImage(id: string): Promise<void> {
 
 /**
  * Whether anything still points at this image: a garment's photos or front,
- * an outfit's cover, a body photo, or an account's kept try-on photo.
+ * an outfit's cover, a body photo, an account's kept try-on photo, or a kept
+ * look preview.
  *
  * Photos are content-addressed and deduped within a closet, so ONE row can be
  * a garment's photo and the try-on photo at once — the same picture uploaded
@@ -335,6 +336,9 @@ export async function imageInUse(id: string): Promise<boolean> {
     db.select({ x: schema.outfits.id }).from(schema.outfits).where(whereEq(schema.outfits.coverImageId, id)).limit(1),
     db.select({ x: schema.bodyPhotos.id }).from(schema.bodyPhotos).where(whereEq(schema.bodyPhotos.imageId, id)).limit(1),
     db.select({ x: schema.accounts.id }).from(schema.accounts).where(whereEq(schema.accounts.tryonPhotoId, id)).limit(1),
+    // A kept look preview (026). Deduped like any upload, so two previews can
+    // share one row; regenerating one must not blank the other.
+    db.select({ x: schema.lookPreviews.id }).from(schema.lookPreviews).where(whereEq(schema.lookPreviews.imageId, id)).limit(1),
   ]);
   return checks.some((rows) => rows.length > 0);
 }

@@ -13,7 +13,7 @@
  *     stub never hears about it
  *   - an image comes back for a full look, with nothing filled in, and the
  *     request has the documented shape (x-goog-api-key, text first, then
- *     inlineData parts, responseModalities IMAGE, person <= 1024px)
+ *     inlineData parts, responseModalities IMAGE, person <= 2048px)
  *   - a jacket-only look reports top, bottom and shoes filled
  *   - a safety block is a readable sentence naming the finishReason
  *   - every call is a model_calls row with feature tryon / tryon_lab
@@ -644,11 +644,15 @@ try {
   );
   const personMeta = await sharp(Buffer.from(parts[1]?.inlineData?.data ?? "", "base64")).metadata();
   check(
-    "the person photo was downscaled to 1024 on the long edge",
-    Math.max(personMeta.width, personMeta.height) === 1024,
+    "the person photo goes at up to 2048 on the long edge (preview-01; this one is 2000)",
+    Math.max(personMeta.width, personMeta.height) === 2000,
     `${personMeta.width}x${personMeta.height}`,
   );
   check("the prompt says fully clothed", /fully clothed/i.test(parts[0]?.text ?? ""));
+  check(
+    "no Anthropic key, so no face box: no close-up in the request or the prompt (preview-01)",
+    !/close-up/.test(parts[0]?.text ?? "") && /Images 2 to 4 are photos of garments/.test(parts[0]?.text ?? ""),
+  );
 
   const aKept = keptId("ZZ tryon-a");
   check("a photo sent with Generate becomes the kept one", !!aKept, `${aKept}`);

@@ -14,25 +14,68 @@
  * (tryon-02.) It is an ordinary upload — `saveImage`, owned by the account,
  * files on disk, served by `/api/images/[id]` with its ownership check — and
  * `accounts.tryon_photo_id` points at it. Each generation reads the retained
- * original and downscales it in memory. The generated picture still goes back
- * in the response as a data URL and is never written, and the only other row
- * is the `model_calls` cost row, which is also what the daily caps count.
+ * original and downscales it in memory. On the test page the generated
+ * picture goes back in the response as a data URL and is never written; the
+ * only other row is the `model_calls` cost row, which is also what the daily
+ * caps count.
+ *
+ * "PREVIEW HOW I LOOK" KEEPS ITS PICTURE (preview-01). "Any outfit (either
+ * saved or generated) has a button to 'preview how I look' which then saves
+ * it for future (you can always regenerate)". `previewLook` saves the result
+ * as an owned upload and points `look_previews` at it, keyed by the SET of
+ * garments — see `lib/outfits/previews.ts`.
  */
 import sharp from "sharp";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { AppError, NotFoundError, UnreadableImageError } from "@/lib/errors";
+import { currentAccountId } from "@/lib/accounts";
+import { imageUrl } from "@/lib/images/url";
+import { getItem, type Item } from "@/lib/items/repo";
 import { getOutfit } from "@/lib/outfits/repo";
-import { ACCEPTED_MIME, accountOwnsImage, deleteImage, imageInUse, readVariant, saveImage } from "@/lib/storage/images";
-import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, tryOnGaps, type Category } from "@/lib/taxonomy";
+import { findPreview, keepPreview, previewSignature, type StoredPreview } from "@/lib/outfits/previews";
+import {
+  ACCEPTED_MIME,
+  accountOwnsImage,
+  CHIP_PX,
+  deleteImage,
+  imageInUse,
+  readVariant,
+  saveImage,
+  writeVariant,
+} from "@/lib/storage/images";
+import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, tryOnGaps, type Category, type TryOnCore } from "@/lib/taxonomy";
 import { priceOf } from "./client";
-import { GEMINI_IMAGE_MODEL, GeminiNoImageError, generateImage, type GeminiImage } from "./gemini";
-import { TRYON_FILLERS, type TryOnResult } from "./tryon-shared";
+import { ensureFaceBox, forgetFaceBox, type FaceBox } from "./face-box";
+import {
+  GEMINI_IMAGE_MODEL,
+  GeminiNoImageError,
+  GeminiNotConfiguredError,
+  generateImage,
+  isGeminiConfigured,
+  type GeminiImage,
+} from "./gemini";
+import {
+  formatCost,
+  TRYON_FILLERS,
+  type LookPreview,
+  type LookPreviewState,
+  type PreviewResult,
+  type TryOnResult,
+} from "./tryon-shared";
 import { metered, type ModelFeature } from "./usage";
 
-/** The person photo's longest edge. Enough for a face; small enough to send. */
-const PERSON_PX = 1024;
+/**
+ * The person photo's longest edge. 2048, up from 1024 (preview-01): a small
+ * face in a head-to-toe photo is a few dozen pixels at 1024, which is where
+ * "the face comes out a bit odd" started.
+ */
+const PERSON_PX = 2048;
+/** The face close-up's width. */
+const FACE_PX = 768;
+/** Padding around the measured head box, per side, as a fraction of its size. */
+const FACE_PAD = 0.15;
 /** Each garment's longest edge — a reference, not the subject. */
 const GARMENT_PX = 768;
 /**
@@ -52,29 +95,45 @@ export interface PromptGarment {
 }
 
 /**
- * The default try-on prompt. Image 1 is the person; images 2..n are the
- * garments, in the order given. `fillers` are the TRYON_FILLERS prompts for
- * slots the look leaves uncovered.
+ * The default try-on prompt. Image 1 is the person; with `face`, image 2 is a
+ * close-up of the same person's head and hair (preview-01); the garments
+ * follow, in the order given. `fillers` are the TRYON_FILLERS prompts for
+ * slots the look leaves uncovered. Pronouns stay they/their: the prompt does
+ * not know, and must not guess, who it is dressing.
+ *
+ * IDENTITY FIRST. "The face comes out a bit odd" — the identity line leads,
+ * names what drifted (smile, hair), and points at the face reference.
  */
 export function buildTryOnPrompt({
   garments,
   fillers,
+  face = false,
 }: {
   garments: PromptGarment[];
   fillers: string[];
+  /** Whether image 2 is the face close-up. */
+  face?: boolean;
 }): string {
+  const first = face ? 3 : 2;
+  const last = first + garments.length - 1;
   const lines = [
-    "Virtual try-on. Image 1 is a photo of a person. " +
+    "Virtual try-on. Image 1 is a photo of a person." +
+      (face ? " Image 2 is a close-up of the SAME person's face and hair, for reference." : "") +
+      " " +
       (garments.length
-        ? `Images 2 to ${garments.length + 1} are photos of garments, one garment per image.`
+        ? garments.length === 1
+          ? `Image ${first} is a photo of a garment.`
+          : `Images ${first} to ${last} are photos of garments, one garment per image.`
         : "No garment photos are attached."),
     "",
     "Make one photorealistic picture of THE SAME PERSON from image 1 wearing these clothes.",
-    "Keep the person exactly as they are: the same face, identity, body shape, skin tone, hair, pose and expression. Do not slim, age, beautify or restyle them.",
+    "Identity is the most important thing: keep their exact face, facial features, smile, skin tone, hair colour, hair length and hair texture, and body shape. Do not slim, age, beautify, restyle or change their hair." +
+      (face ? " Use image 2 to get the face and hair exactly right." : ""),
+    "Keep their pose and expression.",
   ];
   if (garments.length) {
     lines.push("", "Dress them in exactly these garments:");
-    garments.forEach((g, i) => lines.push(`- Image ${i + 2}: ${g.description}`));
+    garments.forEach((g, i) => lines.push(`- Image ${i + first}: ${g.description}`));
     lines.push(
       "Reproduce each garment faithfully — the same colour, pattern, texture, details and fit as in its photo. Do not invent logos, prints or extra pieces.",
       "Layer them the way a person would wear them: outerwear over the top, a top tucked or untucked as suits it.",
@@ -88,6 +147,7 @@ export function buildTryOnPrompt({
   }
   lines.push(
     "",
+    "Remove any bag or accessory they are holding that is not listed.",
     "The person must be fully clothed. No nudity, no underwear-only, no see-through clothing.",
     "Full body, head to toe, standing, facing the camera, on a plain light-grey studio background with soft even light. One person only, no text.",
   );
@@ -191,17 +251,46 @@ async function reserve(feature: ModelFeature, accountId: string): Promise<() => 
  * Images
  * ------------------------------------------------------------------------ */
 
-/** The person's photo, upright, at most 1024px, as JPEG. Never written to disk. */
+/** The person's photo, upright, at most 2048px, as JPEG. Never written to disk. */
 export async function preparePerson(input: Buffer): Promise<GeminiImage> {
   try {
     const data = await sharp(input, { failOn: "none" })
       .rotate()
       .resize(PERSON_PX, PERSON_PX, { fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 85 })
+      .jpeg({ quality: 88 })
       .toBuffer();
     return { mimeType: "image/jpeg", data: data.toString("base64") };
   } catch (err) {
     throw new UnreadableImageError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/**
+ * The face reference: `box` (fractions of the UPRIGHT image) padded 15% a
+ * side, clamped to the picture, 768px wide. Null on any failure — a missing
+ * face reference is never a reason not to make the picture.
+ */
+export async function prepareFace(input: Buffer, box: FaceBox): Promise<GeminiImage | null> {
+  try {
+    const upright = await sharp(input, { failOn: "none" }).rotate().toBuffer({ resolveWithObject: true });
+    const W = upright.info.width;
+    const H = upright.info.height;
+    const padX = box.w * FACE_PAD;
+    const padY = box.h * FACE_PAD;
+    const left = Math.max(0, Math.floor((box.x - padX) * W));
+    const top = Math.max(0, Math.floor((box.y - padY) * H));
+    const right = Math.min(W, Math.ceil((box.x + box.w + padX) * W));
+    const bottom = Math.min(H, Math.ceil((box.y + box.h + padY) * H));
+    if (right - left < 8 || bottom - top < 8) return null;
+    const data = await sharp(upright.data)
+      .extract({ left, top, width: right - left, height: bottom - top })
+      .resize({ width: FACE_PX })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    return { mimeType: "image/jpeg", data: data.toString("base64") };
+  } catch (err) {
+    console.warn("[tryon] face crop skipped:", err instanceof Error ? err.message : err);
+    return null;
   }
 }
 
@@ -258,6 +347,13 @@ export async function keepTryOnPhoto(accountId: string, photo: Buffer, mimeType:
   const db = await getDb();
   await db.update(t.accounts).set({ tryonPhotoId: saved.id }).where(eq(t.accounts.id, accountId));
   if (previous && previous !== saved.id) await letGo(previous);
+  // Measure the face once, now, so the first try-on usually finds it done.
+  // Not awaited: keeping a photo must not wait on a model, and a try-on that
+  // starts first awaits this same measurement rather than starting another.
+  if (previous !== saved.id) {
+    await forgetFaceBox(accountId);
+    void ensureFaceBox(accountId, saved.id);
+  }
   return saved.id;
 }
 
@@ -266,6 +362,7 @@ export async function removeTryOnPhoto(accountId: string): Promise<boolean> {
   const previous = await keptTryOnPhotoId(accountId);
   const db = await getDb();
   await db.update(t.accounts).set({ tryonPhotoId: null }).where(eq(t.accounts.id, accountId));
+  await forgetFaceBox(accountId);
   await letGo(previous);
   return previous !== null;
 }
@@ -279,10 +376,12 @@ export function estimateTryOnDollars(model = GEMINI_IMAGE_MODEL): number | null 
  * The try-on
  * ------------------------------------------------------------------------ */
 
-type Piece = NonNullable<Awaited<ReturnType<typeof getOutfit>>>["pieces"][number];
+/** What the try-on needs to know about a garment — an `Item` satisfies it. */
+type Garment = Pick<Item, "name" | "category" | "colors" | "primaryImageId" | "imageIds">;
+type Piece = { item: Garment };
 
 /** Body-covering slots first, in OUTFIT_SLOTS order; pieces with no slot dropped. */
-function orderPieces(pieces: Piece[]): Piece[] {
+function orderPieces<P extends Piece>(pieces: P[]): P[] {
   const rank = (p: Piece) => {
     const slot = CATEGORY_TO_SLOT[p.item.category as Category] ?? null;
     return slot === null ? -1 : OUTFIT_SLOTS.indexOf(slot);
@@ -290,36 +389,46 @@ function orderPieces(pieces: Piece[]): Piece[] {
   return pieces.filter((p) => rank(p) >= 0).sort((a, b) => rank(a) - rank(b));
 }
 
+interface Dressed {
+  image: GeminiImage;
+  gaps: TryOnCore[];
+  model: string;
+  /** Image preparation plus the round trip — what she waited, server side. */
+  totalMs: number;
+  dollars: number | null;
+}
+
 /**
- * One try-on for the signed-in account, dressing its kept photo. The outfit is read through
- * `getOutfit`, which scopes to `currentAccountId()` — somebody else's look is
- * a 404, the same as one that does not exist.
+ * The one Gemini call both the test page and the kept preview make: the
+ * person photo, the pieces' photos, gap fillers, the caps, the cost row.
+ * Throws a readable AppError for every way it can fail, including a 422 when
+ * Gemini answers with no picture.
  */
-export async function runTryOn({
+async function dress({
   accountId,
   photoId,
-  outfitId,
+  pieces: input,
 }: {
   accountId: string;
   /** An image id the caller has already checked belongs to `accountId`. */
   photoId: string;
-  outfitId: string;
-}): Promise<TryOnResult> {
+  pieces: Piece[];
+}): Promise<Dressed> {
   const t0 = Date.now();
-  const outfit = await getOutfit(outfitId);
-  if (!outfit) throw new NotFoundError("That look is not in your closet.");
-
   // The retained original, not a rendition: `full` is WebP at 1400 and the
   // original is what the phone sent (already ~1600 JPEG). Either way it goes
   // to 1024 here.
   const photo = (await readVariant(photoId, "original")) ?? (await readVariant(photoId, "full"));
   if (!photo) throw new AppError("Your photo is missing on the server. Add it again.", 400);
   const person = await preparePerson(photo);
-  const pieces = orderPieces(outfit.pieces).slice(0, MAX_GARMENTS);
+  // Image 2, when the kept photo has a measured head box. Never blocks.
+  const box = await ensureFaceBox(accountId, photoId);
+  const face = box ? await prepareFace(photo, box) : null;
+  const pieces = orderPieces(input).slice(0, MAX_GARMENTS);
 
   const garments: PromptGarment[] = [];
   const sentCategories: Category[] = [];
-  const images: GeminiImage[] = [person];
+  const images: GeminiImage[] = face ? [person, face] : [person];
   for (const piece of pieces) {
     const id = piece.item.primaryImageId ?? piece.item.imageIds[0];
     const img = id ? await garmentImage(id) : null;
@@ -335,7 +444,7 @@ export async function runTryOn({
   // Gaps are read off the garments actually SENT: a piece whose photo is gone
   // cannot be drawn, so its slot needs a filler like any other.
   const gaps = tryOnGaps(sentCategories);
-  const prompt = buildTryOnPrompt({ garments, fillers: gaps.map((g) => TRYON_FILLERS[g].prompt) });
+  const prompt = buildTryOnPrompt({ garments, fillers: gaps.map((g) => TRYON_FILLERS[g].prompt), face: Boolean(face) });
 
   const model = GEMINI_IMAGE_MODEL;
   const release = await reserve("tryon", accountId);
@@ -349,11 +458,9 @@ export async function runTryOn({
     release();
   }
   const ms = Date.now() - started;
-  // What he waited, server side: image preparation plus the round trip.
-  const totalMs = Date.now() - t0;
 
   console.warn(
-    `[tryon] account=${accountId} model=${model} garments=${garments.length} filled=${gaps.join(",") || "-"} ` +
+    `[tryon] account=${accountId} model=${model} garments=${garments.length} face=${face ? 1 : 0} filled=${gaps.join(",") || "-"} ` +
       `ms=${ms} in=${response.usage.input_tokens} out=${response.usage.output_tokens} ` +
       `result=${response.image ? "image" : `none:${response.reason}`}`,
   );
@@ -361,18 +468,152 @@ export async function runTryOn({
   if (!response.image) throw new GeminiNoImageError(response.reason ?? "unknown", response.text ?? undefined);
 
   return {
-    image: `data:${response.image.mimeType};base64,${response.image.data}`,
-    outfitId: outfit.id,
-    outfitName: outfit.name,
-    filled: gaps.map((g) => TRYON_FILLERS[g].label),
-    seconds: Math.round(totalMs / 100) / 10,
+    image: response.image,
+    gaps,
+    model,
+    totalMs: Date.now() - t0,
     dollars: priceOf(model, {
       input: response.usage.input_tokens,
       output: response.usage.output_tokens,
       cacheRead: 0,
       cacheWrite: 0,
     }),
-    model,
+  };
+}
+
+/**
+ * One try-on for the signed-in account, dressing its kept photo. The outfit is read through
+ * `getOutfit`, which scopes to `currentAccountId()` — somebody else's look is
+ * a 404, the same as one that does not exist. The picture is returned, not
+ * kept: this is the test page's path. The kept one is `previewLook`.
+ */
+export async function runTryOn({
+  accountId,
+  photoId,
+  outfitId,
+}: {
+  accountId: string;
+  /** An image id the caller has already checked belongs to `accountId`. */
+  photoId: string;
+  outfitId: string;
+}): Promise<TryOnResult> {
+  const outfit = await getOutfit(outfitId);
+  if (!outfit) throw new NotFoundError("That look is not in your closet.");
+  const done = await dress({ accountId, photoId, pieces: outfit.pieces });
+  return {
+    image: `data:${done.image.mimeType};base64,${done.image.data}`,
+    outfitId: outfit.id,
+    outfitName: outfit.name,
+    filled: done.gaps.map((g) => TRYON_FILLERS[g].label),
+    seconds: Math.round(done.totalMs / 100) / 10,
+    dollars: done.dollars,
+    model: done.model,
+  };
+}
+
+/* ------------------------------------------------------------------------ *
+ * The kept preview (preview-01): "Preview how I look" on any look
+ * ------------------------------------------------------------------------ */
+
+function toPreview(stored: StoredPreview, keptPhotoId: string | null): LookPreview {
+  return {
+    imageId: stored.imageId,
+    url: imageUrl(stored.imageId, "full"),
+    filled: stored.filled.map((g) => TRYON_FILLERS[g].label),
+    fromCurrentPhoto: stored.personImageId !== null && stored.personImageId === keptPhotoId,
+  };
+}
+
+/**
+ * What a screen needs to draw the control for one set of garments, with no
+ * model call: the kept preview if there is one, whether a photo is kept, the
+ * cost estimate. Pages call this server-side; the stylist fetches it.
+ *
+ * Foreign or unknown ids simply find nothing — the lookup is by this
+ * account's own signatures, so it cannot say anything about another closet.
+ */
+export async function lookPreviewState(accountId: string, itemIds: string[]): Promise<LookPreviewState> {
+  const [stored, photoId] = await Promise.all([
+    itemIds.length ? findPreview(accountId, previewSignature(itemIds)) : Promise.resolve(null),
+    keptTryOnPhotoId(accountId),
+  ]);
+  return {
+    preview: stored ? toPreview(stored, photoId) : null,
+    hasPhoto: photoId !== null,
+    estimate: formatCost(estimateTryOnDollars()),
+    configured: isGeminiConfigured(),
+  };
+}
+
+/**
+ * "Preview how I look": a picture of the signed-in account's kept photo
+ * wearing exactly these garments, KEPT under the set's signature.
+ *
+ * - The garments are read through `getItem`, which scopes to the session —
+ *   one id that is not in this closet is a 404 before anything is spent.
+ * - A kept preview is returned as it is, with NO model call, unless
+ *   `regenerate`. Then the new picture replaces it and the old one is deleted
+ *   unless something else uses it.
+ * - No key: 503. No kept photo: 400 "Add a photo of yourself first." Caps,
+ *   metering and the safety-block 422 are `dress`'s, shared with the test page.
+ */
+export async function previewLook(
+  itemIds: string[],
+  { regenerate = false }: { regenerate?: boolean } = {},
+): Promise<PreviewResult> {
+  const accountId = await currentAccountId();
+  const ids = [...new Set(itemIds)];
+  if (!ids.length) throw new AppError("Pick at least one piece.", 400);
+
+  const items: Item[] = [];
+  for (const id of ids) {
+    const item = await getItem(id);
+    if (!item) throw new NotFoundError("That piece is not in your closet.");
+    items.push(item);
+  }
+
+  const signature = previewSignature(ids);
+  const existing = await findPreview(accountId, signature);
+  if (existing && !regenerate) {
+    const photoId = await keptTryOnPhotoId(accountId);
+    return { ...toPreview(existing, photoId), cached: true, seconds: 0, dollars: null };
+  }
+
+  if (!isGeminiConfigured()) throw new GeminiNotConfiguredError();
+  const photoId = await keptTryOnPhotoId(accountId);
+  if (!photoId) throw new AppError("Add a photo of yourself first.", 400);
+
+  const done = await dress({ accountId, photoId, pieces: items.map((item) => ({ item })) });
+
+  let saved;
+  try {
+    saved = await saveImage(Buffer.from(done.image.data, "base64"), done.image.mimeType);
+  } catch (err) {
+    throw new AppError("Gemini sent back a picture that could not be read. Try again.", 502, err instanceof Error ? err.message : String(err));
+  }
+  // A `chip` rendition cut here, from the picture itself: the outfit cards
+  // draw it in a 48x64 box, and asking the image route for a chip it does
+  // not have would start a CUTOUT of a person. 192px wide is that box at 3x.
+  try {
+    const full = await readVariant(saved.id, "full");
+    if (full) {
+      await writeVariant(saved.id, "chip", await sharp(full).resize({ width: CHIP_PX, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer());
+    }
+  } catch (err) {
+    console.warn("[tryon] preview chip not written:", err instanceof Error ? err.message : err);
+  }
+  const stored = await keepPreview(accountId, signature, {
+    imageId: saved.id,
+    personImageId: photoId,
+    model: done.model,
+    filled: done.gaps,
+  });
+  console.warn(`[tryon] preview kept account=${accountId} image=${saved.id} regenerate=${regenerate ? 1 : 0}`);
+  return {
+    ...toPreview(stored, photoId),
+    cached: false,
+    seconds: Math.round(done.totalMs / 100) / 10,
+    dollars: done.dollars,
   };
 }
 

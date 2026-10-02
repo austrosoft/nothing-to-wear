@@ -110,6 +110,25 @@ export default function LookCard({
           ))}
         </div>
       </div>
+
+      {/*
+        The kept "on you" picture (preview-01), small and to the side: the
+        pieces stay the hero. No button here — the look opens on a tap, and
+        Preview/Regenerate live there. `chip` is cut for this box when the
+        preview is made (48x64 at 3x).
+      */}
+      {look.previewImageId && (
+        <div className="flex w-12 shrink-0 flex-col items-center gap-1 self-start pt-1" data-testid="beta-look-preview">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imageUrl(look.previewImageId, "chip")}
+            alt="On you"
+            loading="lazy"
+            className="h-16 w-12 rounded-lg border border-edge bg-sunk object-cover"
+          />
+          <span className="text-[11px] leading-none text-muted">On you</span>
+        </div>
+      )}
     </Link>
   );
 }

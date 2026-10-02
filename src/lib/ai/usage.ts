@@ -21,7 +21,9 @@ export type ModelFeature =
   /** Virtual try-on (tryon-01): a GEMINI image call, not Claude — same table. */
   | "tryon"
   /** The try-on lab route (CLOTHER_TRYON_LAB=1 only): raw experiments. */
-  | "tryon_lab";
+  | "tryon_lab"
+  /** The try-on face box (preview-01): a cheap Claude vision call, once per kept photo. */
+  | "tryon_face";
 
 interface UsageLike {
   input_tokens?: number | null;

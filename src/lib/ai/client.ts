@@ -40,6 +40,9 @@ export const PRICES: Record<
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  /* The try-on face box (preview-01): one small vision call per kept photo. */
+  "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+  "claude-haiku-4-5-20251001": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
   /*
    * Google, for try-on (tryon-01) — not Claude models, but `model_calls`
    * prices every row from this one table. Output is mostly image tokens: one

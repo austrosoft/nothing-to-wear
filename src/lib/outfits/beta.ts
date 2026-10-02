@@ -44,6 +44,8 @@ export interface BetaLook {
    */
   asked: string | null;
   suitcaseIds: string[];
+  /** The kept "on you" preview of exactly these pieces (026), or null. */
+  previewImageId: string | null;
 }
 
 export interface BetaSuitcase {

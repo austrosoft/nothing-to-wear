@@ -1624,6 +1624,32 @@ stop and ask rather than the moment to be clever.
 into a board). A photoreal try-on renderer plugs in behind the same interface
 later — do not couple UI directly to collage internals.
 
+**"Preview how I look" is kept, keyed by the SET of garments** (preview-01,
+migration 026). *"Any outfit (either saved or generated) has a button to
+'preview how I look' which then saves it for future (you can always
+regenerate)."* `look_previews` is keyed by `lookSignature()` per account, not
+by outfit row, so the picture made on a stylist look is the one the saved
+outfit — and any other outfit with the same pieces — shows. One component,
+`components/LookPreview.tsx`, on the stylist's look and `/outfits/[id]`; the
+beta cards show the small "On you" picture. It is SECONDARY everywhere: *"the
+clothes, the main part; how it looks on you is kind of an added benefit"* — a
+tinted chip, then a 96x128 tile; Regenerate lives in the full-screen layer.
+
+- A kept preview is returned with NO model call; only Regenerate spends.
+  Regenerate deletes the old picture unless `imageInUse()` (which now counts
+  previews) says otherwise. Deleting a garment drops every preview that held it.
+- The picture gets a `chip` rendition cut at save time: asking the image route
+  for a chip it lacks starts a CUTOUT, and this is a person.
+- **The face reference.** The kept photo's head-and-hair box is measured ONCE
+  (`lib/ai/face-box.ts`, Haiku, feature `tryon_face`), stored on the account
+  naming the photo, and sent as image 2 — measured to keep faces closer at the
+  same speed and cost. It never blocks a picture: no key, a failed call or
+  "no face" all mean no close-up.
+
+```bash
+node testing/look-preview.mjs   # stubbed Gemini + Anthropic; kept, cached, regenerated, isolated, capped
+```
+
 **The app is called "Nothing to Wear", and the name is a LABEL, never a
 sentence subject.** His call: *"One thing I'd like to do is change the app's
 name from Clother to 'Nothing to Wear'. And that's a fun, fun little name."* It

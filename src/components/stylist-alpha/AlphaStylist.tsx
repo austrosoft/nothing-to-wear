@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Sheet from "@/components/Sheet";
+import LookPreview from "@/components/LookPreview";
 import { ShortText } from "@/components/LongText";
 import Thinking, { LONG_STAGES } from "@/components/Thinking";
 import WearFor, { wearSummary } from "@/components/WearFor";
@@ -840,31 +841,45 @@ export default function AlphaStylist({
             <span className="font-normal text-muted">Exploring: </span>
             {look.name}
           </p>
-          {spread.length > 0 && (
-            <button
-              type="button"
-              data-testid="alpha-back-to-three"
-              disabled={Boolean(busy)}
-              onClick={() => {
-                // The same move as ‹ when the three are one step back; from a
-                // later round it finds the three this look came from.
-                let to = at - 1;
-                while (to >= 0 && history.current[to]?.stage !== "spread") to--;
-                if (to >= 0) go(to);
-                else {
-                  setSheet("none");
-                  setStage("spread");
-                  toTop();
-                }
-              }}
-              // alpha-13: a chip, not accent text that reads like a caption.
-              className="flex min-h-11 items-center active:opacity-70"
-            >
-              <span className={TINT_CHIP}>
-                <span aria-hidden>←</span> Back to the three
-              </span>
-            </button>
-          )}
+          {/*
+            "PREVIEW HOW I LOOK" (preview-01) sits with the look's other
+            small actions, above it, as a tinted chip — never the solid fill,
+            which is Save this look's. Keyed by the set: a swap is a different
+            look, with its own (or no) kept picture.
+          */}
+          <LookPreview
+            key={lookSignature(look.pieces)}
+            itemIds={look.pieces.map((p) => p.itemId)}
+            lookName={look.name}
+            disabled={Boolean(busy)}
+            lead={
+              spread.length > 0 ? (
+                <button
+                  type="button"
+                  data-testid="alpha-back-to-three"
+                  disabled={Boolean(busy)}
+                  onClick={() => {
+                    // The same move as ‹ when the three are one step back; from a
+                    // later round it finds the three this look came from.
+                    let to = at - 1;
+                    while (to >= 0 && history.current[to]?.stage !== "spread") to--;
+                    if (to >= 0) go(to);
+                    else {
+                      setSheet("none");
+                      setStage("spread");
+                      toTop();
+                    }
+                  }}
+                  // alpha-13: a chip, not accent text that reads like a caption.
+                  className="flex min-h-11 items-center active:opacity-70"
+                >
+                  <span className={TINT_CHIP}>
+                    <span aria-hidden>←</span> Back to the three
+                  </span>
+                </button>
+              ) : null
+            }
+          />
         </div>
         {/*
           THE VISION (alpha-13): the picture of wearing it, no label, under the

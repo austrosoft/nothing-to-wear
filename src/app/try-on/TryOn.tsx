@@ -5,6 +5,7 @@ import Link from "next/link";
 import Thinking, { type ThinkingStage } from "@/components/Thinking";
 import { imageUrl } from "@/lib/images/url";
 import { formatCost, type TryOnResult } from "@/lib/ai/tryon-shared";
+import { shrinkPersonPhoto as shrink } from "@/lib/images/shrink";
 
 /**
  * The try-on test screen (tryon-01). TEMPORARY EXPERIMENT — see page.tsx.
@@ -27,26 +28,6 @@ const STAGES: ThinkingStage[] = [
   { at: 12, text: "Getting the colours and the fit right…" },
   { at: 30, text: "Still going. Image models can be slow." },
 ];
-
-/** What a phone photo becomes before it leaves the phone. The server takes it to 1024. */
-const UPLOAD_PX = 1600;
-
-async function shrink(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, UPLOAD_PX / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.9));
-    return blob ?? file;
-  } catch {
-    // A format the browser cannot decode goes as it is; the server says so if it cannot either.
-    return file;
-  }
-}
 
 type PhotoState = "idle" | "saving" | "removing";
 

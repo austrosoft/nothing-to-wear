@@ -16,6 +16,7 @@ import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
 import { CATEGORIES, OUTFIT_SLOTS, type Category, type OutfitSlot, type WearType } from "@/lib/taxonomy";
 import type { BetaLook, BetaPiece, BetaSuitcase } from "./beta";
+import { findPreviews, previewSignature } from "./previews";
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -359,6 +360,12 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
     }
   }
 
+  // Kept "on you" previews (026), by the SET of pieces — one query for all.
+  const previews = await findPreviews(
+    accountId,
+    outfits.map((o) => previewSignature((piecesBy.get(o.id) ?? []).map((p) => p.itemId))),
+  );
+
   const looks: BetaLook[] = outfits.map((o) => ({
     id: o.id,
     name: o.name,
@@ -370,6 +377,7 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
     notes: notesBy.get(o.id) ?? [],
     asked: o.occasion?.trim() || null,
     suitcaseIds: suitcasesBy.get(o.id) ?? [],
+    previewImageId: previews.get(previewSignature((piecesBy.get(o.id) ?? []).map((p) => p.itemId)))?.imageId ?? null,
   }));
 
   const byId = new Map(looks.map((l) => [l.id, l]));

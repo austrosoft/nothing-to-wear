@@ -14,7 +14,9 @@ import {
   wearsFor,
   type Outfit,
 } from "@/lib/outfits/repo";
-import { wearNotesEnabled } from "@/lib/accounts";
+import { currentAccountId, wearNotesEnabled } from "@/lib/accounts";
+import { lookPreviewState } from "@/lib/ai/tryon";
+import LookPreview from "@/components/LookPreview";
 import WearLog from "./WearLog";
 import { ArchiveOutfitButton, ArchivedBanner } from "@/components/OutfitArchive";
 import { imageUrl } from "@/lib/images/url";
@@ -51,7 +53,8 @@ export default async function OutfitPage({
     (a, b) => OUTFIT_SLOTS.indexOf(a.slot) - OUTFIT_SLOTS.indexOf(b.slot),
   );
   const worn = wearSummary(outfit.wearCount, outfit.lastWornAt);
-  const [wears, wearNotesOn, suggestions, suitcases, inSuitcases] = await Promise.all([
+  const accountId = await currentAccountId();
+  const [wears, wearNotesOn, suggestions, suitcases, inSuitcases, onYou] = await Promise.all([
     wearsFor(id),
     wearNotesEnabled(),
     // Her own past phrasings, not a list we wrote. Empty for the first few
@@ -59,6 +62,8 @@ export default async function OutfitPage({
     noteSuggestions(),
     listSuitcases(),
     suitcasesForOutfit(id),
+    // The kept "on you" picture of exactly these pieces (preview-01), if any.
+    outfit.pieces.length ? lookPreviewState(accountId, outfit.pieces.map((p) => p.itemId)) : Promise.resolve(null),
   ]);
 
   return (
@@ -94,6 +99,18 @@ export default async function OutfitPage({
       <Screen>
         {outfit.archivedAt && (
           <ArchivedBanner id={outfit.id} since={formatOutfitDate(outfit.archivedAt)} />
+        )}
+
+        {/*
+          "PREVIEW HOW I LOOK" (preview-01): an action above the look, as a
+          chip; once made, a small tile. The board stays the hero — "the
+          clothes, the main part; how it looks on you is kind of an added
+          benefit".
+        */}
+        {onYou && (
+          <div className="mb-2">
+            <LookPreview itemIds={outfit.pieces.map((p) => p.itemId)} lookName={outfit.name} initial={onYou} />
+          </div>
         )}
 
         <OutfitBoard

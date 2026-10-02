@@ -4,6 +4,7 @@ import { getDb, sqlClient } from "@/lib/db";
 import { deleteImage, imageInUse } from "@/lib/storage/images";
 import { currentAccountId } from "@/lib/accounts";
 import { linkAnalysesToItem } from "./analyses";
+import { forgetPreviewsWithItem } from "@/lib/outfits/previews";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
 import { DEFAULT_WEAR_TYPE, fitForCategory } from "@/lib/taxonomy";
@@ -392,6 +393,9 @@ export async function deleteItem(id: string): Promise<boolean> {
   await sqlClient.execute({ sql: "DELETE FROM items_fts WHERE item_id = ?", args: [id] });
 
   if (rows.length > 0) {
+    // A kept look preview of a set that held this garment shows a look that
+    // can no longer exist (026).
+    await forgetPreviewsWithItem(accountId, id);
     for (const { imageId } of linked) {
       // Not only other garments: the same photo may be the kept try-on photo.
       if (!(await imageInUse(imageId))) await deleteImage(imageId);

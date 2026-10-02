@@ -44,3 +44,34 @@ export function formatCost(dollars: number | null): string {
   if (cents < 100) return `~${Math.max(1, Math.round(cents))}¢`;
   return `$${dollars.toFixed(2)}`;
 }
+
+/** A kept preview of one set of garments (preview-01), as a screen draws it. */
+export interface LookPreview {
+  imageId: string;
+  /** `/api/images/<id>?v=full` — owned, served with its ownership check. */
+  url: string;
+  /** Labels from TRYON_FILLERS for the slots drawn in. */
+  filled: string[];
+  /** False when it was made from a photo she has since changed. */
+  fromCurrentPhoto: boolean;
+}
+
+/** Everything the control needs before any tap, with no model call. */
+export interface LookPreviewState {
+  preview: LookPreview | null;
+  hasPhoto: boolean;
+  /** "~4¢". */
+  estimate: string;
+  /** False when the server has no Gemini key — the tap would be a 503. */
+  configured: boolean;
+}
+
+/** What POST /api/try-on/preview answers with. */
+export interface PreviewResult extends LookPreview {
+  /** True when the kept one came back and nothing was spent. */
+  cached: boolean;
+  /** 0 when cached. */
+  seconds: number;
+  /** Null when cached, or when the model has no price row. */
+  dollars: number | null;
+}

@@ -4,7 +4,7 @@
  * AND an edit here.
  */
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 export const images = sqliteTable(
   "images",
@@ -166,6 +166,12 @@ export const accounts = sqliteTable("accounts", {
   tryonPhotoId: text("tryon_photo_id").references((): AnySQLiteColumn => images.id, {
     onDelete: "set null",
   }),
+  /**
+   * The kept photo's head-and-hair box (migration 026): JSON
+   * `{ photoId, box: {x,y,w,h} | null }`, fractions of the upright image.
+   * Null until measured. See `lib/ai/face-box.ts`.
+   */
+  tryonFaceBox: text("tryon_face_box"),
 });
 
 /**
@@ -538,4 +544,34 @@ export const suitcasePacked = sqliteTable(
     packedAt: integer("packed_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.suitcaseId, t.itemId] })],
+);
+
+/**
+ * A kept try-on picture of one SET of garments (migration 026). Keyed by
+ * `lookSignature()`, not by outfit, so a stylist look and a saved outfit with
+ * the same pieces share one preview. One per set per account; Regenerate
+ * replaces `imageId`.
+ */
+export const lookPreviews = sqliteTable(
+  "look_previews",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    signature: text("signature").notNull(),
+    imageId: text("image_id")
+      .notNull()
+      .references(() => images.id, { onDelete: "cascade" }),
+    /** The kept photo it was made from; null once that photo has been let go. */
+    personImageId: text("person_image_id").references(() => images.id, { onDelete: "set null" }),
+    model: text("model").notNull(),
+    /** JSON array of TRYON_FILLERS keys drawn in for gaps. */
+    filled: text("filled").notNull().default("[]"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("look_previews_account_signature").on(t.accountId, t.signature),
+    index("look_previews_image").on(t.imageId),
+  ],
 );
