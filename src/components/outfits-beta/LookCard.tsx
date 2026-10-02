@@ -44,12 +44,30 @@ export default function LookCard({
       data-testid="beta-look"
       data-look-id={look.id}
     >
-      <div className="w-[104px] shrink-0">
+      <div className="relative w-[104px] shrink-0">
         <OutfitBoard
           variant="chip"
           className="rounded-xl"
           items={look.pieces.map((p) => ({ itemId: p.itemId, imageId: p.imageId, slot: p.slot, name: p.name }))}
         />
+        {/*
+          The kept "on you" picture (preview-01), a small inset in the
+          collage's corner with its own border so it reads as a separate
+          photo: the pieces stay the hero, and the card gains no column (a
+          third column pushed long names off a 430px screen). No button here —
+          the look opens on a tap, and Preview/Regenerate live there. `chip`
+          is cut for this box when the preview is made.
+        */}
+        {look.previewImageId && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imageUrl(look.previewImageId, "chip")}
+            alt="On you"
+            loading="lazy"
+            className="absolute bottom-1 right-1 h-12 w-9 rounded-md border-2 border-surface bg-sunk object-cover shadow-[0_1px_3px_rgba(0,0,0,0.25)]"
+            data-testid="beta-look-preview"
+          />
+        )}
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col py-1 pr-1">
@@ -111,24 +129,6 @@ export default function LookCard({
         </div>
       </div>
 
-      {/*
-        The kept "on you" picture (preview-01), small and to the side: the
-        pieces stay the hero. No button here — the look opens on a tap, and
-        Preview/Regenerate live there. `chip` is cut for this box when the
-        preview is made (48x64 at 3x).
-      */}
-      {look.previewImageId && (
-        <div className="flex w-12 shrink-0 flex-col items-center gap-1 self-start pt-1" data-testid="beta-look-preview">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imageUrl(look.previewImageId, "chip")}
-            alt="On you"
-            loading="lazy"
-            className="h-16 w-12 rounded-lg border border-edge bg-sunk object-cover"
-          />
-          <span className="text-[11px] leading-none text-muted">On you</span>
-        </div>
-      )}
     </Link>
   );
 }

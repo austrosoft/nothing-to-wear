@@ -491,14 +491,22 @@ try {
   await a.evaluate(async () => fetch("/api/outfits-beta", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: true }) }));
   await a.goto(`${BASE}/outfits/beta`, { waitUntil: "networkidle" });
   const card = a.locator(`[data-testid=beta-look][data-look-id="${lookId}"]`);
-  const cardImg = card.getByTestId("beta-look-preview").locator("img");
+  const cardImg = card.getByTestId("beta-look-preview");
   check("beta: the card shows the small On you picture, the chip rendition", (await cardImg.getAttribute("src").catch(() => null)) === `/api/images/${img2}?v=chip`);
   await cardImg.evaluate((i) => (i.complete ? null : new Promise((r) => (i.onload = r))));
   check("…which exists (cut when the preview was made, never a cutout)", await cardImg.evaluate((i) => i.naturalWidth === 192), `${await cardImg.evaluate((i) => i.naturalWidth)}`);
-  check("…and it is small beside the pieces (48x64)", await cardImg.evaluate((i) => Math.round(i.getBoundingClientRect().width) === 48 && Math.round(i.getBoundingClientRect().height) === 64));
+  check("…a small inset (36x48) inside the collage, not a column of its own", await cardImg.evaluate((i) => {
+    const r = i.getBoundingClientRect();
+    const tile = i.parentElement.getBoundingClientRect();
+    return Math.round(r.width) === 36 && Math.round(r.height) === 48 && r.right <= tile.right && r.bottom <= tile.bottom;
+  }));
+  check("…and every card fits the 430px screen: no sideways scroll, no card past the edge", await a.evaluate(() =>
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+    [...document.querySelectorAll('[data-testid="beta-look"]')].every((c) => c.getBoundingClientRect().right <= window.innerWidth)));
   await shoot(a, "g-beta-cards");
   await Promise.all([a.waitForURL(new RegExp(`/outfits/${lookId}`)), card.click()]);
   await a.getByTestId("look-preview-tile").waitFor({ timeout: 10000 });
+  check("beta: the opened look does not scroll sideways", await a.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   check("beta: opening the look shows the same control, with the picture", (await a.getByTestId("look-preview-tile").locator("img").getAttribute("src")) === `/api/images/${img2}?v=thumb`);
   await shoot(a, "h-beta-opened");
 
