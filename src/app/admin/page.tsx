@@ -9,6 +9,8 @@ import { labelsStatus } from "@/lib/alerts";
 import { stylistSummary } from "@/lib/stylist-events";
 import { switchSummary } from "@/lib/stylist-version";
 import { costSummary, type CostLine } from "@/lib/ai/usage";
+import { activitySummary } from "@/lib/activity";
+import { ActivitySection } from "./ActivitySection";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,6 +96,11 @@ export default async function AdminPage() {
    * Anthropic bill, so a gap means the price table or the logging is wrong.
    */
   const cost = await costSummary();
+  /*
+   * "Activity" — when each account was last here, and per-day counts of what
+   * happened. Counts and times only; see lib/activity.ts for what each means.
+   */
+  const activity = await activitySummary();
   const hhmm = (s: number) =>
     new Date(s * 1000).toLocaleTimeString("en-GB", {
       hour: "2-digit",
@@ -123,6 +130,7 @@ export default async function AdminPage() {
             )}
           </p>
         </div>
+        <ActivitySection summary={activity} />
         <div className="card mt-3 px-3.5 py-3" data-testid="stylist-summary">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Stylist</p>
           <table className="mt-1.5 w-full text-left text-[13px] tabular-nums">

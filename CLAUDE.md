@@ -584,6 +584,21 @@ node testing/admin.mjs   # a non-owner gets 404 from EVERY route, asserted per r
   middleware's 307 to `/login` becomes a 200 and "a non-owner gets 200 from
   /admin" reads as a wide-open console.
 
+  **Activity (`lib/activity.ts`) is counts and times, built from existing
+  tables, no migration.** Per account: last active, and today / 7-day counts
+  of garments added (`items.created_at`), stylist runs (`session.start`),
+  looks saved (`outfits.created_at`, every source) and wears logged
+  (`wears.created_at`, not `worn_on`); below, the same four per UTC day for 14
+  days. Sessions have no last-used column, so "last active" is the latest
+  thing the account DID or a sign-in — it undercounts somebody who only
+  browses. Two things it must NOT count: `items.updated_at` and `model_calls`,
+  which the boot drain writes with nobody there, and migration 020's
+  `switch-default` rows, which stamped every classic account at deploy time.
+
+```bash
+npx tsx testing/admin-activity.mts   # hand-made rows, no server; and no wardrobe text in the render
+```
+
 - **Signup is invite-gated, and the RATE LIMIT is the security, not the code.**
   It was open to anyone who reached the URL: a stranger got a closet and spent
   his Anthropic credits. His call — "let's gate the sign up... invite code is
