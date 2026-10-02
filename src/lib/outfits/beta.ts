@@ -3,7 +3,15 @@
  * loads every active look once (lib/outfits/beta-data.ts, server) and this
  * module narrows them in the browser, so typing never waits on a request.
  */
-import { CATEGORIES, CATEGORY_LABELS, categoryAsksWarmth, type Category, type OutfitSlot } from "@/lib/taxonomy";
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  DEFAULT_WEAR_TYPE,
+  categoryAsksWarmth,
+  type Category,
+  type OutfitSlot,
+  type WearType,
+} from "@/lib/taxonomy";
 import { exactMatch, normalize, resolveBrand, textScore } from "./fuzzy";
 
 export interface BetaPiece {
@@ -14,6 +22,8 @@ export interface BetaPiece {
   /** Where the look puts it — what the flat-lay is laid out by. */
   slot: OutfitSlot;
   warmth: number;
+  /** Work only / Anytime / Not for work — what the "For" filter reads. */
+  wearType?: WearType | null;
   imageId: string | null;
 }
 
@@ -27,6 +37,12 @@ export interface BetaLook {
   pieces: BetaPiece[];
   /** Her wear notes on this look — searchable, never shown on the card. */
   notes: string[];
+  /**
+   * What she asked the stylist for ("something cute for brunch") — the
+   * look's `occasion`. Searchable, because "the one I had for a cute day" is
+   * how she remembers a look. Null on looks built by hand.
+   */
+  asked: string | null;
   suitcaseIds: string[];
 }
 
@@ -47,17 +63,47 @@ export const WORN_LABELS: Record<WornFilter, string> = {
   never: "Never worn",
 };
 
+/**
+ * What a look is FOR, the stylist's own three: Anything · Work · Not work.
+ * Dominik: "Work and then everything else... exclude work, or everything."
+ *
+ * Same rule as the stylist's hard filter, so the two never disagree: a Work
+ * look is one where every piece may go to work (Work only or Anytime); a Not
+ * work look has no Work-only piece. An all-Anytime look is in both.
+ */
+export const FOR_FILTERS = ["any", "work", "not_work"] as const;
+export type ForFilter = (typeof FOR_FILTERS)[number];
+export const FOR_LABELS: Record<ForFilter, string> = {
+  any: "Anything",
+  work: "Work",
+  not_work: "Not work",
+};
+
 export interface BetaFilters {
   brands: string[];
   categories: Category[];
   worn: WornFilter;
   warmth: number[];
+  for: ForFilter;
 }
 
-export const NO_FILTERS: BetaFilters = { brands: [], categories: [], worn: "any", warmth: [] };
+export const NO_FILTERS: BetaFilters = { brands: [], categories: [], worn: "any", warmth: [], for: "any" };
 
 export function filtersActive(f: BetaFilters): boolean {
-  return f.brands.length > 0 || f.categories.length > 0 || f.worn !== "any" || f.warmth.length > 0;
+  return (
+    f.brands.length > 0 || f.categories.length > 0 || f.worn !== "any" || f.warmth.length > 0 || f.for !== "any"
+  );
+}
+
+/** A piece's tag, with the app's default for one that predates the column. */
+const wearOf = (p: BetaPiece): WearType => p.wearType ?? DEFAULT_WEAR_TYPE;
+
+export function lookFits(look: BetaLook, f: ForFilter): boolean {
+  if (f === "any") return true;
+  if (!look.pieces.length) return false;
+  return f === "work"
+    ? look.pieces.every((p) => wearOf(p) !== "non_work")
+    : look.pieces.every((p) => wearOf(p) !== "work");
 }
 
 /**
@@ -105,6 +151,7 @@ const sameBrand = (a: string | null, b: string) => Boolean(a) && normalize(a!) =
 export function passesFilters(look: BetaLook, f: BetaFilters): boolean {
   if (f.brands.length && !look.pieces.some((p) => f.brands.some((b) => sameBrand(p.brand, b)))) return false;
   if (f.categories.length && !look.pieces.some((p) => f.categories.includes(p.category))) return false;
+  if (!lookFits(look, f.for)) return false;
   if (f.worn === "worn" && look.wearCount === 0) return false;
   if (f.worn === "never" && look.wearCount > 0) return false;
   if (f.warmth.length) {
@@ -128,8 +175,8 @@ export interface SearchResult {
 }
 
 /**
- * Search over the outfit's name, its pieces' names and brands, and her wear
- * notes.
+ * Search over the outfit's name, its pieces' names and brands, what she asked
+ * the stylist for, and her wear notes.
  *
  * `exact` is the "search exactly 'zadg'" escape hatch: a literal substring,
  * no brand guess and no typo allowance, for the day the guess is wrong.
@@ -148,7 +195,11 @@ export function searchLooks(
       const matched = look.pieces
         .filter((p) => exactMatch(q, p.name) || (p.brand && exactMatch(q, p.brand)))
         .map((p) => p.itemId);
-      const any = matched.length > 0 || exactMatch(q, look.name) || look.notes.some((n) => exactMatch(q, n));
+      const any =
+        matched.length > 0 ||
+        exactMatch(q, look.name) ||
+        (look.asked !== null && exactMatch(q, look.asked)) ||
+        look.notes.some((n) => exactMatch(q, n));
       if (any) hits.push({ look, score: 1, matched });
     }
     return { hits, brand: null };
@@ -178,6 +229,7 @@ export function searchLooks(
       if (s > 0) matched.push(piece.itemId);
       best = Math.max(best, s);
     }
+    if (look.asked) best = Math.max(best, textScore(q, look.asked));
     for (const note of look.notes) best = Math.max(best, textScore(q, note));
     if (best > 0) hits.push({ look, score: best, matched });
   }

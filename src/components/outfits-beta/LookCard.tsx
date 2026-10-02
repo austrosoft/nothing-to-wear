@@ -18,6 +18,7 @@ export default function LookCard({
   matched = [],
   brand,
   noteHit,
+  askedHit,
 }: {
   look: BetaLook;
   href: string;
@@ -29,6 +30,8 @@ export default function LookCard({
   brand?: string | null;
   /** When only a wear note matched, the note — so the hit is explained. */
   noteHit?: string | null;
+  /** When what she asked the stylist for matched, the request. */
+  askedHit?: string | null;
 }) {
   const hit = look.pieces.find((p) => matched.includes(p.itemId));
   const more = matched.length - (hit ? 1 : 0);
@@ -75,7 +78,12 @@ export default function LookCard({
             </p>
           </div>
         )}
-        {!hit && noteHit && (
+        {!hit && askedHit && (
+          <p className="mt-2 line-clamp-2 text-[12px] italic text-muted" data-testid="beta-match">
+            You asked: “{askedHit}”
+          </p>
+        )}
+        {!hit && !askedHit && noteHit && (
           <p className="mt-2 line-clamp-2 text-[12px] italic text-muted" data-testid="beta-match">
             Your note: “{noteHit}”
           </p>

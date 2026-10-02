@@ -7,6 +7,7 @@ import {
   NO_FILTERS,
   brandsIn,
   WORN_LABELS,
+  FOR_LABELS,
   filtersActive,
   passesFilters,
   searchLooks,
@@ -49,6 +50,7 @@ export default function OutfitsBeta({
     if (exact && query.trim()) params.set("exact", "1");
     for (const b of filters.brands) params.append("brand", b);
     for (const c of filters.categories) params.append("has", c);
+    if (filters.for !== "any") params.set("for", filters.for);
     if (filters.worn !== "any") params.set("worn", filters.worn);
     for (const w of filters.warmth) params.append("warmth", String(w));
     return params.toString();
@@ -71,10 +73,15 @@ export default function OutfitsBeta({
   const searching = query.trim().length > 0;
   const active = filtersActive(filters);
   const activeCount =
-    filters.brands.length + filters.categories.length + (filters.worn !== "any" ? 1 : 0) + filters.warmth.length;
+    filters.brands.length +
+    filters.categories.length +
+    (filters.worn !== "any" ? 1 : 0) +
+    (filters.for !== "any" ? 1 : 0) +
+    filters.warmth.length;
   const heading = searching || active
     ? `${result.hits.length} ${result.hits.length === 1 ? "look" : "looks"}${
-        filters.worn !== "any" ? ` · ${WORN_LABELS[filters.worn].toLowerCase()}` : ""
+        filters.for !== "any" ? ` · ${FOR_LABELS[filters.for].toLowerCase()}` : ""
+      }${filters.worn !== "any" ? ` · ${WORN_LABELS[filters.worn].toLowerCase()}` : ""
       }`
     : "All looks";
 
@@ -205,10 +212,12 @@ export default function OutfitsBeta({
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           {result.hits.map((hit) => {
             const q = query.trim();
-            const noteHit =
-              searching && hit.matched.length === 0 && !(exact ? exactMatch(q, hit.look.name) : textScore(q, hit.look.name) > 0)
-                ? (hit.look.notes.find((n) => (exact ? exactMatch(q, n) : textScore(q, n) > 0)) ?? null)
-                : null;
+            // Nothing visible matched (no piece, not the name): say what did —
+            // her request first, then a wear note — so the hit is explained.
+            const hits = (text: string) => (exact ? exactMatch(q, text) : textScore(q, text) > 0);
+            const unexplained = searching && hit.matched.length === 0 && !hits(hit.look.name);
+            const askedHit = unexplained && hit.look.asked && hits(hit.look.asked) ? hit.look.asked : null;
+            const noteHit = unexplained && !askedHit ? (hit.look.notes.find(hits) ?? null) : null;
             return (
               <LookCard
                 key={hit.look.id}
@@ -218,6 +227,7 @@ export default function OutfitsBeta({
                 matched={searching ? hit.matched : []}
                 brand={result.brand}
                 noteHit={noteHit}
+                askedHit={askedHit}
               />
             );
           })}

@@ -7,7 +7,7 @@ import OutfitsBeta from "@/components/outfits-beta/OutfitsBeta";
 import NewSuitcase from "@/components/outfits-beta/NewSuitcase";
 import { SuitcaseCover } from "@/components/outfits-beta/LookCard";
 import { loadBeta } from "@/lib/outfits/suitcases";
-import { WORN_FILTERS, type BetaFilters, type WornFilter } from "@/lib/outfits/beta";
+import { FOR_FILTERS, WORN_FILTERS, type BetaFilters, type ForFilter, type WornFilter } from "@/lib/outfits/beta";
 import { CATEGORIES, type Category } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -19,10 +19,12 @@ const list = (v: string | string[] | undefined) => (v === undefined ? [] : Array
 /** The URL's filters, validated — anything unrecognised is dropped, not trusted. */
 function filtersFrom(sp: Search): BetaFilters {
   const worn = String(sp.worn ?? "any");
+  const forValue = String(sp.for ?? "any");
   return {
     brands: list(sp.brand).map((b) => b.slice(0, 80)).slice(0, 30),
     categories: list(sp.has).filter((c): c is Category => (CATEGORIES as readonly string[]).includes(c)),
     worn: (WORN_FILTERS as readonly string[]).includes(worn) ? (worn as WornFilter) : "any",
+    for: (FOR_FILTERS as readonly string[]).includes(forValue) ? (forValue as ForFilter) : "any",
     warmth: list(sp.warmth)
       .map(Number)
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= 5),

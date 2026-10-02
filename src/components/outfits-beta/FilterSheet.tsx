@@ -4,6 +4,8 @@ import { useState } from "react";
 import Sheet from "@/components/Sheet";
 import SegmentedChoice from "@/components/SegmentedChoice";
 import {
+  FOR_FILTERS,
+  FOR_LABELS,
   NO_FILTERS,
   WORN_FILTERS,
   WORN_LABELS,
@@ -11,6 +13,7 @@ import {
   categoriesIn,
   type BetaFilters,
   type BetaLook,
+  type ForFilter,
   type WornFilter,
 } from "@/lib/outfits/beta";
 import { WARMTH_SCALE, type Category } from "@/lib/taxonomy";
@@ -89,7 +92,18 @@ export default function FilterSheet({
       }
     >
       <div data-testid="beta-filter-sheet">
-        <p className="label mt-1">Worn</p>
+        {/* First: what a look is for is the filter she reaches for most. */}
+        <p className="label mt-1">For</p>
+        <div className="flex">
+          <SegmentedChoice<ForFilter>
+            label="For"
+            options={FOR_FILTERS.map((f) => ({ value: f, label: FOR_LABELS[f] }))}
+            value={draft.for}
+            onChange={(f) => setDraft((d) => ({ ...d, for: f }))}
+          />
+        </div>
+
+        <p className="label mt-5">Worn</p>
         <div className="flex">
           <SegmentedChoice<WornFilter>
             label="Worn"

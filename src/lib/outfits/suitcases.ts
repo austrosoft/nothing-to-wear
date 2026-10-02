@@ -14,7 +14,7 @@ import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
-import { CATEGORIES, OUTFIT_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
+import { CATEGORIES, OUTFIT_SLOTS, type Category, type OutfitSlot, type WearType } from "@/lib/taxonomy";
 import type { BetaLook, BetaPiece, BetaSuitcase } from "./beta";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -301,6 +301,7 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
             brand: t.items.brand,
             category: t.items.category,
             warmth: t.items.warmth,
+            wearType: t.items.wearType,
             primaryImageId: t.items.primaryImageId,
           })
           .from(t.outfitItems)
@@ -339,6 +340,7 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
       category: asCategory(p.category),
       slot: asSlot(p.slot),
       warmth: p.warmth,
+      wearType: (p.wearType as WearType | null) ?? null,
       imageId: p.primaryImageId ?? firstImage.get(p.itemId) ?? null,
     });
     piecesBy.set(p.outfitId, list);
@@ -366,6 +368,7 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
     createdAt: o.createdAt,
     pieces: piecesBy.get(o.id) ?? [],
     notes: notesBy.get(o.id) ?? [],
+    asked: o.occasion?.trim() || null,
     suitcaseIds: suitcasesBy.get(o.id) ?? [],
   }));
 

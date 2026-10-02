@@ -77,17 +77,17 @@ const LOOKS = [
   {
     id: "a", name: "Olive Silk, Dark Leather", source: "ai", wearCount: 3, lastWornAt: 1, createdAt: 3,
     pieces: [piece("i1", "black wool blazer", "Zadig & Voltaire", "outerwear", 4), piece("i2", "olive silk shirt", "Sézane", "top", 2)],
-    notes: ["sleeves too warm by lunch"], suitcaseIds: [],
+    notes: ["sleeves too warm by lunch"], asked: null, suitcaseIds: [],
   },
   {
     id: "b", name: "Cream Knit, Grey Denim", source: "ai", wearCount: 0, lastWornAt: null, createdAt: 2,
     pieces: [piece("i3", "cream cable knit", "Arket", "top", 4), piece("i4", "grey slim jeans", "Levi's", "bottom", 3)],
-    notes: [], suitcaseIds: [],
+    notes: [], asked: "something cute for a lazy Sunday", suitcaseIds: [],
   },
   {
     id: "c", name: "Tea party", source: "manual", wearCount: 1, lastWornAt: 1, createdAt: 1,
     pieces: [piece("i5", "black silk slip dress", "Zadig & Voltaire", "dress", 1)],
-    notes: [], suitcaseIds: [],
+    notes: [], asked: null, suitcaseIds: [],
   },
 ];
 const z = searchLooks(LOOKS, "zadg");
@@ -99,6 +99,9 @@ check(
 );
 check("…and names the matching pieces", z.hits.find((h) => h.look.id === "a")?.matched.join() === "i1");
 check('search exactly "zadg" finds nothing', searchLooks(LOOKS, "zadg", { exact: true }).hits.length === 0);
+check("what she asked the stylist for is searched", searchLooks(LOOKS, "cute").hits.map((h) => h.look.id).join() === "b");
+check("…with a typo too", searchLooks(LOOKS, "sundy").hits.map((h) => h.look.id).join() === "b");
+check("…and exactly", searchLooks(LOOKS, "lazy sunday", { exact: true }).hits.map((h) => h.look.id).join() === "b");
 check("a wear note is searched", searchLooks(LOOKS, "sleeves").hits.map((h) => h.look.id).join() === "a");
 check("a piece name is searched with a typo", searchLooks(LOOKS, "cabel").hits.map((h) => h.look.id).join() === "b");
 check('"tee" finds no look (no false positive on "Tea party")', searchLooks(LOOKS, "tee").hits.length === 0);
@@ -110,6 +113,22 @@ check(
 );
 check("category filter", LOOKS.filter((l) => passesFilters(l, { ...NO_FILTERS, categories: ["dress"] })).map((l) => l.id).join() === "c");
 check("warmth filter", LOOKS.filter((l) => passesFilters(l, { ...NO_FILTERS, warmth: [1] })).map((l) => l.id).join() === "c");
+{
+  // "For": the stylist's own rule. Work = every piece Work only or Anytime;
+  // Not work = no Work-only piece. An all-Anytime look is in both.
+  const p = (id, wearType) => ({ ...piece(id, id, null, "top", 3), wearType });
+  const L = [
+    { ...LOOKS[0], id: "w", pieces: [p("w1", "work"), p("w2", "anytime")] },
+    { ...LOOKS[0], id: "n", pieces: [p("n1", "non_work"), p("n2", "anytime")] },
+    { ...LOOKS[0], id: "y", pieces: [p("y1", "anytime")] },
+    { ...LOOKS[0], id: "m", pieces: [p("m1", "work"), p("m2", "non_work")] },
+    { ...LOOKS[0], id: "u", pieces: [p("u1", null)] },
+  ];
+  const ids = (f) => L.filter((l) => passesFilters(l, { ...NO_FILTERS, for: f })).map((l) => l.id).join();
+  check("For: Work keeps looks whose every piece may go to work", ids("work") === "w,y", ids("work"));
+  check("For: Not work drops any look with a Work-only piece", ids("not_work") === "n,y,u", ids("not_work"));
+  check("For: Anything keeps all five", ids("any") === "w,n,y,m,u");
+}
 
 /* ---------------------------------------------------------------- *
  * The server half
