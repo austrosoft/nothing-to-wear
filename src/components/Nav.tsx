@@ -77,7 +77,8 @@ export function BottomTabs() {
    * requests, every one of them answered with a 307, before the person had
    * typed anything. Nothing on this screen benefits from any of it.
    */
-  if (pathname === "/login") return null;
+  // Same for the signed-out reset screens (reset-01).
+  if (pathname === "/login" || pathname === "/forgot" || pathname === "/reset") return null;
 
   return (
     <nav

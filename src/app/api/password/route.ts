@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import {
   createSession,
   hashPassword,
+  NewPassword,
   SESSION_COOKIE,
   sessionCookieOptions,
   verifyPassword,
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 const Input = z.object({
   current: z.string().min(1, "Enter your current password").max(200),
-  next: z.string().min(8, "At least 8 characters").max(200),
+  next: NewPassword,
 });
 
 function seeOther(location: string): NextResponse {

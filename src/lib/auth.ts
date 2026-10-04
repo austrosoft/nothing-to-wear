@@ -1,5 +1,6 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
+import { z } from "zod";
 import { eq, lt } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
@@ -48,6 +49,13 @@ export { SESSION_COOKIE, SESSION_DAYS } from "@/lib/session-cookie";
  * next login instead of locking everybody out.
  */
 const SCRYPT_N = 16384;
+
+/**
+ * What a new password must be — one rule for every place one is set
+ * (`/api/password` and the reset link), so the two cannot drift. Signup's
+ * form says the same: "At least 8 characters. Nothing else required."
+ */
+export const NewPassword = z.string().min(8, "At least 8 characters").max(200);
 const SCRYPT_KEYLEN = 64;
 
 export async function hashPassword(password: string): Promise<string> {

@@ -66,7 +66,12 @@ export function inviteMatches(supplied: string): boolean {
  * and the safe reading of "I cannot tell" is "count them together".
  */
 export function guesserKey(req: Request): string {
+  return `invite:${clientAddress(req)}`;
+}
+
+/** The rightmost x-forwarded-for entry, or "local" — see `guesserKey`. */
+export function clientAddress(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for");
   const hops = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
-  return `invite:${hops.at(-1) ?? "local"}`;
+  return hops.at(-1) ?? "local";
 }

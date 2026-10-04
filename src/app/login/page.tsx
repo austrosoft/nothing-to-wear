@@ -66,6 +66,16 @@ export default async function LoginPage({
             enterKeyHint="go"
             required
           />
+          {/*
+            Quiet, and under the field it is about. It opens a sentence, not a
+            form: resets are links the owner makes (reset-01).
+          */}
+          <Link
+            href="/forgot"
+            className="-my-2 flex min-h-11 items-center self-end text-[13px] text-muted active:opacity-60"
+          >
+            Forgot password?
+          </Link>
 
           {error && (
             <p className="text-[13px] text-danger">

@@ -575,3 +575,26 @@ export const lookPreviews = sqliteTable(
     index("look_previews_image").on(t.imageId),
   ],
 );
+
+/**
+ * One-time password reset links (migration 027). The token is hashed, never
+ * stored raw — see lib/password-reset.ts.
+ */
+export const passwordResets = sqliteTable(
+  "password_resets",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    usedAt: integer("used_at"),
+    createdBy: text("created_by", { enum: ["self", "owner"] }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("password_resets_token").on(t.tokenHash),
+    index("password_resets_account").on(t.accountId),
+  ],
+);

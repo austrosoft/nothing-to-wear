@@ -53,7 +53,7 @@ export default function ProgressBar() {
   useEffect(() => {
     // No bar on the login screen: there is no closet to report on yet, and the
     // request would 307 on every tick.
-    if (pathname === "/login") return;
+    if (pathname === "/login" || pathname === "/forgot" || pathname === "/reset") return;
     // And none on the review screen, which is the bar's own destination: its
     // header already says the same count and carries the same Dismiss, and a
     // second row saying it again costs a row of garments.
@@ -105,7 +105,7 @@ export default function ProgressBar() {
     if (progress && progress.reading === 0) router.refresh();
   }, [progress?.reading, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (pathname === "/login" || pathname === "/review") return null;
+  if (pathname === "/login" || pathname === "/forgot" || pathname === "/reset" || pathname === "/review") return null;
   if (!progress) return null;
   const { reading, toReview, failed } = progress;
   if (reading + toReview + failed === 0) return null;

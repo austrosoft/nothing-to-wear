@@ -25,11 +25,12 @@ interface Props {
     state?: string;
     wear?: string;
     select?: string;
+    reset?: string;
   }>;
 }
 
 export default async function ClosetPage({ searchParams }: Props) {
-  const { q, category, state, wear: wearParam, select } = await searchParams;
+  const { q, category, state, wear: wearParam, select, reset } = await searchParams;
   /*
    * What a garment is FOR, as a filter. Select mode rides the same URL so the
    * stylist can link straight into it ("no work shoes yet"). Only the
@@ -122,6 +123,12 @@ export default async function ClosetPage({ searchParams }: Props) {
 
       <Screen>
         <PendingWatcher pending={pending} />
+        {/* Where a reset link lands (reset-01): one line saying it worked. */}
+        {reset === "1" && (
+          <p className="mb-3 text-[13px] text-accent" data-testid="reset-done" role="status">
+            ✓ Password changed. You&apos;re signed in.
+          </p>
+        )}
         {/* A plain GET form: search survives a refresh and needs no JavaScript.
             No submit button — the phone keyboard's Search key does that job, and
             a button here would cost a third of the row. */}

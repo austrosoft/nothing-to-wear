@@ -452,6 +452,8 @@ const routes = [
     "/api/admin/password",
     { accountId: ownerId, password: "stolen-access" },
   ],
+  // reset-01: a link that sets the owner's password is the console's biggest key.
+  ["the reset-link route", "/api/admin/reset-link", { accountId: ownerId }],
 ];
 
 for (const [label, path, body] of routes) {

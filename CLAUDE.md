@@ -505,8 +505,9 @@ front door. See `ACCOUNTS.md` for the plan and the decisions behind it.
   deploy clears it. And if the address was changed recently, they may be
   typing the old one.
 
-  **This is not the forgot-password flow.** That needs a mail sender and is a
-  decision he has not made.
+  **This is not the forgot-password flow.** That is the owner's reset link
+  (reset-01, below); this stays for the case it cannot serve — the owner
+  locked out himself.
 
 ```bash
 node testing/password-reset.mjs   # the refusals, not the happy path
@@ -597,6 +598,43 @@ node testing/admin.mjs   # a non-owner gets 404 from EVERY route, asserted per r
 
 ```bash
 npx tsx testing/admin-activity.mts   # hand-made rows, no server; and no wardrobe text in the render
+```
+
+- **A forgotten password is a ONE-TIME LINK THE OWNER MAKES, and email was
+  deliberately not built** (reset-01). Railway blocks SMTP below Pro, and for
+  ~5 resets a year he chose a link from `/admin` over a mail provider to set
+  up and keep alive. Login's quiet "Forgot password?" opens `/forgot`, which
+  is one sentence — ask the person who invited you — and NO FORM: a form that
+  collects an address and sends nothing is the silent button this app keeps
+  naming.
+
+  - **One tap in the row, shown once.** `POST /api/admin/reset-link`, gated on
+    its own (404 for anyone else, like every admin route), returns the link;
+    the row shows it with Copy and "Works once, for 1 hour." Tinted, never
+    solid — it is not the page's next tap. A reload cannot show it again:
+    the server keeps only a hash.
+  - **`password_resets` (027) stores SHA-256 of a 32-byte token, never the
+    token** — the session-token reasoning. Lookup is equality on the hash,
+    which is what makes it timing-safe. A new link deletes the account's
+    earlier unused ones.
+  - **Single use is ONE UPDATE** (`used_at` set where null and unexpired,
+    `RETURNING`), so two taps cannot both set a password. The password is
+    validated BEFORE the link is spent — a typo must not burn it. Same rule as
+    `/api/password` (`NewPassword` in `auth.ts`), and signup's: 8+, no confirm.
+  - **Every session dies, then the browser using the link gets a fresh one**
+    and lands on `/closet?reset=1`, which says so in one line.
+  - `/reset` checks the link before drawing the form, and expired, used and
+    made-up all get one card: "This link has expired or was already used."
+    `referrer: no-referrer`, because the token is in the URL.
+  - The link's origin is `CLOTHER_PUBLIC_URL`, else `RAILWAY_PUBLIC_DOMAIN`,
+    else the Host — never `req.url` (`0.0.0.0:8080`, see the login route).
+  - If email is ever wanted: the Gmail API over HTTPS with only the
+    `gmail.send` scope works where SMTP does not, and `created_by` already
+    allows `'self'`. Not built because he said not to.
+
+```bash
+node testing/password-reset-flow.mjs           # 404 for a non-owner, once, an hour, sessions die
+node testing/password-reset-flow.mjs --shots   # + coordination/ux/reset-01/
 ```
 
 - **Signup is invite-gated, and the RATE LIMIT is the security, not the code.**

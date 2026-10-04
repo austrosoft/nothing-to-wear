@@ -16,6 +16,10 @@ const OPEN_PATHS = [
   "/api/login",
   "/signup",
   "/api/signup",
+  // reset-01: whoever uses these cannot sign in — that is why they are here.
+  "/forgot",
+  "/reset",
+  "/api/password/reset",
 ];
 
 /** Static assets and icons — no secrets, and gating them breaks the login page. */

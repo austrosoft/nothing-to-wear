@@ -38,6 +38,45 @@ export function AccountRow({
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [nextEmail, setNextEmail] = useState(email ?? "");
   const [nextPassword, setNextPassword] = useState("");
+  /*
+   * The reset link lives ONLY in this state (reset-01). The server keeps a
+   * hash, so a reload cannot show it again — which is the point: a link on
+   * screen is a key, and it should be on screen once.
+   */
+  const [link, setLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function makeLink() {
+    setBusy(true);
+    setSaid(null);
+    setLink(null);
+    setCopied(false);
+    try {
+      const response = await fetch("/api/admin/reset-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: id }),
+      });
+      const payload = await response.json();
+      if (payload.ok) setLink(payload.data.link);
+      else setSaid({ ok: false, text: payload.error ?? `That did not work (${response.status})` });
+    } catch {
+      setSaid({ ok: false, text: "That did not work." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch {
+      // No clipboard (http on a LAN): the link is selectable text, so say so.
+      setSaid({ ok: false, text: "Copy is blocked here — press and hold the link to copy it." });
+    }
+  }
 
   async function send(path: string, body: unknown, done: string) {
     setBusy(true);
@@ -126,6 +165,35 @@ export function AccountRow({
 
       {open && (
         <div className="mt-3 space-y-3 border-t border-edge pt-3">
+          {/*
+            FIRST, because it is the easy path: one tap, copy, send it to
+            them. Tinted, never solid — it is not this page's next tap.
+          */}
+          {link ? (
+            <div className="rounded-xl border border-accent/40 bg-accent/10 p-3" data-testid="reset-link">
+              <p className="break-all font-mono text-[12px] leading-relaxed text-ink select-all">{link}</p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <p className="text-[12px] text-muted">Works once, for 1 hour.</p>
+                <button
+                  type="button"
+                  onClick={copyLink}
+                  className="tap rounded-full border border-accent px-4 text-[14px] font-medium text-accent active:opacity-60"
+                >
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-base w-full border border-accent/40 bg-accent/10 text-accent"
+              disabled={busy}
+              onClick={makeLink}
+            >
+              Make reset link
+            </button>
+          )}
+
           <ShortText
             id={`email-${id}`}
             label="Email"
