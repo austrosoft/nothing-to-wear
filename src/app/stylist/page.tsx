@@ -4,6 +4,9 @@ import { isAIConfigured } from "@/lib/ai/client";
 import { listItems } from "@/lib/items/repo";
 import AlphaHost from "@/components/stylist-alpha/AlphaHost";
 import { estimateSeconds } from "@/lib/ai/stylist-alpha";
+import { MAX_LINK_KEEPS, type KeptPiece } from "@/lib/ai/stylist-alpha-types";
+import { CATEGORY_TO_SLOT, MULTI_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
+import type { Item } from "@/lib/items/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +15,15 @@ export const metadata = {
   description: "Describe a vibe and get outfits from the clothes you already own.",
 };
 
-export default async function StylistPage() {
+export default async function StylistPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ keep?: string | string[] }>;
+}) {
   // Owned only, deliberately: the stylist dresses you from what is in the
   // wardrobe, not from what you archived or put on a wishlist.
   const owned = await listItems({ status: "owned", labelledOnly: true });
+  const keeps = linkKeeps((await searchParams).keep, owned);
 
   /*
    * ONE STYLIST (alpha-13 f). Dominik, 30 Sep: "we can remove this as beta.
@@ -50,6 +58,7 @@ export default async function StylistPage() {
               spreadSeconds: estimateSeconds("spread"),
               roundSeconds: estimateSeconds("round"),
               wearCounts,
+              keeps,
             }}
           />
         ) : (
@@ -58,6 +67,35 @@ export default async function StylistPage() {
       </Screen>
     </>
   );
+}
+
+/**
+ * complete-01: `?keep=a,b` from Mix & match or a garment page. Checked against
+ * THIS account's owned, labelled garments — the same list the stylist draws
+ * from — so a foreign, deleted, archived or unread id is dropped without a
+ * word: there is nothing she could do about it, and saying so would confirm
+ * someone else's id exists. One piece per single slot, first wins, because two
+ * kept tops make every look the code would reject.
+ */
+function linkKeeps(raw: string | string[] | undefined, owned: Item[]): KeptPiece[] {
+  const ids = (Array.isArray(raw) ? raw.join(",") : (raw ?? ""))
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .slice(0, MAX_LINK_KEEPS * 2);
+  const byId = new Map(owned.map((i) => [i.id, i]));
+  const taken = new Set<OutfitSlot>();
+  const keeps: KeptPiece[] = [];
+  for (const id of ids) {
+    const item = byId.get(id);
+    const slot = item ? CATEGORY_TO_SLOT[item.category as Category] : null;
+    if (!item || !slot || keeps.some((k) => k.itemId === id)) continue;
+    if (!MULTI_SLOTS.has(slot) && taken.has(slot)) continue;
+    taken.add(slot);
+    keeps.push({ itemId: item.id, name: item.name, imageId: item.primaryImageId ?? item.imageIds[0] ?? null, slot });
+    if (keeps.length >= MAX_LINK_KEEPS) break;
+  }
+  return keeps;
 }
 
 function EmptyCloset() {

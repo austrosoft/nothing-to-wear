@@ -11,6 +11,8 @@ import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
+  COMPLETE_REQUEST,
+  keepEntry,
   levelLabel,
   NUDGE_LABELS,
   REASONS,
@@ -21,6 +23,7 @@ import {
   type AlphaBoot,
   type AlphaLook,
   type AlphaPiece,
+  type KeptPiece,
   type MemoryEntry,
   type NudgeId,
   type ReasonId,
@@ -96,7 +99,9 @@ export default function AlphaStylist({
   const [feeling, setFeeling] = useState("");
   const [today, setToday] = useState<string[]>([]);
   const [wear, setWear] = useState<WearChoice>("any");
-  const [memory, setMemory] = useState<MemoryEntry[]>([]);
+  /* complete-01: pieces she brought from Mix & match or a garment page open
+     the session as ordinary keeps — the server's keep rule does the rest. */
+  const [memory, setMemory] = useState<MemoryEntry[]>(() => (boot.keeps ?? []).map(keepEntry));
   const [busy, setBusy] = useState<"spread" | "further" | "round" | "save" | null>(null);
   const [spread, setSpread] = useState<AlphaLook[]>([]);
   const [picked, setPicked] = useState<number | null>(null);
@@ -237,9 +242,30 @@ export default function AlphaStylist({
      chip used to reopen the editor, so the only way to drop one was to delete
      the text (Dominik, 30 Sep). Same shape as "Not this, because…". */
   const [todayOthers, setTodayOthers] = useState<string[]>([]);
-  const request = [feeling.trim(), ...today, ...todayOthers].filter(Boolean).join(". ");
+  /* While she rewrites the brief from a result (alpha-13): where to go back to. */
+  const [editing, setEditing] = useState<{
+    returnTo: number;
+    feeling: string;
+    today: string[];
+    todayOthers: string[];
+    wear: WearChoice;
+  } | null>(null);
+  /*
+   * complete-01: the pieces she brought, while each is still kept. With any
+   * of them in place the words are OPTIONAL — the pieces are the brief, and an
+   * empty box asks for COMPLETE_REQUEST. Not while she is rewriting a brief:
+   * submitting that starts a new one, which clears every keep.
+   */
+  const linkKeeps: KeptPiece[] = (boot.keeps ?? []).filter((k) =>
+    memory.some((m) => m.kind === "keep" && m.value === k.itemId),
+  );
+  const typed = [feeling.trim(), ...today, ...todayOthers].filter(Boolean).join(". ");
+  // Once a session has started from the pieces it keeps that brief, even if
+  // she then drops every keep from "So far": a round must always have words.
+  const request =
+    typed || (boot.keeps?.length && !editing && (linkKeeps.length > 0 || historyLength > 0) ? COMPLETE_REQUEST : "");
   /** The brief as the top row shows it: her words, then the filter. */
-  const requestLabel = [[feeling.trim(), ...today, ...todayOthers].filter(Boolean).join(", "), wearSummary(wear)]
+  const requestLabel = [[feeling.trim(), ...today, ...todayOthers].filter(Boolean).join(", ") || request, wearSummary(wear)]
     .filter(Boolean)
     .join(" · ");
 
@@ -402,13 +428,7 @@ export default function AlphaStylist({
    * a new session, history and "So far" cleared. Leaving without submitting
    * puts back exactly what was there, including what she typed meanwhile.
    */
-  const [editing, setEditing] = useState<{
-    returnTo: number;
-    feeling: string;
-    today: string[];
-    todayOthers: string[];
-    wear: WearChoice;
-  } | null>(null);
+  // `editing` is declared up with the request, which reads it (complete-01).
   function editRequest() {
     if (busy || at < 0) return;
     setEditing({ returnTo: at, feeling, today, todayOthers, wear });
@@ -513,12 +533,22 @@ export default function AlphaStylist({
             title={<p className="min-w-0 flex-1 truncate text-[14px] font-medium text-muted">New request</p>}
           />
         )}
+        {!editing && linkKeeps.length > 0 && (
+          <BuildingAround
+            pieces={linkKeeps}
+            disabled={Boolean(busy)}
+            onDrop={(id) => setMemory(memory.filter((m) => !(m.kind === "keep" && m.value === id)))}
+          />
+        )}
         <div>
           <div className="flex items-center justify-between">
             <label className="label mb-0" htmlFor="alpha-feeling">
               How do you want to feel?
+              {!editing && linkKeeps.length > 0 && (
+                <span className="ml-1.5 font-normal normal-case tracking-normal">· optional</span>
+              )}
             </label>
-            {request.trim() && (
+            {typed && (
               <button
                 type="button"
                 data-testid="alpha-clear"
@@ -537,7 +567,7 @@ export default function AlphaStylist({
             id="alpha-feeling"
             rows={2}
             className="field resize-none text-[16px] leading-snug"
-            placeholder="cute but not trying too hard"
+            placeholder={!editing && linkKeeps.length > 0 ? "e.g. dinner out, a bit sharper" : "cute but not trying too hard"}
             value={feeling}
             enterKeyHint="go"
             onChange={(e) => setFeeling(e.target.value)}
@@ -1303,6 +1333,52 @@ function MemoryRow({
           {m.label} <span aria-hidden className="text-muted">×</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * complete-01: the pieces she brought, above the request — "Building around".
+ * Each is a picked chip (outline, never the action's fill) with its photo at
+ * the chip rendition and an × that drops it from the brief. Dropping the last
+ * one makes the words required again; nothing else changes.
+ */
+function BuildingAround({
+  pieces,
+  disabled,
+  onDrop,
+}: {
+  pieces: KeptPiece[];
+  disabled: boolean;
+  onDrop: (itemId: string) => void;
+}) {
+  return (
+    <div data-testid="alpha-building-around">
+      <p className="label">Building around</p>
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        {pieces.map((p) => (
+          <button
+            key={p.itemId}
+            type="button"
+            data-testid="alpha-kept-piece"
+            data-item={p.itemId}
+            disabled={disabled}
+            onClick={() => onDrop(p.itemId)}
+            aria-label={`Drop ${p.name} from this look`}
+            className={`chip max-w-full gap-2 pl-1 pr-3 text-ink active:opacity-70 ${PICKED_CHIP}`}
+          >
+            <span className="size-9 shrink-0 overflow-hidden rounded-full bg-sunk">
+              {p.imageId && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrl(p.imageId, "chip")} alt="" className="size-full object-contain" />
+              )}
+            </span>
+            <span className="min-w-0 truncate text-ink">{p.name}</span>
+            <span aria-hidden className="text-muted">×</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-[13px] text-muted">Every look will include {pieces.length === 1 ? "it" : "these"}.</p>
     </div>
   );
 }

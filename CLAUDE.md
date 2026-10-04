@@ -789,6 +789,37 @@ node testing/work-filter.mjs   # 019 replayed from the file; the three controls 
 node testing/alpha.mjs         # the stylist's half: the prompt per filter, and every round keeps her word
 ```
 
+**"Complete this look" OPENS THE STYLIST; the builder grows no AI of its own**
+(complete-01). His words: *"you add one, two or three pieces, then ask the AI
+how to complete the look. It takes you to the stylist, which shows three ideas,
+same as today. From the closet, picking a garment also gets you there."*
+
+- **One place, one mechanism.** `/stylist?keep=a,b` (`stylistKeepHref`) opens
+  the stylist with those pieces as ordinary `keep` memory entries — the same
+  entry the Keep tap writes, so `pool()`, the KEEP prompt line and
+  `validateOutfits`' `required` do the rest. A second prompt in the builder
+  would be a second stylist, and every lesson above was won on this one.
+- **The page validates the ids against her OWNED, labelled garments** — the
+  list the stylist draws from — and drops anything else without a word: a
+  foreign id is never acknowledged, and an unread piece is not in the
+  catalogue, so keeping it would do nothing. One per single slot, first wins.
+- **Words become optional only while a linked keep is in place**: an empty box
+  asks for `COMPLETE_REQUEST`. Drop every keep (the × on "Building around")
+  and an empty request is not a request again. A new brief still clears the
+  keeps, as it always has.
+- **Builder:** tinted `✦ Complete this look` under the board — hidden on an
+  empty board, greyed with "Every slot is filled. Take a piece out to get
+  ideas." when there is nothing left to add (a dress covers top and bottom).
+  Search your closet stays the one solid action. **Closet:** tinted `✦ Style
+  this piece` under the photo, only for an owned, read garment whose category
+  has a slot.
+- Every slot kept is not a hang: the same set cannot be shown twice, so it
+  answers one look after at most two calls.
+
+```bash
+node testing/complete-look.mjs   # foreign ids dropped, keeps reach the model, the three button states
+```
+
 **There is ONE stylist since 30 Sep, and the switch is history.** Dominik:
 *"we can remove this as beta. This is now the official screen. Remove the beta
 switch... we're ready for this to be prime time now."* (alpha-13 f). Every

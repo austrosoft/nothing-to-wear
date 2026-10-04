@@ -145,6 +145,42 @@ export interface AlphaBoot {
   roundSeconds: number;
   /** What each wear chip admits, for its count. */
   wearCounts: WearCounts;
+  /**
+   * complete-01: pieces she brought with her — from Mix & match's "Complete
+   * this look" or a garment's "Style this piece". Already checked against her
+   * OWNED, labelled garments on the server; they open the stylist as ordinary
+   * keep entries, so every look is built around them.
+   */
+  keeps?: KeptPiece[];
+}
+
+/** A piece the stylist was opened with: enough to draw its chip. */
+export interface KeptPiece {
+  itemId: string;
+  name: string;
+  imageId: string | null;
+  slot: OutfitSlot;
+}
+
+/**
+ * complete-01. The request when she brought pieces and typed nothing: the
+ * pieces ARE the brief. Only ever used while keeps from the link are in
+ * place — an empty request with nothing kept is still not a request.
+ */
+export const COMPLETE_REQUEST = "Complete this look";
+
+/** Most pieces one link can carry; the builder's board is eight slots. */
+export const MAX_LINK_KEEPS = 8;
+
+/** The one way to open the stylist around some pieces: `/stylist?keep=a,b`. */
+export function stylistKeepHref(itemIds: readonly string[]): string {
+  return `/stylist?keep=${itemIds.slice(0, MAX_LINK_KEEPS).map(encodeURIComponent).join(",")}`;
+}
+
+/** The memory entry a kept piece becomes — the same shape the Keep tap writes. */
+export function keepEntry(piece: { itemId: string; name: string }): MemoryEntry {
+  const short = piece.name.length > 28 ? `${piece.name.slice(0, 27).trimEnd()}…` : piece.name;
+  return { kind: "keep", value: piece.itemId, label: `Keep: ${short}` };
 }
 
 /** The same set of garments is the same look, whatever order they came in. */

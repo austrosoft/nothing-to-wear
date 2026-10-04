@@ -7,7 +7,8 @@ import { PageHeader, Screen } from "@/components/PageHeader";
 import { getItem } from "@/lib/items/repo";
 import { currentClosetName } from "@/components/ClosetSwitch";
 import { isAIConfigured } from "@/lib/ai/client";
-import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
+import { CATEGORY_LABELS, CATEGORY_TO_SLOT, type Category } from "@/lib/taxonomy";
+import { stylistKeepHref } from "@/lib/ai/stylist-alpha-types";
 import { closetHref } from "@/lib/closet-return";
 
 export const dynamic = "force-dynamic";
@@ -110,6 +111,26 @@ export default async function ItemPage({
           endorsed={item.reviewedVia === "edited" || item.reviewedVia === "confirmed"}
           aiConfigured={isAIConfigured()}
         />
+
+        {/*
+          complete-01: "from the closet, picking a garment also gets you
+          there" — the stylist, with this piece kept in every look. Tinted:
+          Save changes is this page's one solid action. Only where the stylist
+          could use it: owned (it dresses from the wardrobe, not the wishlist),
+          a category with an outfit slot, and read (an unlabelled piece is not
+          in its catalogue, so the keep would silently do nothing).
+        */}
+        {item.status === "owned" &&
+          item.labelState === "done" &&
+          CATEGORY_TO_SLOT[item.category as Category] && (
+            <Link
+              href={stylistKeepHref([item.id])}
+              data-testid="style-this-piece"
+              className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-4 text-[15px] font-semibold text-accent active:opacity-70"
+            >
+              <span aria-hidden>✦</span> Style this piece
+            </Link>
+          )}
 
         {item.aiGenerated === 1 && (
           <p className="mt-3 rounded-xl bg-sunk px-3.5 py-2.5 text-[13px] leading-snug">

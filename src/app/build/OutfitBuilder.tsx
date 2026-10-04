@@ -15,6 +15,7 @@ import type { Outfit } from "@/lib/outfits/repo";
 import type { BoardItem } from "@/lib/render/types";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { MULTI_SLOTS, OUTFIT_SLOTS, type OutfitSlot } from "@/lib/taxonomy";
+import { stylistKeepHref } from "@/lib/ai/stylist-alpha-types";
 
 /** Just enough of a saved look to offer it as "carry on editing this". */
 export interface RecentLook {
@@ -276,6 +277,8 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
           </p>
         )}
 
+        {!empty && <CompleteLook ids={chosen.map((i) => i.id)} full={boardIsFull(slots)} />}
+
         <div className="mt-3">
           <SlotTray slots={slots} onOpenSlot={openPicker} onRemove={removeFrom} />
         </div>
@@ -455,6 +458,48 @@ function BoardStrip({
       )}
     </div>
   );
+}
+
+/**
+ * complete-01: "you add one, two or three pieces, then ask the AI how to
+ * complete the look". It opens THE stylist with these pieces kept — the
+ * builder grows no prompt of its own. Tinted, never the solid fill: Search
+ * your closet stays this screen's one solid action. Hidden on an empty board
+ * (nothing to build around yet), greyed with the reason when there is no slot
+ * left for the stylist to fill.
+ */
+function CompleteLook({ ids, full }: { ids: string[]; full: boolean }) {
+  const look =
+    "flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-4 text-[15px] font-semibold";
+  if (full) {
+    return (
+      <div className="mt-2.5" data-testid="complete-look-full">
+        <button type="button" disabled aria-describedby="complete-look-why" className={`${look} bg-sunk text-muted`}>
+          <span aria-hidden>✦</span> Complete this look
+        </button>
+        <p id="complete-look-why" className="mt-1.5 text-center text-[13px] text-muted">
+          Every slot is filled. Take a piece out to get ideas.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <Link
+      href={stylistKeepHref(ids)}
+      data-testid="complete-look"
+      className={`${look} mt-2.5 bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent active:opacity-70`}
+    >
+      <span aria-hidden>✦</span> Complete this look
+    </Link>
+  );
+}
+
+/** No slot left for the stylist to add to. A dress covers top and bottom, and
+ *  a top and bottom cover the dress — the same rule the tray dims by. */
+function boardIsFull(slots: SlotFill): boolean {
+  const has = (slot: OutfitSlot) => slots[slot].length > 0;
+  const body = has("dress") || (has("top") && has("bottom"));
+  return body && OUTFIT_SLOTS.filter((s) => !["top", "bottom", "dress"].includes(s)).every(has);
 }
 
 function fillFrom(outfit: Outfit | null): SlotFill {
