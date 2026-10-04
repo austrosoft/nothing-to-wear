@@ -808,8 +808,8 @@ same as today. From the closet, picking a garment also gets you there."*
   and an empty request is not a request again. A new brief still clears the
   keeps, as it always has.
 - **Builder:** tinted `✦ Complete this look` under the board — hidden on an
-  empty board, greyed with "Every slot is filled. Take a piece out to get
-  ideas." when there is nothing left to add (a dress covers top and bottom).
+  empty board, greyed with "This look has every piece it needs. Take one
+  out to get ideas." when there is nothing left to add (a dress covers top and bottom).
   Search your closet stays the one solid action. **Closet:** tinted `✦ Style
   this piece` under the photo, only for an owned, read garment whose category
   has a slot.

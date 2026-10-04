@@ -478,7 +478,7 @@ function CompleteLook({ ids, full }: { ids: string[]; full: boolean }) {
           <span aria-hidden>✦</span> Complete this look
         </button>
         <p id="complete-look-why" className="mt-1.5 text-center text-[13px] text-muted">
-          Every slot is filled. Take a piece out to get ideas.
+          This look has every piece it needs. Take one out to get ideas.
         </p>
       </div>
     );

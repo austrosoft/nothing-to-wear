@@ -338,7 +338,7 @@ try {
   const full = a.getByTestId("complete-look-full");
   await full.waitFor({ state: "visible", timeout: 10000 });
   check("builder: every slot filled — the action is disabled", await full.locator("button").isDisabled());
-  check("…with one line saying why", /Every slot is filled\. Take a piece out to get ideas\./.test(await full.innerText()));
+  check("…with one line saying why", /This look has every piece it needs\. Take one out to get ideas\./.test(await full.innerText()));
   check("…and no link to the stylist", (await a.getByTestId("complete-look").count()) === 0);
   await a.getByText("Hide the board").click().catch(() => {});
   await sleep(300);
