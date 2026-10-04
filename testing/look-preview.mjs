@@ -421,7 +421,7 @@ try {
   const p1 = parts();
   check(
     "the request: text, person, FACE close-up, then the two garments",
-    p1.length === 5 && /Image 2 is a close-up of the SAME person's face and hair/.test(p1[0]?.text ?? "") && /Images 3 to 4 are photos of garments/.test(p1[0]?.text ?? ""),
+    p1.length === 5 && /Image 2 is a close-up crop of that SAME person's face/.test(p1[0]?.text ?? "") && /Images 3 to 4 are photos of garments/.test(p1[0]?.text ?? ""),
     `${p1.length} parts`,
   );
   const personMeta = await sharp(Buffer.from(p1[1]?.inlineData?.data ?? "", "base64")).metadata();
@@ -430,7 +430,7 @@ try {
   check("the face close-up is 768 wide and taller than wide (head and hair)", faceMeta.width === 768 && faceMeta.height > 500, `${faceMeta.width}x${faceMeta.height}`);
   check(
     "the prompt puts identity first and drops held bags",
-    /Identity is the most important thing/.test(p1[0]?.text ?? "") && /Remove any bag or accessory they are holding/.test(p1[0]?.text ?? "") && !/\b(she|her|he|his)\b/i.test(p1[0]?.text ?? ""),
+    /Keep the person exactly as they are/.test(p1[0]?.text ?? "") && /Remove any bag or accessory they are holding/.test(p1[0]?.text ?? "") && !/\b(she|her|he|his)\b/i.test(p1[0]?.text ?? ""),
   );
   const filled = await a.getByTestId("look-preview-filled").innerText();
   check("no shoes in the look: Filled in: white sneakers", filled === "Filled in: white sneakers", filled);

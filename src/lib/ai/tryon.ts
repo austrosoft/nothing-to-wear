@@ -117,8 +117,10 @@ export function buildTryOnPrompt({
   const first = face ? 3 : 2;
   const last = first + garments.length - 1;
   const lines = [
-    "Virtual try-on. Image 1 is a photo of a person." +
-      (face ? " Image 2 is a close-up of the SAME person's face and hair, for reference." : "") +
+    "Virtual try-on. Image 1 is a real photo of a person." +
+      (face
+        ? " Image 2 is a close-up crop of that SAME person's face, taken from image 1. It is a reference for detail only, not a second person and not a second face to add."
+        : "") +
       " " +
       (garments.length
         ? garments.length === 1
@@ -126,10 +128,16 @@ export function buildTryOnPrompt({
           : `Images ${first} to ${last} are photos of garments, one garment per image.`
         : "No garment photos are attached."),
     "",
-    "Make one photorealistic picture of THE SAME PERSON from image 1 wearing these clothes.",
-    "Identity is the most important thing: keep their exact face, facial features, smile, skin tone, hair colour, hair length and hair texture, and body shape. Do not slim, age, beautify, restyle or change their hair." +
-      (face ? " Use image 2 to get the face and hair exactly right." : ""),
-    "Keep their pose and expression.",
+    "Make one picture of THE SAME PERSON from image 1 wearing these clothes. It must look like an ordinary, unretouched photograph of a real person: not an illustration, not a fashion-model shoot, not an AI portrait.",
+    "",
+    "Keep the person exactly as they are in image 1. This matters more than anything else:",
+    "- Body: the same build, weight and proportions. Not slimmer and not heavier — do not widen the face, neck, arms, waist or hips. Keep the head the same size relative to the shoulders.",
+    "- Face: the same face shape, features, skin tone and expression." +
+      (face ? " Check the details against image 2." : "") +
+      " Do not redraw, widen or exaggerate the smile.",
+    "- Anatomy: natural and correct. Exactly one mouth with one set of teeth, two eyes, two ears, two arms, five fingers on each hand.",
+    "- Hair: the same colour, length, texture and parting.",
+    "Do not beautify, age, retouch or restyle them. Keep their pose.",
   ];
   if (garments.length) {
     lines.push("", "Dress them in exactly these garments:");
