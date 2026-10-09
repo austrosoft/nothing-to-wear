@@ -2002,6 +2002,7 @@ node scripts/freshness.mjs http://127.0.0.1:3000   # or https://<host> PASSWORD
   hold an unbounded number of things, its action leads.
 - **No horizontal page scroll.** `.scroll-row` bleeds to the edges on purpose;
   nothing else may.
+  `node testing/no-overflow.mjs` walks every signed-in screen at 430px with long real-world names (a grid item is `min-width: auto`, so one `truncate` in an implicit `grid` column pushed every beta look card 300px off-screen).
 - Type scale: titles 17px, body 13-15px, labels 11px uppercase. Nothing under 11px.
 
 Added to the home screen the app runs standalone (`src/app/manifest.ts`), which

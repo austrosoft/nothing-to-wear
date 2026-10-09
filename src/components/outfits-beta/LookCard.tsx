@@ -41,7 +41,7 @@ export default function LookCard({
   return (
     <Link
       href={href}
-      className="card flex gap-3 p-2 active:opacity-70"
+      className="card flex min-w-0 gap-3 p-2 active:opacity-70"
       data-testid="beta-look"
       data-look-id={look.id}
     >

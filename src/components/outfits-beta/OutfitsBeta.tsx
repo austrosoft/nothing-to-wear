@@ -209,7 +209,7 @@ export default function OutfitsBeta({
           </p>
         </div>
       ) : (
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {result.hits.map((hit) => {
             const q = query.trim();
             // Nothing visible matched (no piece, not the name): say what did —

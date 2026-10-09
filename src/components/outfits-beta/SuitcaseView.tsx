@@ -128,7 +128,7 @@ export default function SuitcaseView({
             >
               Add or remove looks
             </button>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {looks.map((look) => (
                 <LookCard
                   key={look.id}
