@@ -44,7 +44,7 @@ const DIR = "/tmp/clother-outfit-edit";
 const PORT = 3795;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.SHOTS === "1";
-const SHOT_DIR = "coordination/ux/outfit-edit-01";
+const SHOT_DIR = process.env.SHOT_DIR ?? "coordination/ux/outfit-edit-01";
 
 const fails = [];
 let passed = 0;
@@ -243,27 +243,65 @@ try {
   await A.page.goto(`${BASE}/outfits/${aiId}`, { waitUntil: "networkidle" });
   const label = A.page.getByTestId("outfit-source");
   check("the AI look reads ✦ AI created", /✦\s*AI created/.test(await label.innerText().catch(() => "")));
-  check("Edit pieces is on screen", await onScreen(A.page.getByTestId("edit-pieces")));
-  check("Put away for later is on screen", await onScreen(A.page.getByTestId("archive-outfit")));
+  check("Edit pieces is on screen, under the board", await onScreen(A.page.getByTestId("edit-pieces")));
+  // outfit-actions-02: Edit pieces is alone under the board; the other two
+  // are rows at the very END of the page, after the pieces and the wear log.
+  check(
+    "Edit pieces is the only action under the board",
+    await A.page.getByTestId("edit-pieces").evaluate((a) => a.parentElement.querySelectorAll("a, button").length === 1),
+  );
+  check(
+    "Put away and Get rid of are the last thing on the page",
+    await A.page.evaluate(() => {
+      const end = document.querySelector('[data-testid="outfit-actions"]');
+      // Only Screen's build stamp may follow it.
+      const next = end?.nextElementSibling;
+      return Boolean(end) && (!next || (next === end.parentElement.lastElementChild && next.tagName === "P" && !next.nextElementSibling));
+    }),
+  );
+  await A.page.getByTestId("outfit-actions").scrollIntoViewIfNeeded();
+  check("Put away for later is on screen once scrolled to", await onScreen(A.page.getByTestId("archive-outfit")));
   check(
     "the actions use the closet words",
-    (await A.page.getByTestId("archive-outfit").innerText()).trim() === "Put away for later" &&
-      (await A.page.getByTestId("delete-outfit").innerText()).trim() === "Get rid of",
+    (await A.page.getByTestId("archive-outfit-label").innerText()).trim() === "Put away for later" &&
+      (await A.page.getByTestId("delete-outfit-label").innerText()).trim() === "Get rid of",
   );
-  check("Get rid of is on screen", await onScreen(A.page.getByTestId("delete-outfit")));
+  check("Get rid of is on screen once scrolled to", await onScreen(A.page.getByTestId("delete-outfit")));
   check(
-    "Put away says what it means, on screen",
-    (await onScreen(A.page.getByTestId("put-away-means"))) &&
-      /kept with its wear history; bring it back any time/i.test(await A.page.getByTestId("put-away-means").innerText()),
+    "Put away says what it means, in its own row",
+    /^Not right for now\. Keeps its wear history; bring it back any time\.$/.test(
+      (await A.page.getByTestId("put-away-means").innerText()).trim(),
+    ),
+  );
+  check(
+    "Get rid of says what it means, in its own row",
+    (await A.page.getByTestId("get-rid-of-means").innerText()).trim() ===
+      "Deletes the look and its wear history. The clothes stay in your closet.",
+  );
+  check(
+    "the two rows are full width",
+    await A.page.evaluate(() => {
+      const w = (id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect().width;
+      return w("archive-outfit") === w("delete-outfit") && w("delete-outfit") >= 430 - 2 * 16 - 1;
+    }),
   );
   const colours = await A.page.evaluate(() => {
     const c = (id) => getComputedStyle(document.querySelector(`[data-testid="${id}"]`)).color;
     const bg = (id) => getComputedStyle(document.querySelector(`[data-testid="${id}"]`)).backgroundColor;
-    return { del: c("delete-outfit"), away: c("archive-outfit"), delBg: bg("delete-outfit") };
+    return {
+      del: c("delete-outfit-label"),
+      away: c("archive-outfit-label"),
+      delBg: bg("delete-outfit"),
+      awayBg: bg("archive-outfit"),
+    };
   });
   check("Get rid of looks different from Put away (colour)", colours.del !== colours.away, JSON.stringify(colours));
   check("Get rid of is not a solid fill", /rgba\(0, 0, 0, 0\)|transparent/.test(colours.delBg), colours.delBg);
+  check("Put away is not a solid fill", /rgba\(0, 0, 0, 0\)|transparent/.test(colours.awayBg), colours.awayBg);
+  await A.page.evaluate(() => window.scrollTo(0, 0));
   await shoot(A.page, "1-outfit-page");
+  await A.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await shoot(A.page, "1b-outfit-page-end");
 
   await A.page.goto(`${BASE}/outfits/${manualId}`, { waitUntil: "networkidle" });
   check("a manual look shows no source label", (await A.page.getByTestId("outfit-source").count()) === 0);

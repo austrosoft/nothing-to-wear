@@ -874,8 +874,11 @@ inspired" state. The words are his, closet words: **"Put away for later"**
   /outfits. The builder's old `window.confirm` delete now opens the same sheet.
   The kept "on you" picture is keyed by the SET, so it goes only when no other
   outfit of hers holds those pieces.
-- **The actions are chips under the board**, not the header: Edit pieces, Put
-  away for later, Get rid of (apart, at the end, red). None is solid.
+- **Edit pieces is the one chip under the board; Put away for later and Get
+  rid of are two quiet full-width rows at the END of the page** (after the
+  pieces and the wear log), split by a hairline, each with its one-line
+  meaning underneath — Get rid of in red text (outfit-actions-02: three chips
+  plus a wrapped explanation under the look read as clutter). None is solid.
 - **Edit pieces is `/build?outfit=<id>`**, which always PATCHed the same row;
   Back and Save now return to the look's own page, where the change is read.
 - **`ai_inspired` is decided on the SET (`lookSignature`), in the route,

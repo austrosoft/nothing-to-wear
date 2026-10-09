@@ -18,7 +18,7 @@ import { currentAccountId, wearNotesEnabled } from "@/lib/accounts";
 import { lookPreviewState } from "@/lib/ai/tryon";
 import LookPreview from "@/components/LookPreview";
 import WearLog from "./WearLog";
-import { ArchivedBanner, OutfitActions } from "@/components/OutfitArchive";
+import { ArchivedBanner, EditPiecesChip, OutfitEndActions } from "@/components/OutfitArchive";
 import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, OUTFIT_SLOTS } from "@/lib/taxonomy";
 import AddToSuitcase from "@/components/outfits-beta/AddToSuitcase";
@@ -100,10 +100,10 @@ export default async function OutfitPage({
               : { href: "/outfits", label: "Back to outfits" }
         }
         /*
-          No header action since outfit-edit-01. Archive used to sit here; with
-          Edit pieces and Delete beside it, the three became a row of chips
-          under the board (OutfitActions), still above the fold, where Put
-          away can carry the one line that says what it means.
+          No header action since outfit-edit-01. Edit pieces sits under the
+          board; Put away for later and Get rid of are rows at the foot of
+          the page (outfit-actions-02), each with the line saying what it
+          means.
         */
       />
 
@@ -123,7 +123,7 @@ export default async function OutfitPage({
           {worn && <span>{worn}</span>}
         </div>
 
-        <OutfitActions id={outfit.id} archived={Boolean(outfit.archivedAt)} after={fromBeta ?? "/outfits"} />
+        <EditPiecesChip id={outfit.id} />
 
         {/* Suitcases (outfits beta). Not offered on an archived look: it is
             out of every list a suitcase draws from. */}
@@ -196,6 +196,10 @@ export default async function OutfitPage({
           wearNotesOn={wearNotesOn}
           suggestions={suggestions}
         />
+
+        {/* The end of the look's life on this page, at the end of the page:
+            read the look and its history first (outfit-actions-02). */}
+        <OutfitEndActions id={outfit.id} archived={Boolean(outfit.archivedAt)} after={fromBeta ?? "/outfits"} />
       </Screen>
     </>
   );

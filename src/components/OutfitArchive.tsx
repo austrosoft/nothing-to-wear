@@ -298,20 +298,49 @@ export function DeleteOutfitSheet({
 }
 
 /**
- * The outfit page's actions (outfit-edit-01): Edit pieces, Put away for
- * later, Get rid of. Closet words, the owner's choice (9 Oct): "Archive" and
- * "Delete" are filing-cabinet words; you put clothes away and get rid of them.
+ * Edit pieces — the one action that sits under the board (outfit-actions-02).
  *
- * Wrapped chips under the board — the stylist's lesson that a result's
- * actions belong where the eye already is, compact so they do not push the
- * look itself off the screen. None is solid: the page's one solid action is
- * logging a wearing. Delete sits apart at the end of the row in red so it can
- * never be mistaken for Put away, and Put away carries its meaning in one line
- * underneath, because the difference between the two is the whole point.
- *
- * An archived look offers Edit pieces and Delete; its banner carries Bring back.
+ * It used to share a row with Put away and Get rid of, with a wrapped line
+ * under it explaining Put away; the three plus the line read as a cluttered
+ * strip right under the look. Editing is the action you reach for while
+ * looking at the board, so it stays there, alone. The two that END the look's
+ * life on this page moved to the foot of it (OutfitEndActions).
  */
-export function OutfitActions({
+export function EditPiecesChip({ id }: { id: string }) {
+  return (
+    <div className="mt-3">
+      <Link
+        href={`/build?outfit=${encodeURIComponent(id)}`}
+        className="chip tap gap-1.5 text-ink active:opacity-70"
+        data-testid="edit-pieces"
+      >
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+          <path d="m13.5 6.5 4 4" />
+        </svg>
+        Edit pieces
+      </Link>
+    </div>
+  );
+}
+
+/** Get rid of's one line. The difference from Put away IS the wear history. */
+export const GET_RID_OF_MEANS = "Deletes the look and its wear history. The clothes stay in your closet.";
+
+/**
+ * Put away for later and Get rid of, at the END of the outfit page
+ * (outfit-actions-02): two quiet full-width rows split by a hairline, each
+ * with its one-line meaning beneath, so the difference between them is read
+ * before either is tapped. Closet words, the owner's choice (9 Oct):
+ * "Archive" and "Delete" are filing-cabinet words.
+ *
+ * Nothing solid: the page's one solid action is logging a wearing. Get rid of
+ * is red text and opens the in-page confirm sheet; Put away acts at once
+ * (/outfits offers Undo, and Put away brings it back).
+ *
+ * An archived look offers only Get rid of; its banner carries Bring back.
+ */
+export function OutfitEndActions({
   id,
   archived,
   after = "/outfits",
@@ -339,36 +368,27 @@ export function OutfitActions({
     }
   }
 
-  const chip = "chip tap gap-1.5 active:opacity-70";
+  const row = "flex min-h-11 w-full flex-col items-start gap-0.5 py-3 text-left active:opacity-60 disabled:opacity-50";
   return (
-    <div className="mt-3" data-testid="outfit-actions">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link href={`/build?outfit=${encodeURIComponent(id)}`} className={`${chip} text-ink`} data-testid="edit-pieces">
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
-            <path d="m13.5 6.5 4 4" />
-          </svg>
-          Edit pieces
-        </Link>
-        {!archived && (
-          <button type="button" onClick={putAway} disabled={busy} className={`${chip} text-ink disabled:opacity-50`} data-testid="archive-outfit">
-            {busy ? "Putting away…" : "Put away for later"}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="tap ml-auto px-2 text-[14px] font-medium text-danger active:opacity-60"
-          data-testid="delete-outfit"
-        >
-          Get rid of
-        </button>
-      </div>
+    <div className="mt-8 divide-y divide-edge border-y border-edge" data-testid="outfit-actions">
       {!archived && (
-        <p className="mt-1.5 text-[12px] leading-snug text-muted" data-testid="put-away-means">
-          {error ? <span className="text-danger">{error}</span> : <>Put away: {PUT_AWAY_MEANS.charAt(0).toLowerCase() + PUT_AWAY_MEANS.slice(1)}</>}
-        </p>
+        <button type="button" onClick={putAway} disabled={busy} className={row} data-testid="archive-outfit">
+          <span className="text-[15px] font-medium text-ink" data-testid="archive-outfit-label">
+            {busy ? "Putting away…" : "Put away for later"}
+          </span>
+          <span className="text-[12px] leading-snug text-muted" data-testid="put-away-means">
+            {error ? <span className="text-danger">{error}</span> : PUT_AWAY_MEANS}
+          </span>
+        </button>
       )}
+      <button type="button" onClick={() => setConfirming(true)} className={row} data-testid="delete-outfit">
+        <span className="text-[15px] font-medium text-danger" data-testid="delete-outfit-label">
+          Get rid of
+        </span>
+        <span className="text-[12px] leading-snug text-muted" data-testid="get-rid-of-means">
+          {GET_RID_OF_MEANS}
+        </span>
+      </button>
       <DeleteOutfitSheet id={id} open={confirming} onClose={close} />
     </div>
   );

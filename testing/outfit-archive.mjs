@@ -128,6 +128,8 @@ check("logged a wearing with a note", worn.body?.data?.wearCount === 1, `status 
 
 await A.page.goto(`${BASE}/outfits/${outfitId}`, { waitUntil: "networkidle" });
 const archiveButton = A.page.getByTestId("archive-outfit");
+// outfit-actions-02: Put away is a row at the foot of the page, so scroll to it.
+await archiveButton.scrollIntoViewIfNeeded().catch(() => {});
 check("the outfit page shows Archive inside 430x932", await onScreen(archiveButton));
 await shoot(A.page, "1-outfit-archive-action");
 

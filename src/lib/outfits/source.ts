@@ -37,4 +37,4 @@ export function sourceLabel(source: string | null | undefined): string | null {
  * it leads to. Here rather than in the client component so a server page can
  * read it as a string.
  */
-export const PUT_AWAY_MEANS = "Not right for now. Kept with its wear history; bring it back any time.";
+export const PUT_AWAY_MEANS = "Not right for now. Keeps its wear history; bring it back any time.";
