@@ -2,6 +2,7 @@ import Link from "next/link";
 import OutfitBoard from "@/components/OutfitBoard";
 import { imageUrl } from "@/lib/images/url";
 import { lookMeta, type BetaLook } from "@/lib/outfits/beta";
+import { OutfitSourceTag } from "@/components/OutfitMeta";
 
 /**
  * One look in the outfits beta: a small flat-lay with the caption BESIDE it,
@@ -108,15 +109,8 @@ export default function LookCard({
         )}
 
         <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
-          {/* Outlined, not the classic page's solid tag: on this screen the
-              one solid fill is "Style me". */}
-          <span
-            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-              look.source === "ai" ? "border-accent/50 text-accent" : "border-edge bg-sunk text-muted"
-            }`}
-          >
-            {look.source === "ai" ? "AI-styled" : "Hand-made"}
-          </span>
+          {/* outfit-edit-01: AI created / AI inspired, nothing for hers. */}
+          <OutfitSourceTag source={look.source} />
           {tags.map((name) => (
             <span
               key={name}

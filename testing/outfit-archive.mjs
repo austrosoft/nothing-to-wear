@@ -182,7 +182,7 @@ check("GET /api/outfits?archived=1 lists it, and only it", archivedList.length =
 
 await A.page.goto(`${BASE}/outfits`, { waitUntil: "networkidle" });
 const header = A.page.locator("header").first();
-check("the /outfits header says 1 archived", (await header.innerText()).includes("1 archived"));
+check("the /outfits header says 1 put away", (await header.innerText()).includes("1 put away"));
 check(
   "the header links to the archive, inside 430x932",
   await onScreen(A.page.locator('header a[href="/outfits/archive"]')),

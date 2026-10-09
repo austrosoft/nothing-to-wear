@@ -132,3 +132,26 @@ export async function forgetPreviewsWithItem(accountId: string, itemId: string):
   for (const r of rows) if (!(await imageInUse(r.imageId))) await deleteImage(r.imageId);
   return rows.length;
 }
+
+/**
+ * An outfit was deleted: its set's picture goes too, unless another outfit of
+ * hers still holds exactly those pieces (outfit-edit-01). Same picture rule as
+ * everywhere else here — the image file only goes when nothing uses it.
+ */
+export async function forgetPreviewIfUnheld(accountId: string, signature: string): Promise<boolean> {
+  const db = await getDb();
+  const held = await db
+    .select({ outfitId: t.outfitItems.outfitId, itemId: t.outfitItems.itemId })
+    .from(t.outfitItems)
+    .innerJoin(t.outfits, eq(t.outfits.id, t.outfitItems.outfitId))
+    .where(eq(t.outfits.accountId, accountId));
+  const sets = new Map<string, string[]>();
+  for (const r of held) sets.set(r.outfitId, [...(sets.get(r.outfitId) ?? []), r.itemId]);
+  for (const ids of sets.values()) if (previewSignature(ids) === signature) return false;
+
+  const preview = await findPreview(accountId, signature);
+  if (!preview) return false;
+  await db.delete(t.lookPreviews).where(eq(t.lookPreviews.id, preview.id));
+  if (!(await imageInUse(preview.imageId))) await deleteImage(preview.imageId);
+  return true;
+}

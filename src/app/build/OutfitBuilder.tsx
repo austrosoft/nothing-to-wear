@@ -15,7 +15,8 @@ import type { Outfit } from "@/lib/outfits/repo";
 import type { BoardItem } from "@/lib/render/types";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { MULTI_SLOTS, OUTFIT_SLOTS, type OutfitSlot } from "@/lib/taxonomy";
-import { stylistKeepHref } from "@/lib/ai/stylist-alpha-types";
+import { lookSignature, stylistKeepHref } from "@/lib/ai/stylist-alpha-types";
+import { DeleteOutfitSheet } from "@/components/OutfitArchive";
 
 /** Just enough of a saved look to offer it as "carry on editing this". */
 export interface RecentLook {
@@ -63,6 +64,7 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
     slot: null,
   });
   const [saveOpen, setSaveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   // Once there are pieces the board is the point, so it opens with them; the
   // strip stays as the way to fold it away and get the tray back.
   const [boardOpen, setBoardOpen] = useState(true);
@@ -182,6 +184,12 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
       ]);
       setState("saved");
       setSaveOpen(false);
+      // Editing a saved look: its own page is where the change (and any new
+      // description) is read, so that is where Save lands.
+      if (outfit) {
+        router.push(`/outfits/${saved.id}`);
+        router.refresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save this look.");
       setState("error");
@@ -200,18 +208,22 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
     }
   }
 
-  async function discard() {
+  // The in-page confirm (outfit-edit-01), not `window.confirm`: the same
+  // sheet the outfit page uses, saying the wear history goes with it.
+  function discard() {
     if (!outfitId) return;
-    if (!window.confirm("Delete this look? The garments stay in your closet.")) return;
-    try {
-      await send(`/api/outfits/${outfitId}`, "DELETE");
-      router.replace("/build");
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete this look.");
-      setState("error");
-    }
+    setSaveOpen(false);
+    setDeleteOpen(true);
   }
+
+  /*
+   * Editing a look that has a "Why this works" re-describes it on save
+   * (outfit-edit-01) — a model call the save waits for, so the button says
+   * so rather than sitting on "Saving…" for three seconds.
+   */
+  const originalSet = useMemo(() => (outfit ? lookSignature(outfit.pieces) : null), [outfit]);
+  const rewrites =
+    Boolean(outfit?.rationale) && originalSet !== null && lookSignature(chosen.map((i) => ({ itemId: i.id }))) !== originalSet;
 
   const empty = chosen.length === 0;
   const dressClash = slots.dress.length > 0 && (slots.top.length > 0 || slots.bottom.length > 0);
@@ -227,7 +239,13 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
                 wearCount > 0 ? ` · worn ${wearCount}×` : ""
               }`
         }
-        back={outfitId ? { href: "/outfits", label: "Back to outfits" } : undefined}
+        back={
+          outfit
+            ? { href: `/outfits/${outfit.id}`, label: "Back to the look" }
+            : outfitId
+              ? { href: "/outfits", label: "Back to outfits" }
+              : undefined
+        }
         action={
           !empty && (
             <button
@@ -366,7 +384,13 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
           {error && <p className="text-[13px] text-danger">{error}</p>}
 
           <button className="btn-block" disabled={empty || state === "saving"} onClick={save}>
-            {state === "saving" ? "Saving…" : outfitId ? "Save changes" : "Save look"}
+            {state === "saving"
+              ? rewrites
+                ? "Saving · rewriting why it works…"
+                : "Saving…"
+              : outfitId
+                ? "Save changes"
+                : "Save look"}
           </button>
 
           {outfitId && (
@@ -375,12 +399,14 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
                 {wearCount > 0 ? `Worn ${wearCount}×` : "Wore it today"}
               </button>
               <button className="btn-ghost flex-1 text-danger" onClick={discard}>
-                Delete
+                Get rid of
               </button>
             </div>
           )}
         </div>
       </Sheet>
+
+      {outfitId && <DeleteOutfitSheet id={outfitId} open={deleteOpen} onClose={() => setDeleteOpen(false)} />}
     </>
   );
 }

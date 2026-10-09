@@ -18,7 +18,7 @@ import { currentAccountId, wearNotesEnabled } from "@/lib/accounts";
 import { lookPreviewState } from "@/lib/ai/tryon";
 import LookPreview from "@/components/LookPreview";
 import WearLog from "./WearLog";
-import { ArchiveOutfitButton, ArchivedBanner } from "@/components/OutfitArchive";
+import { ArchivedBanner, OutfitActions } from "@/components/OutfitArchive";
 import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, OUTFIT_SLOTS } from "@/lib/taxonomy";
 import AddToSuitcase from "@/components/outfits-beta/AddToSuitcase";
@@ -94,18 +94,17 @@ export default async function OutfitPage({
         // An archived look came from the archive, so back goes there.
         back={
           outfit.archivedAt
-            ? { href: "/outfits/archive", label: "Back to the archive" }
+            ? { href: "/outfits/archive", label: "Back to Put away" }
             : fromBeta
               ? { href: fromBeta, label: "Back" }
               : { href: "/outfits", label: "Back to outfits" }
         }
         /*
-          The header's one action. Archive is reversible and lands on a list
-          with Undo, so it earns the always-visible slot rather than a row
-          under the wear log where nobody would find it. An archived look has
-          no header action: its banner below carries "Bring back".
+          No header action since outfit-edit-01. Archive used to sit here; with
+          Edit pieces and Delete beside it, the three became a row of chips
+          under the board (OutfitActions), still above the fold, where Put
+          away can carry the one line that says what it means.
         */
-        action={outfit.archivedAt ? undefined : <ArchiveOutfitButton id={outfit.id} />}
       />
 
       <Screen>
@@ -123,6 +122,8 @@ export default async function OutfitPage({
           {/* The saved date is the header's subtitle now; one copy is enough. */}
           {worn && <span>{worn}</span>}
         </div>
+
+        <OutfitActions id={outfit.id} archived={Boolean(outfit.archivedAt)} after={fromBeta ?? "/outfits"} />
 
         {/* Suitcases (outfits beta). Not offered on an archived look: it is
             out of every list a suitcase draws from. */}

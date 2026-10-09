@@ -858,6 +858,54 @@ same as today. From the closet, picking a garment also gets you there."*
 node testing/complete-look.mjs   # foreign ids dropped, keeps reach the model, the three button states
 ```
 
+**A saved look can be edited, put away for later, or got rid of — and the
+three never look alike** (outfit-edit-01, 9 Oct). Dominik: outfits needed a
+delete, a clear meaning for the archive, piece editing in place, and an "AI
+inspired" state. The words are his, closet words: **"Put away for later"**
+("Put away" where space is tight; the archive page is titled Put away) and
+**"Get rid of"**. "Archive" and "Delete" are filing-cabinet words.
+
+- **Put away = not right for now.** Out of Outfits and suggestions, wear
+  history kept, back any time — and the screen says so in one line next to
+  the action and on the Put away page, because the difference from getting
+  rid of it IS the wear history. **Get rid of** is red text, behind an
+  in-page sheet ("Get rid of this look? Its wear history goes too. This can't
+  be undone."), cascades pieces, wears and suitcase membership, and lands on
+  /outfits. The builder's old `window.confirm` delete now opens the same sheet.
+  The kept "on you" picture is keyed by the SET, so it goes only when no other
+  outfit of hers holds those pieces.
+- **The actions are chips under the board**, not the header: Edit pieces, Put
+  away for later, Get rid of (apart, at the end, red). None is solid.
+- **Edit pieces is `/build?outfit=<id>`**, which always PATCHed the same row;
+  Back and Save now return to the look's own page, where the change is read.
+- **`ai_inspired` is decided on the SET (`lookSignature`), in the route,
+  against the row as it was.** The builder re-sends every piece on every save,
+  so "pieces present" is not "pieces changed", and a rename or a re-sort is not
+  a different outfit. One way: inspired never goes back to created; manual
+  never becomes AI anything. The label is "✦ AI created" / "✦ AI inspired",
+  tinted — and NOTHING for a look she built: "Hand-made" on every manual card
+  was a marker on the default case.
+- **A piece change re-describes the look, and a failure CLEARS the old
+  sentence.** A "Why this works" about a blazer on a look with no blazer is not
+  stale, it is wrong. `lib/ai/redescribe.ts`: one call on `QUICK_MODEL`, low
+  effort, the stylist's own `NAME_DESCRIPTION` / `WHY_DESCRIPTION` (exported,
+  not copied), metered as `outfit_redescribe`, charged to the stylist budget,
+  run AFTER the edit commits so the save never waits on its success. **The model
+  is handed the new pieces only** — it cannot write "instead of the blazer"
+  about a blazer it never saw, which is cheaper and surer than a rule telling
+  it not to (the shortfall lesson). "You asked" is kept and given as context.
+- **The name is replaced only when the model wrote it: `outfits.name_by`
+  (028).** `'ai'` from the stylist's save, `'her'` the moment a PATCH changes
+  the name, NULL = unknown = kept. Backfilled from evidence — a stylist outfit
+  whose `updated_at` still equals `created_at` has never been edited — the
+  same rule as `PLACEHOLDER_NAME`: a value the app wrote must stay
+  distinguishable from one she gave.
+
+```bash
+node testing/outfit-edit.mjs           # stub Anthropic; same id, the new pieces only, a failure clears
+SHOTS=1 node testing/outfit-edit.mjs   # + coordination/ux/outfit-edit-01/
+```
+
 **There is ONE stylist since 30 Sep, and the switch is history.** Dominik:
 *"we can remove this as beta. This is now the official screen. Remove the beta
 switch... we're ready for this to be prime time now."* (alpha-13 f). Every

@@ -7,6 +7,7 @@ import OutfitsBeta from "@/components/outfits-beta/OutfitsBeta";
 import NewSuitcase from "@/components/outfits-beta/NewSuitcase";
 import { SuitcaseCover } from "@/components/outfits-beta/LookCard";
 import { loadBeta } from "@/lib/outfits/suitcases";
+import { countArchivedOutfits } from "@/lib/outfits/repo";
 import { FOR_FILTERS, WORN_FILTERS, type BetaFilters, type ForFilter, type WornFilter } from "@/lib/outfits/beta";
 import { CATEGORIES, type Category } from "@/lib/taxonomy";
 
@@ -46,15 +47,19 @@ export default async function OutfitsBetaPage({ searchParams }: { searchParams: 
   const { looks, suitcases } = await loadBeta();
   const suitcaseNames = Object.fromEntries(suitcases.map((s) => [s.id, s.name]));
 
+  // The way into Put away, as on the classic page: only while it holds
+  // something. Without it a look put away from the beta had no way back.
+  const putAway = await countArchivedOutfits();
   const subtitle = `${looks.length} ${looks.length === 1 ? "look" : "looks"} · ${suitcases.length} ${
     suitcases.length === 1 ? "suitcase" : "suitcases"
-  }`;
+  }${putAway > 0 ? ` · ${putAway} put away` : ""}`;
 
   return (
     <>
       <PageHeader
         title="Outfits"
         subtitle={subtitle}
+        subtitleHref={putAway > 0 ? "/outfits/archive" : undefined}
         // The switch is the way back to the classic page. On the Suitcases
         // tab the header says "New suitcase" instead; the switch is one tab
         // away, and making a suitcase is the thing that tab is for.

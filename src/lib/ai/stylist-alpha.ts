@@ -326,6 +326,21 @@ const PieceSchema = z.object({
     .describe("Optional short instruction for wearing it — 'sleeves rolled', 'tucked in'. Null when none."),
 });
 
+/*
+ * The `name` and `why` field descriptions, exported because the outfit
+ * re-description (lib/ai/redescribe.ts, outfit-edit-01) writes the same two
+ * fields for an edited look. One copy: the name description is a measured fix
+ * (CLAUDE.md, "the `name` field") and a second copy would drift from it.
+ */
+export const NAME_DESCRIPTION =
+  "Short evocative name for the look, max 5 words. Name it for what the look is MADE of — " +
+  "the materials, colours and textures OF THE PIECES IN THIS OUTFIT. Never name a garment the " +
+  'look does not contain. Never [garment] + [occasion], never a stock phrase. Good: "Burgundy ' +
+  'on Green". Bad: "Easy Elegance", "Wrap Dress Dinner".';
+export const WHY_DESCRIPTION =
+  "ONE short sentence to the wearer on what is interesting about this look — the pairing, not a " +
+  "list of the items.";
+
 function lookSchema(withLevel: boolean) {
   return z.object({
     ...(withLevel
@@ -335,12 +350,7 @@ function lookSchema(withLevel: boolean) {
     // CLAUDE.md, "the `name` field"). Flat names are a description problem.
     name: z
       .string()
-      .describe(
-        "Short evocative name for the look, max 5 words. Name it for what the look is MADE of — " +
-          "the materials, colours and textures OF THE PIECES IN THIS OUTFIT. Never name a garment the " +
-          'look does not contain. Never [garment] + [occasion], never a stock phrase. Good: "Burgundy ' +
-          'on Green". Bad: "Easy Elegance", "Wrap Dress Dinner".',
-      ),
+      .describe(NAME_DESCRIPTION),
     pieces: z.array(PieceSchema).describe("Head to toe. A top and a bottom, or a dress, is required."),
     // alpha-13. Dominik missed classic's deep rationale — "cherry vibes in the
     // middle of the summer, shining through the white… a vision". `why` is
@@ -358,10 +368,7 @@ function lookSchema(withLevel: boolean) {
       ),
     why: z
       .string()
-      .describe(
-        "ONE short sentence to the wearer on what is interesting about this look — the pairing, not a " +
-          "list of the items.",
-      ),
+      .describe(WHY_DESCRIPTION),
     gaveWay: z
       .string()
       .nullable()

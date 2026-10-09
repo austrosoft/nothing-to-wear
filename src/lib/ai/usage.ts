@@ -23,7 +23,9 @@ export type ModelFeature =
   /** The try-on lab route (CLOTHER_TRYON_LAB=1 only): raw experiments. */
   | "tryon_lab"
   /** The try-on face box (preview-01): a cheap Claude vision call, once per kept photo. */
-  | "tryon_face";
+  | "tryon_face"
+  /** Re-describing an outfit after she changed its pieces (outfit-edit-01). */
+  | "outfit_redescribe";
 
 interface UsageLike {
   input_tokens?: number | null;

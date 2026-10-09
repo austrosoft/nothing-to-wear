@@ -1,6 +1,7 @@
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { formatOutfitDate } from "@/components/OutfitMeta";
 import { ArchiveList, type ArchivedLook } from "@/components/OutfitArchive";
+import { PUT_AWAY_MEANS } from "@/lib/outfits/source";
 import { listOutfits } from "@/lib/outfits/repo";
 
 export const dynamic = "force-dynamic";
@@ -27,11 +28,16 @@ export default async function OutfitArchivePage() {
   return (
     <>
       <PageHeader
-        title="Archived"
+        title="Put away"
         subtitle={`${looks.length} ${looks.length === 1 ? "look" : "looks"}`}
         back={{ href: "/outfits", label: "Back to outfits" }}
       />
       <Screen>
+        {/* What this list IS, in one line (outfit-edit-01): put away is not
+            deleted, and delete is not here. */}
+        <p className="mb-3 text-[13px] leading-snug text-muted" data-testid="put-away-means">
+          {PUT_AWAY_MEANS}
+        </p>
         <ArchiveList looks={looks} />
       </Screen>
     </>

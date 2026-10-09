@@ -6,6 +6,7 @@ import { countArchivedOutfits, getOutfit, listOutfits } from "@/lib/outfits/repo
 import { ArchiveUndo } from "@/components/OutfitArchive";
 import BetaSwitch from "@/components/outfits-beta/BetaSwitch";
 import { outfitsBetaEnabled } from "@/lib/accounts";
+import { isAiSource } from "@/lib/outfits/source";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +34,12 @@ export default async function OutfitsPage({ searchParams }: Props) {
   ]);
   const undo = undoable?.archivedAt ? undoable : null;
   const counts = {
-    ai: all.filter((o) => o.source === "ai").length,
-    manual: all.filter((o) => o.source !== "ai").length,
+    // AI created and AI inspired are both the stylist's work (outfit-edit-01).
+    ai: all.filter((o) => isAiSource(o.source)).length,
+    manual: all.filter((o) => !isAiSource(o.source)).length,
   };
   const outfits = active
-    ? all.filter((o) => (active === "ai" ? o.source === "ai" : o.source !== "ai"))
+    ? all.filter((o) => (active === "ai" ? isAiSource(o.source) : !isAiSource(o.source)))
     : all;
 
   return (
@@ -54,7 +56,7 @@ export default async function OutfitsPage({ searchParams }: Props) {
         */
         subtitle={
           archivedCount > 0
-            ? `${all.length} ${all.length === 1 ? "look" : "looks"} · ${archivedCount} archived`
+            ? `${all.length} ${all.length === 1 ? "look" : "looks"} · ${archivedCount} put away`
             : `${all.length} ${all.length === 1 ? "look" : "looks"}`
         }
         subtitleHref={archivedCount > 0 ? "/outfits/archive" : undefined}
@@ -81,7 +83,7 @@ export default async function OutfitsPage({ searchParams }: Props) {
                 <Chip
                   href="/outfits?source=ai"
                   on={active === "ai"}
-                  label="AI-styled"
+                  label="By AI"
                   count={counts.ai}
                 />
                 <Chip
@@ -117,7 +119,7 @@ export default async function OutfitsPage({ searchParams }: Props) {
                 className="card mt-4 flex min-h-11 items-center justify-between px-3.5 py-3 text-[14px] font-medium active:opacity-70"
                 data-testid="archive-entry"
               >
-                <span>Archived outfits</span>
+                <span>Put away</span>
                 <span className="flex items-center gap-1 text-muted">
                   {archivedCount}
                   <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -158,10 +160,10 @@ function AllArchived({ count }: { count: number }) {
     <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
       <p className="text-[15px] font-medium">Nothing in your outfits.</p>
       <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
-        {count === 1 ? "One look is" : `${count} looks are`} in the archive, ready to bring back.
+        {count === 1 ? "One look is" : `${count} looks are`} put away, ready to bring back.
       </p>
       <Link href="/outfits/archive" className="btn-ghost w-full max-w-[17rem]" data-testid="archive-entry">
-        Open the archive
+        See what&apos;s put away
       </Link>
     </div>
   );

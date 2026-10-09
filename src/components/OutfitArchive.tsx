@@ -1,23 +1,32 @@
 "use client";
 
 /**
- * Putting a saved outfit away, and bringing it back.
+ * Putting a saved outfit away, bringing it back — and, since 9 Oct, deleting
+ * it.
  *
- * Dominik: "there's no way to delete a saved outfit... The delete shouldn't be
- * a permanent delete, but maybe into like an archive of past outfits. You can
- * always go to the archive and bring it back."
+ * Dominik, first: "The delete shouldn't be a permanent delete, but maybe into
+ * like an archive of past outfits." Then, 9 Oct (outfit-edit-01): outfits need
+ * a real delete AND a clear meaning for the archive. So there are two, and
+ * they must never look alike:
  *
- * So there is no delete here at all. Archive touches one column
- * (`outfits.archived_at`); the pieces, the wear log and the counters stay, and
- * every control in this file is the same PATCH with `archived` true or false.
+ *   - PUT AWAY (the archive): "not right for now". One column
+ *     (`outfits.archived_at`); the pieces, the wear log and the counters stay,
+ *     it is out of Outfits and suggestions, and it comes back any time. The
+ *     user-facing word is "Put away" everywhere — "Archive" read as a
+ *     filing-cabinet word with no promise about what happens to the history.
+ *   - GET RID OF (delete): gone for good, with its wear history. Red text, behind an
+ *     in-page confirm sheet that says exactly that. Never `window.confirm`,
+ *     never the solid accent.
  *
  * Client-safe on purpose: nothing from `lib/outfits/repo` (it pulls in the
  * database), only `fetch` and the router.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { imageUrl } from "@/lib/images/url";
+import Sheet from "@/components/Sheet";
+import { PUT_AWAY_MEANS } from "@/lib/outfits/source";
 
 /** Six seconds, the same window as the closet's Select-mode Undo. */
 const UNDO_MS = 6000;
@@ -30,48 +39,6 @@ async function setArchived(id: string, archived: boolean): Promise<void> {
   });
   const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
   if (!res.ok || !body?.ok) throw new Error(body?.error ?? "That did not save. Try again.");
-}
-
-/**
- * The header action on an outfit's own page.
- *
- * Accent TEXT, not a filled button: it is the header's one action, it has to
- * read as something you can tap, and the fill is kept for "the next tap" —
- * which on this screen is logging a wearing, not putting the look away. No
- * confirm: it is reversible, and the Undo on the screen it lands on is the
- * safety net a dialog would only duplicate.
- */
-export function ArchiveOutfitButton({ id }: { id: string }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  async function archive() {
-    setBusy(true);
-    setFailed(false);
-    try {
-      await setArchived(id, true);
-      // Back to the list, which says what happened and offers Undo.
-      router.push(`/outfits?archived=${encodeURIComponent(id)}`);
-    } catch {
-      setFailed(true);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={archive}
-      disabled={busy}
-      className="tap flex shrink-0 items-center px-1 text-[15px] font-medium text-accent active:opacity-60 disabled:opacity-50"
-      data-testid="archive-outfit"
-    >
-      {/* The failure sits ON the control — an in-place action's error belongs
-          beside it, and this is the only thing she just touched. */}
-      {failed ? "Try again" : busy ? "Archiving…" : "Archive"}
-    </button>
-  );
 }
 
 /**
@@ -113,7 +80,7 @@ export function ArchiveUndo({ id, name }: { id: string; name: string }) {
       data-testid="archive-undo"
     >
       <p className="min-w-0 truncate text-[13px] font-medium">
-        {error ? <span className="text-danger">{error}</span> : <>Archived “{name}”</>}
+        {error ? <span className="text-danger">{error}</span> : <>Put away “{name}”</>}
       </p>
       <button
         type="button"
@@ -152,9 +119,9 @@ export function ArchivedBanner({ id, since }: { id: string; since: string }) {
   return (
     <div className="card mb-3 flex items-center gap-3 p-3.5" data-testid="archived-banner">
       <div className="min-w-0 flex-1">
-        <p className="text-[14px] font-medium leading-tight">Archived {since}</p>
+        <p className="text-[14px] font-medium leading-tight">Put away {since}</p>
         <p className="mt-0.5 text-[12px] leading-snug text-muted">
-          {error ?? "Not in your outfits list. Its wears and notes are kept."}
+          {error ?? "Not in your outfits or suggestions. Its wear history is kept."}
         </p>
       </div>
       <button type="button" onClick={restore} disabled={busy} className="btn-ghost shrink-0 px-4 text-accent">
@@ -208,8 +175,8 @@ export function ArchiveList({ looks }: { looks: ArchivedLook[] }) {
 
       {looks.length === 0 ? (
         <div className="card px-6 py-10 text-center">
-          <p className="text-[15px] font-medium">Nothing archived.</p>
-          <p className="mt-1 text-[13px] text-muted">Looks you archive wait here until you bring them back.</p>
+          <p className="text-[15px] font-medium">Nothing put away.</p>
+          <p className="mt-1 text-[13px] text-muted">Looks you put away wait here until you bring them back.</p>
         </div>
       ) : (
         <ul className="space-y-2" data-testid="archive-list">
@@ -230,7 +197,9 @@ export function ArchiveList({ looks }: { looks: ArchivedLook[] }) {
                     {error?.id === look.id ? (
                       <span className="text-danger">{error.text}</span>
                     ) : (
-                      `${look.pieces} ${look.pieces === 1 ? "piece" : "pieces"} · archived ${look.since}`
+                      // The page is titled Put away; the row only needs the date, and
+                      // "put away 9 Oct 2026" truncated mid-date at 430px.
+                      `${look.pieces} ${look.pieces === 1 ? "piece" : "pieces"} · ${look.since}`
                     )}
                   </p>
                 </div>
@@ -249,5 +218,158 @@ export function ArchiveList({ looks }: { looks: ArchivedLook[] }) {
         </ul>
       )}
     </>
+  );
+}
+
+async function deleteRequest(id: string): Promise<void> {
+  const res = await fetch(`/api/outfits/${id}`, { method: "DELETE" });
+  const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+  if (!res.ok || !body?.ok) throw new Error(body?.error ?? "That did not go through. Try again.");
+}
+
+/**
+ * "Get rid of this look?" — the in-page confirm, shared by the outfit page and the
+ * builder (which used `window.confirm`, against the house rule). It says what
+ * goes with it, because the difference from Put away IS the wear history.
+ * On success it lands on /outfits.
+ */
+export function DeleteOutfitSheet({
+  id,
+  open,
+  onClose,
+}: {
+  id: string;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteRequest(id);
+      router.replace("/outfits");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not go through. Try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open={open}
+      label="Get rid of this look?"
+      onClose={onClose}
+      head={<h2 className="text-[17px] font-semibold tracking-tight">Get rid of this look?</h2>}
+    >
+      <div className="space-y-3 pt-1" data-testid="delete-sheet">
+        <p className="text-[14px] leading-relaxed text-muted">
+          Its wear history goes too. This can&apos;t be undone. The garments stay in your closet.
+        </p>
+        {error && (
+          <p className="text-[13px] text-danger" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={confirm}
+          disabled={busy}
+          className="btn-ghost w-full border-danger/40 text-danger disabled:opacity-50"
+          data-testid="delete-confirm"
+        >
+          {busy ? "Getting rid of it…" : "Get rid of"}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="tap w-full text-[15px] font-medium text-muted active:opacity-60"
+          data-testid="delete-cancel"
+        >
+          Cancel
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * The outfit page's actions (outfit-edit-01): Edit pieces, Put away for
+ * later, Get rid of. Closet words, the owner's choice (9 Oct): "Archive" and
+ * "Delete" are filing-cabinet words; you put clothes away and get rid of them.
+ *
+ * Wrapped chips under the board — the stylist's lesson that a result's
+ * actions belong where the eye already is, compact so they do not push the
+ * look itself off the screen. None is solid: the page's one solid action is
+ * logging a wearing. Delete sits apart at the end of the row in red so it can
+ * never be mistaken for Put away, and Put away carries its meaning in one line
+ * underneath, because the difference between the two is the whole point.
+ *
+ * An archived look offers Edit pieces and Delete; its banner carries Bring back.
+ */
+export function OutfitActions({
+  id,
+  archived,
+  after = "/outfits",
+}: {
+  id: string;
+  archived: boolean;
+  /** Where Put away lands — the beta when the look was opened from it. */
+  after?: string;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const close = useCallback(() => setConfirming(false), []);
+
+  async function putAway() {
+    setBusy(true);
+    setError(null);
+    try {
+      await setArchived(id, true);
+      router.push(after === "/outfits" ? `/outfits?archived=${encodeURIComponent(id)}` : after);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not save. Try again.");
+      setBusy(false);
+    }
+  }
+
+  const chip = "chip tap gap-1.5 active:opacity-70";
+  return (
+    <div className="mt-3" data-testid="outfit-actions">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`/build?outfit=${encodeURIComponent(id)}`} className={`${chip} text-ink`} data-testid="edit-pieces">
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+            <path d="m13.5 6.5 4 4" />
+          </svg>
+          Edit pieces
+        </Link>
+        {!archived && (
+          <button type="button" onClick={putAway} disabled={busy} className={`${chip} text-ink disabled:opacity-50`} data-testid="archive-outfit">
+            {busy ? "Putting away…" : "Put away for later"}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="tap ml-auto px-2 text-[14px] font-medium text-danger active:opacity-60"
+          data-testid="delete-outfit"
+        >
+          Get rid of
+        </button>
+      </div>
+      {!archived && (
+        <p className="mt-1.5 text-[12px] leading-snug text-muted" data-testid="put-away-means">
+          {error ? <span className="text-danger">{error}</span> : <>Put away: {PUT_AWAY_MEANS.charAt(0).toLowerCase() + PUT_AWAY_MEANS.slice(1)}</>}
+        </p>
+      )}
+      <DeleteOutfitSheet id={id} open={confirming} onClose={close} />
+    </div>
   );
 }

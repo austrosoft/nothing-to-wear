@@ -8,6 +8,7 @@ import type { OutfitSlot } from "@/lib/taxonomy";
 import { getItem, type Item } from "@/lib/items/repo";
 import { DuplicatePieceError, isUniqueConstraintError } from "@/lib/errors";
 import type { BoardItem } from "@/lib/render/types";
+import { forgetPreviewIfUnheld, previewSignature } from "./previews";
 
 export interface OutfitPiece {
   itemId: string;
@@ -98,6 +99,9 @@ export async function createOutfit(input: OutfitInput): Promise<Outfit> {
     rationale: input.rationale ?? null,
     notes: input.notes ?? null,
     source: input.source ?? "manual",
+    // The stylist's name is the stylist's until she changes it (migration
+    // 028). A hand-built look's name is never rewritten, so it records nothing.
+    nameBy: input.source === "ai" ? "ai" : null,
     createdAt: now,
     updatedAt: now,
   });
@@ -183,7 +187,9 @@ export async function listOutfits(limit = 100, scope: OutfitScope = "active"): P
 
 export async function updateOutfit(
   id: string,
-  patch: Partial<Pick<OutfitRow, "name" | "occasion" | "notes" | "rating">> & {
+  patch: Partial<
+    Pick<OutfitRow, "name" | "occasion" | "notes" | "rating" | "rationale" | "source" | "nameBy">
+  > & {
     pieces?: OutfitPiece[];
   },
 ): Promise<Outfit | null> {
@@ -210,14 +216,37 @@ export async function updateOutfit(
   return getOutfit(id);
 }
 
+/**
+ * Deletes an outfit for good (outfit-edit-01). Delete means delete: the
+ * pieces list, every wearing and its note, and suitcase membership all go by
+ * ON DELETE CASCADE (001, 010, 023). The garments stay in the closet.
+ *
+ * Its "on you" picture is keyed by the SET, not the row, and may be another
+ * outfit's too — so it goes only when no other outfit of hers holds the same
+ * pieces. (An unsaved stylist look has no row to check; it can make another.)
+ */
 export async function deleteOutfit(id: string): Promise<boolean> {
   const db = await getDb();
   const accountId = await currentAccountId();
+  const links = await db
+    .select({ itemId: t.outfitItems.itemId })
+    .from(t.outfitItems)
+    .innerJoin(t.outfits, eq(t.outfits.id, t.outfitItems.outfitId))
+    .where(and(eq(t.outfitItems.outfitId, id), eq(t.outfits.accountId, accountId)));
   const rows = await db
     .delete(t.outfits)
     .where(and(eq(t.outfits.id, id), eq(t.outfits.accountId, accountId)))
     .returning();
-  return rows.length > 0;
+  if (!rows.length) return false;
+  if (links.length) {
+    try {
+      await forgetPreviewIfUnheld(accountId, previewSignature(links.map((l) => l.itemId)));
+    } catch (err) {
+      // The outfit is gone either way; a picture left behind is not a failure.
+      console.warn("[outfits] preview cleanup after delete failed:", err instanceof Error ? err.message : err);
+    }
+  }
+  return true;
 }
 
 /**

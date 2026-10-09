@@ -318,7 +318,10 @@ export const outfits = sqliteTable(
     /** Why the stylist chose these pieces. */
     rationale: text("rationale"),
     notes: text("notes"),
+    /** 'manual' | 'ai' | 'ai_inspired' (an AI look whose pieces she changed). */
     source: text("source").notNull().default("manual"),
+    /** Who wrote `name`: 'ai' | 'her' | null (unknown, kept). Migration 028. */
+    nameBy: text("name_by"),
     rating: integer("rating"),
     coverImageId: text("cover_image_id").references(() => images.id, { onDelete: "set null" }),
     wearCount: integer("wear_count").notNull().default(0),

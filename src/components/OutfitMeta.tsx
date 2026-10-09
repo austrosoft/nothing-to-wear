@@ -1,3 +1,5 @@
+import { sourceLabel } from "@/lib/outfits/source";
+
 /**
  * Small shared bits of outfit chrome: who made the look, and when it was last
  * worn. Server-safe and pure, like the board itself.
@@ -19,15 +21,21 @@ export function wearSummary(wearCount: number, lastWornAt: number | null): strin
   return lastWornAt ? `${worn} · last on ${formatOutfitDate(lastWornAt)}` : worn;
 }
 
+/**
+ * "✦ AI created" / "✦ AI inspired", and NOTHING for a look she built
+ * (outfit-edit-01). Tinted, never the solid accent: it is a fact about the
+ * look, not the next tap. "Hand-made" on every manual card was a label on the
+ * default case, which is the marker-that-never-varies problem.
+ */
 export function OutfitSourceTag({ source }: { source: string }) {
-  const ai = source === "ai";
+  const label = sourceLabel(source);
+  if (!label) return null;
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${
-        ai ? "bg-accent text-accent-ink" : "border border-edge bg-sunk text-muted"
-      }`}
+      data-testid="outfit-source"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-2 py-0.5 text-[11px] font-medium text-accent"
     >
-      {ai ? "AI-styled" : "Hand-made"}
+      <span aria-hidden>✦</span> {label}
     </span>
   );
 }
