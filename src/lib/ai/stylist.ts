@@ -5,7 +5,7 @@ import type { BoardItem } from "@/lib/render/types";
 import {
   CATEGORY_TO_SLOT,
   FORMALITY_LABELS,
-  MULTI_SLOTS,
+  slotLimit,
   OUTFIT_SLOTS,
   SEASONS,
   warmthForPrompt,
@@ -568,7 +568,7 @@ export function validateOutfits(
     }
     const pieces: StylistPiece[] = [];
     const usedItems = new Set<string>();
-    const usedSlots = new Set<OutfitSlot>();
+    const slotCount = new Map<OutfitSlot, number>();
 
     for (const piece of proposal.pieces.slice(0, MAX_PIECES)) {
       const item = byId.get(piece.itemId);
@@ -592,15 +592,15 @@ export function validateOutfits(
         );
         continue;
       }
-      if (!MULTI_SLOTS.has(slot) && usedSlots.has(slot)) {
+      if ((slotCount.get(slot) ?? 0) >= slotLimit(slot)) {
         warnings.push(
-          `"${proposal.name}": dropped a second ${slot} (${item.name}).`,
+          `"${proposal.name}": dropped one ${slot} too many (${item.name}).`,
         );
         continue;
       }
 
       usedItems.add(item.id);
-      usedSlots.add(slot);
+      slotCount.set(slot, (slotCount.get(slot) ?? 0) + 1);
       pieces.push({
         itemId: item.id,
         imageId: item.primaryImageId ?? item.imageIds[0] ?? null,
@@ -610,10 +610,10 @@ export function validateOutfits(
       });
     }
 
-    const covered = (slot: OutfitSlot) => usedSlots.has(slot) || Boolean(rules.removedSlots?.has(slot));
+    const covered = (slot: OutfitSlot) => slotCount.has(slot) || Boolean(rules.removedSlots?.has(slot));
     const wearable =
-      usedSlots.has("dress") ||
-      (usedSlots.size > 0 && covered("top") && covered("bottom"));
+      slotCount.has("dress") ||
+      (slotCount.size > 0 && covered("top") && covered("bottom"));
     if (!wearable) {
       /*
        * Names the gap, not the discarded proposal.

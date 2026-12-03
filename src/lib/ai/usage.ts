@@ -25,7 +25,9 @@ export type ModelFeature =
   /** The try-on face box (preview-01): a cheap Claude vision call, once per kept photo. */
   | "tryon_face"
   /** Re-describing an outfit after she changed its pieces (outfit-edit-01). */
-  | "outfit_redescribe";
+  | "outfit_redescribe"
+  /** layer-01: the stylist re-describing a look after she added a piece to it. */
+  | "style_restyle";
 
 interface UsageLike {
   input_tokens?: number | null;

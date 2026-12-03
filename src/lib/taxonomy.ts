@@ -212,6 +212,23 @@ export type OutfitSlot = (typeof OUTFIT_SLOTS)[number];
 
 export const MULTI_SLOTS: ReadonlySet<OutfitSlot> = new Set(["accessory", "jewelry"]);
 
+/**
+ * How many pieces one slot may hold in a saved look (layer-01). Tops LAYER:
+ * "vest over the black ribbed long sleeve" is two tops, and while `top` held
+ * one, the stylist's second top was silently dropped while its styleNote kept
+ * describing it — the try-on then invented a white long sleeve to match the
+ * words. Three is a tee under a shirt under a vest. Every other single slot
+ * stays at one; `MULTI_SLOTS` is unbounded in practice.
+ *
+ * `MULTI_SLOTS` is still what the builder uses to decide whether a pick
+ * replaces or appends — this is the CEILING validation enforces, not a UI rule.
+ */
+export const TOP_LAYERS = 3;
+export function slotLimit(slot: OutfitSlot): number {
+  if (MULTI_SLOTS.has(slot)) return 24;
+  return slot === "top" ? TOP_LAYERS : 1;
+}
+
 /** Which slot a catalogued item naturally fills. */
 export const CATEGORY_TO_SLOT: Record<Category, OutfitSlot | null> = {
   top: "top",

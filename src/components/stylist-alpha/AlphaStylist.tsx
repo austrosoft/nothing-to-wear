@@ -9,7 +9,7 @@ import Thinking, { LONG_STAGES } from "@/components/Thinking";
 import WearFor, { wearSummary } from "@/components/WearFor";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
-import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
+import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, slotLimit, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
 import {
   COMPLETE_REQUEST,
   keepEntry,
@@ -102,7 +102,7 @@ export default function AlphaStylist({
   /* complete-01: pieces she brought from Mix & match or a garment page open
      the session as ordinary keeps — the server's keep rule does the rest. */
   const [memory, setMemory] = useState<MemoryEntry[]>(() => (boot.keeps ?? []).map(keepEntry));
-  const [busy, setBusy] = useState<"spread" | "further" | "round" | "save" | null>(null);
+  const [busy, setBusy] = useState<"spread" | "further" | "round" | "save" | "restyle" | null>(null);
   const [spread, setSpread] = useState<AlphaLook[]>([]);
   const [picked, setPicked] = useState<number | null>(null);
   const [look, setLook] = useState<AlphaLook | null>(null);
@@ -157,7 +157,7 @@ export default function AlphaStylist({
   const [round, setRound] = useState(0);
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "which" | { piece: AlphaPiece } | { add: OutfitSlot }>("none");
+  const [sheet, setSheet] = useState<"none" | "cold" | "new" | "adjust" | "which" | "addAny" | { piece: AlphaPiece } | { add: OutfitSlot }>("none");
   const [saved, setSaved] = useState<{ id: string; seconds: number } | null>(null);
   const [lastMs, setLastMs] = useState<{ spread: number; round: number }>({
     spread: boot.spreadSeconds,
@@ -823,6 +823,9 @@ export default function AlphaStylist({
     const rejected = new Set(memory.filter((m) => m.kind === "reject").map((m) => m.value));
     const kept = new Set(memory.filter((m) => m.kind === "keep").map((m) => m.value));
     const swappedIn = look.pieces.some((p) => yours.includes(p.itemId));
+    /* layer-01: after she ADDED a piece the stylist rewrote the words for this
+       exact set, so they describe what is on screen and stay. */
+    const showWords = !swappedIn || look.styledSig === lookSignature(look.pieces);
     /* "ON YOU" (preview-01): clothes first, then the area to see them on her,
        the same width. A tinted action, never the solid fill, which is Save
        this look's. Keyed by the set: a swap is a different look, with its own
@@ -854,6 +857,57 @@ export default function AlphaStylist({
         return !toStylist && stack.length > 1 ? { ...rest, [last.piece.itemId]: stack.slice(0, -1) } : rest;
       });
       setSheet("none");
+    };
+    /*
+     * ADD ANY PIECE (layer-01). Dominik: "we need a way to add something else,
+     * even if you don't agree with it… and then you need to figure out how to
+     * style it." Her piece goes in as she picked it: tops LAYER up to
+     * `slotLimit`; any other full slot has its piece REPLACED (the sheet says
+     * so before the tap). It becomes a keep, so More like this builds around
+     * it too. Then one quick call rewrites the words for this exact set — her
+     * pieces are never changed by it. A failure keeps her look and says so.
+     */
+    const addPiece = (piece: AlphaPiece, liftNo?: boolean) => {
+      const inSlot = look.pieces.filter((p) => p.slot === piece.slot);
+      const replaced = inSlot.length >= slotLimit(piece.slot) ? inSlot[inSlot.length - 1] : null;
+      const pieces = replaced
+        ? look.pieces.map((p) => (p.itemId === replaced.itemId ? piece : p))
+        : [...look.pieces, piece];
+      const mem = memory.filter(
+        (m) =>
+          !(m.kind === "no_category" && m.value === piece.slot) &&
+          !(liftNo && m.kind === "reject" && m.value === piece.itemId) &&
+          !(replaced && m.kind === "keep" && m.value === replaced.itemId),
+      );
+      const keep = keepEntry(piece);
+      setMemory([...mem.filter((m) => !(m.kind === "keep" && m.value === piece.itemId)), keep]);
+      const added = { ...look, pieces };
+      setLook(added);
+      setYours([...yours.filter((id) => id !== replaced?.itemId), piece.itemId]);
+      if (replaced) setUndo((u) => without(u, replaced.itemId));
+      setSheet("none");
+      setNotice(null);
+      setBusy("restyle");
+      call<Pick<AlphaLook, "name" | "vision" | "why" | "pieces">>({
+        action: "restyle",
+        request,
+        pieces: pieces.map((p) => ({ itemId: p.itemId, slot: p.slot })),
+        session: sess(round),
+      })
+        .then((styled) => {
+          // Her pieces stand; only the words and each piece's note change.
+          const notes = new Map(styled.pieces.map((p) => [p.itemId, p.styleNote]));
+          setLook({
+            ...added,
+            name: styled.name || added.name,
+            vision: styled.vision,
+            why: styled.why,
+            pieces: pieces.map((p) => ({ ...p, styleNote: notes.get(p.itemId) ?? null })),
+            styledSig: lookSignature(pieces),
+          });
+        })
+        .catch(() => setNotice("Added. The stylist couldn't write it up just now, but the look is yours as it is."))
+        .finally(() => setBusy(null));
     };
     const removePiece = (piece: AlphaPiece) => {
       if (look.pieces.length <= 1) return; // never an empty look
@@ -926,7 +980,7 @@ export default function AlphaStylist({
           of hers for the same reason `why` is: it would describe a look that
           is no longer on screen.
         */}
-        {!swappedIn && look.vision && (
+        {showWords && busy !== "restyle" && look.vision && (
           <p className="font-serif text-[16px] italic leading-snug" data-testid="alpha-vision">
             {look.vision}
           </p>
@@ -942,7 +996,7 @@ export default function AlphaStylist({
         {/* Two across is big enough to judge; past four pieces that pushes Love it
             off the screen, so three across. */}
         <div
-          className={`grid gap-2 ${look.pieces.length + removed.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}
+          className={`grid gap-2 ${look.pieces.length + removed.length + 1 > 4 ? "grid-cols-3" : "grid-cols-2"}`}
         >
           {look.pieces.map((p) => (
             <div key={p.itemId}>
@@ -980,6 +1034,25 @@ export default function AlphaStylist({
               </span>
             </button>
           ))}
+          {/* layer-01: any garment of hers, in any slot, even one already
+              filled — "even if it's nonsensical, we should allow it". */}
+          {look.pieces.length < 12 && (
+            <button
+              type="button"
+              data-testid="alpha-add-any"
+              disabled={Boolean(busy)}
+              onClick={() => setSheet("addAny")}
+              className="grid aspect-square place-items-center rounded-xl border-2 border-dashed border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] text-center active:opacity-70"
+            >
+              <span>
+                <span className="block text-[22px] leading-none text-accent" aria-hidden>
+                  +
+                </span>
+                <span className="mt-1 block text-[14px] font-semibold text-accent">Add a piece</span>
+                <span className="block px-2 text-[11px] text-muted">Anything of yours</span>
+              </span>
+            </button>
+          )}
         </div>
         {ON_YOU_AT === "before-why" && onYou}
         {/*
@@ -992,7 +1065,8 @@ export default function AlphaStylist({
         <div className="space-y-4 pt-1">
           {/* After a swap of hers the sentence describes a look that is no
               longer on screen — dropped rather than left stale (alpha-06). */}
-          {!swappedIn && (
+          {busy === "restyle" && <Restyling />}
+          {showWords && busy !== "restyle" && (
             <div data-testid="alpha-why-block">
               <p className="label">Why it works</p>
               <p className="text-[15px] leading-snug" data-testid="alpha-why">
@@ -1005,7 +1079,7 @@ export default function AlphaStylist({
               {look.gaveWay}
             </p>
           )}
-          <HowToWear pieces={look.pieces} />
+          {busy !== "restyle" && <HowToWear pieces={look.pieces} />}
           <p className="text-[12px] text-muted" data-testid="alpha-board-hint">
             Tap any piece to swap it for something of yours.
           </p>
@@ -1082,19 +1156,19 @@ export default function AlphaStylist({
             memory={memory.filter((m) => !(m.kind === "no_category" && m.value === sheet.add))}
             look={look}
             onClose={() => setSheet("none")}
-            onPick={(piece, liftNo) => {
-              // Putting one back LIFTS the constraint: the slot is hers again —
-              // and a piece she had said "Not this" to is her changing her mind.
-              setMemory(
-                memory.filter(
-                  (m) => !(m.kind === "no_category" && m.value === sheet.add) && !(liftNo && m.kind === "reject" && m.value === piece.itemId),
-                ),
-              );
-              setLook({ ...look, pieces: [...look.pieces, piece] });
-              setYours([...yours, piece.itemId]);
-              setSheet("none");
-              void call({ action: "swap", session: sess(round) }).catch(() => {});
-            }}
+            // Putting one back LIFTS the constraint, and the stylist writes
+            // the look up around it (layer-01) — the same path as Add a piece.
+            onPick={(piece, liftNo) => addPiece(piece, liftNo)}
+            onFail={fail}
+          />
+        )}
+        {sheet === "addAny" && (
+          <AddAnySheet
+            wear={wear}
+            memory={memory}
+            look={look}
+            onClose={() => setSheet("none")}
+            onPick={addPiece}
             onFail={fail}
           />
         )}
@@ -1553,6 +1627,168 @@ function AddSheet({
         <SeeAll target={slot} wear={wear} memory={memory} look={look} onPick={onPick} onFail={onFail} />
       </div>
     </Sheet>
+  );
+}
+
+/* --------------------------- 5c · add any piece (layer-01) --------------------------- */
+
+const SLOT_WORD: Record<OutfitSlot, string> = {
+  top: "Top",
+  bottom: "Bottom",
+  dress: "Dress",
+  outerwear: "Outerwear",
+  shoes: "Shoes",
+  bag: "Bag",
+  accessory: "Accessory",
+  jewelry: "Jewellery",
+};
+
+/**
+ * "+ Add a piece": pick a kind (a closed set, so it WRAPS), then any garment
+ * of that kind. Every garment the For filter admits is listed — pieces she
+ * said "Not this" to included, flagged — because this is her overruling the
+ * stylist, which is the point. The line under the kinds says what the tap
+ * will do BEFORE she taps: layer, add, or replace.
+ */
+function AddAnySheet({
+  wear,
+  memory,
+  look,
+  onClose,
+  onPick,
+  onFail,
+}: {
+  wear: WearChoice;
+  memory: MemoryEntry[];
+  look: AlphaLook;
+  onClose: () => void;
+  onPick: (piece: AlphaPiece, liftNo?: boolean) => void;
+  onFail: (err: unknown) => void;
+}) {
+  const [slot, setSlot] = useState<OutfitSlot>("top");
+  const [data, setData] = useState<Partial<Record<OutfitSlot, { pieces: ClosetPiece[]; hiddenByWear: number }>>>({});
+  const failRef = useRef(onFail);
+  const lookIds = look.pieces.map((p) => p.itemId);
+  const bodyRef = useRef({ wear, memory, look: lookIds });
+  useEffect(() => {
+    if (data[slot]) return;
+    let live = true;
+    fetch("/api/stylist-alpha", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "closet", slot, ...bodyRef.current }),
+    })
+      .then(async (r) => {
+        const payload = await r.json().catch(() => null);
+        if (!payload?.ok) throw new AlphaError(`status ${r.status}`);
+        if (live) setData((d) => ({ ...d, [slot]: payload.data }));
+      })
+      .catch((err) => {
+        if (live) failRef.current(err);
+      });
+    return () => {
+      live = false;
+    };
+  }, [slot, data]);
+
+  const inSlot = look.pieces.filter((p) => p.slot === slot);
+  const full = inSlot.length >= slotLimit(slot);
+  const effect = !inSlot.length
+    ? null
+    : full
+      ? `Replaces your ${inSlot[inSlot.length - 1].name}.`
+      : `Layered with your ${inSlot.map((p) => p.name).join(" and ")}.`;
+  const current = data[slot];
+  return (
+    <Sheet
+      open
+      label="Add a piece"
+      onClose={onClose}
+      head={
+        <div>
+          <p className="text-[17px] font-semibold">Add a piece</p>
+          <p className="text-[13px] text-muted">Anything of yours. The stylist will work it in.</p>
+        </div>
+      }
+    >
+      <div data-testid="alpha-add-any-sheet" className="space-y-3">
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Kind of piece">
+          {OUTFIT_SLOTS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={s === slot}
+              data-testid="alpha-add-any-slot"
+              onClick={() => setSlot(s)}
+              className={`min-h-9 rounded-full border px-3 text-[13px] font-medium active:opacity-70 ${
+                s === slot ? PICKED_CHIP : "border-edge text-ink"
+              }`}
+            >
+              {SLOT_WORD[s]}
+            </button>
+          ))}
+        </div>
+        {effect && (
+          <p className="text-[12px] text-muted" data-testid="alpha-add-any-effect">
+            {effect}
+          </p>
+        )}
+        {!current ? (
+          <div className="grid grid-cols-3 gap-2">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="aspect-square animate-pulse rounded-xl bg-sunk motion-reduce:animate-none" />
+            ))}
+          </div>
+        ) : current.pieces.length ? (
+          <div className="grid grid-cols-3 gap-2">
+            {current.pieces.map((p) => (
+              <button
+                key={p.itemId}
+                type="button"
+                data-testid="alpha-add-any-piece"
+                disabled={p.inLook}
+                onClick={() => onPick(p, p.notThis)}
+                className="text-left active:opacity-70 disabled:active:opacity-100"
+              >
+                <Tile piece={p} big dropped={p.inLook} />
+                {p.inLook ? (
+                  <span className="mt-0.5 block text-[11px] font-medium text-muted">In this look</span>
+                ) : p.notThis ? (
+                  <span className="mt-0.5 block text-[11px] font-medium text-muted">You said not this</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[13px] text-muted">No {SLOT_WORD[slot].toLowerCase()} in your closet yet.</p>
+        )}
+        {current && current.hiddenByWear > 0 && (
+          <p className="text-[12px] text-muted">
+            {current.hiddenByWear} hidden by the For: {WEAR_CHOICE_LABELS[wear]} filter
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** The words being rewritten around her piece: replaces them in place, animated. */
+function Restyling() {
+  return (
+    <div className="space-y-2" data-testid="alpha-restyling" aria-live="polite">
+      <p className="label">
+        <span className="mr-1.5 inline-block size-2 animate-ping rounded-full bg-accent motion-reduce:animate-none" aria-hidden />
+        Styling it in
+      </p>
+      {[92, 78, 60].map((w) => (
+        <div
+          key={w}
+          className="h-3.5 animate-pulse rounded bg-sunk motion-reduce:animate-none"
+          style={{ width: `${w}%` }}
+        />
+      ))}
+    </div>
   );
 }
 

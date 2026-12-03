@@ -30,6 +30,8 @@ export const STYLIST_EVENTS = [
   "look.swap",
   /** alpha-07: she took a piece out of the look (its slot stays empty). */
   "look.remove",
+  /** layer-01: she added a piece of her own and the stylist restyled around it. */
+  "look.add",
 ] as const;
 
 /** Where a flip came from: the two switches she can tap, and — never from a

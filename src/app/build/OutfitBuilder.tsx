@@ -14,7 +14,7 @@ import type { Item } from "@/lib/items/repo";
 import type { Outfit } from "@/lib/outfits/repo";
 import type { BoardItem } from "@/lib/render/types";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import { MULTI_SLOTS, OUTFIT_SLOTS, type OutfitSlot } from "@/lib/taxonomy";
+import { MULTI_SLOTS, OUTFIT_SLOTS, slotLimit, type OutfitSlot } from "@/lib/taxonomy";
 import { lookSignature, stylistKeepHref } from "@/lib/ai/stylist-alpha-types";
 import { DeleteOutfitSheet } from "@/components/OutfitArchive";
 
@@ -532,9 +532,10 @@ function fillFrom(outfit: Outfit | null): SlotFill {
   const slots = emptySlots();
   for (const piece of outfit?.pieces ?? []) {
     if (!slots[piece.slot]) continue;
-    slots[piece.slot] = MULTI_SLOTS.has(piece.slot)
-      ? [...slots[piece.slot], piece.item]
-      : [piece.item];
+    // Up to the slot's limit, so a look with layered tops (layer-01) opens
+    // with BOTH — replacing here would drop a piece the moment she edits.
+    slots[piece.slot] =
+      slots[piece.slot].length < slotLimit(piece.slot) ? [...slots[piece.slot], piece.item] : [piece.item];
   }
   return slots;
 }

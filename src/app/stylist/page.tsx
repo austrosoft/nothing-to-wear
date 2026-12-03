@@ -5,7 +5,7 @@ import { listItems } from "@/lib/items/repo";
 import AlphaHost from "@/components/stylist-alpha/AlphaHost";
 import { estimateSeconds } from "@/lib/ai/stylist-alpha";
 import { MAX_LINK_KEEPS, type KeptPiece } from "@/lib/ai/stylist-alpha-types";
-import { CATEGORY_TO_SLOT, MULTI_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
+import { CATEGORY_TO_SLOT, slotLimit, type Category, type OutfitSlot } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
 
 export const dynamic = "force-dynamic";
@@ -84,14 +84,14 @@ function linkKeeps(raw: string | string[] | undefined, owned: Item[]): KeptPiece
     .filter(Boolean)
     .slice(0, MAX_LINK_KEEPS * 2);
   const byId = new Map(owned.map((i) => [i.id, i]));
-  const taken = new Set<OutfitSlot>();
+  const taken = new Map<OutfitSlot, number>();
   const keeps: KeptPiece[] = [];
   for (const id of ids) {
     const item = byId.get(id);
     const slot = item ? CATEGORY_TO_SLOT[item.category as Category] : null;
     if (!item || !slot || keeps.some((k) => k.itemId === id)) continue;
-    if (!MULTI_SLOTS.has(slot) && taken.has(slot)) continue;
-    taken.add(slot);
+    if ((taken.get(slot) ?? 0) >= slotLimit(slot)) continue;
+    taken.set(slot, (taken.get(slot) ?? 0) + 1);
     keeps.push({ itemId: item.id, name: item.name, imageId: item.primaryImageId ?? item.imageIds[0] ?? null, slot });
     if (keeps.length >= MAX_LINK_KEEPS) break;
   }

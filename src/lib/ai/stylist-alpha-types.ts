@@ -123,6 +123,13 @@ export interface AlphaLook {
   verifiedFamiliar: boolean;
   /** Up to four, each one the closet can satisfy. */
   nudges: NudgeId[];
+  /**
+   * layer-01: the set the words (name, vision, why, styleNotes) were last
+   * written for, when the stylist restyled around a piece she added. The
+   * words are shown after one of her changes only while this still matches
+   * the pieces on screen.
+   */
+  styledSig?: string;
 }
 
 export interface AlphaAnswer {

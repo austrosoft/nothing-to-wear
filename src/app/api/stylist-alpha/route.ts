@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ok, fail, handleError } from "@/lib/api";
 import { currentAccountId } from "@/lib/accounts";
 import { spendModelCall } from "@/lib/ai/budget";
-import { alphaSuggest, slotCloset, swapCandidates } from "@/lib/ai/stylist-alpha";
+import { alphaSuggest, restyleLook, slotCloset, swapCandidates } from "@/lib/ai/stylist-alpha";
 import {
   NUDGES,
   REASONS,
@@ -79,6 +79,16 @@ const Body = z.discriminatedUnion("action", [
     session: StylistSessionSchema.optional(),
   }),
   z.object({ action: z.literal("swap"), session: StylistSessionSchema.optional() }),
+  /* layer-01: she added a piece — write the look's words around HER set. */
+  z.object({
+    action: z.literal("restyle"),
+    request: z.string().trim().min(1).max(500),
+    pieces: z
+      .array(z.object({ itemId: Id, slot: z.enum([...OUTFIT_SLOTS]) }))
+      .min(1)
+      .max(12),
+    session: StylistSessionSchema.optional(),
+  }),
   z.object({
     action: z.literal("closet"),
     wear: Wear,
@@ -140,6 +150,17 @@ export async function POST(request: Request) {
       });
       await recordStylistEvent(accountId, session, "round.shown", { looks: answer.looks.length });
       return ok(answer);
+    }
+
+    if (body.action === "restyle") {
+      const accountId = await currentAccountId();
+      spendModelCall(accountId, "stylist");
+      await recordStylistEvent(
+        accountId,
+        body.session ? { ...body.session, version: "alpha" } : undefined,
+        "look.add",
+      );
+      return ok(await restyleLook(body));
     }
 
     if (body.action === "closet") {

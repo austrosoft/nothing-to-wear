@@ -3,7 +3,7 @@
  * `route.ts` as a handler, so this is just a module both handlers import.
  */
 import { z } from "zod";
-import { MULTI_SLOTS, OUTFIT_SLOTS, type OutfitSlot } from "@/lib/taxonomy";
+import { OUTFIT_SLOTS, slotLimit, type OutfitSlot } from "@/lib/taxonomy";
 
 export const PieceSchema = z.object({
   itemId: z.string().min(1).max(40),
@@ -38,10 +38,10 @@ const PiecesSchema = z
     }
 
     for (const [slot, count] of perSlot) {
-      if (count > 1 && !MULTI_SLOTS.has(slot)) {
+      if (count > slotLimit(slot)) {
         ctx.addIssue({
           code: "custom",
-          message: `the ${slot} slot holds one piece, got ${count}`,
+          message: `the ${slot} slot holds ${slotLimit(slot)}, got ${count}`,
         });
       }
     }

@@ -323,7 +323,10 @@ const PieceSchema = z.object({
   styleNote: z
     .string()
     .nullable()
-    .describe("Optional short instruction for wearing it — 'sleeves rolled', 'tucked in'. Null when none."),
+    .describe(
+      "Optional short instruction for wearing it — 'sleeves rolled', 'tucked in', 'over the striped tee'. " +
+        "May name only garments that are pieces of THIS look. Null when none.",
+    ),
 });
 
 /*
@@ -410,7 +413,8 @@ Some lines end with her note: "…" — the owner's own words about that garment
 Rules:
 - Every itemId must be copied character for character from a catalogue line. Only the clothes in the catalogue exist; never suggest buying anything.
 - A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when they earn their place. Outerwear is for warmth, weather, or a formality the request asked for — never just to make a look feel finished.
-- One piece per slot, except accessory and jewelry. A piece's slot follows its category. Each garment at most once in a look.
+- One piece per slot, except: tops LAYER (up to three — a tee under a shirt, a vest or cardigan over a long sleeve), and accessory and jewelry may repeat. A piece's slot follows its category. Each garment at most once in a look.
+- Every garment you mention anywhere — in a styleNote, the name, why or vision — must be one of the look's pieces. If a layer is worth wearing underneath, put it IN the pieces.
 - When the request is about temperature, sort on the warmth numbers: the warmest pieces in the catalogue are the answer for cold. Never leave a warmer garment unused and then say in shortfall that the closet is not warm enough.
 
 A SPREAD is three looks at three levels of risk. The levels describe the LOOK, not their history — you are not shown what they usually wear, so never say a look is familiar to them or what they "usually" do (the app checks their saved outfits itself):
@@ -559,6 +563,14 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
       );
       const outfit = outfits[0];
       if (!outfit) continue;
+      /*
+       * A look that lost a piece in validation is REJECTED WHOLE (layer-01).
+       * Its name, why and styleNotes were written about the piece that was
+       * dropped — "over the black ribbed long sleeve" on a look with no long
+       * sleeve, which the try-on then invented. Same rule as a forbidden
+       * piece: a look missing a piece is not the look that was described.
+       */
+      if (outfit.pieces.length < proposal.pieces.length) continue;
       const ids = new Set(outfit.pieces.map((p) => p.itemId));
       if (keepIds.some((k) => !ids.has(k))) continue; // a keep that went missing
       if (ask.kind === "round" && ask.anchor?.length) {
@@ -630,4 +642,103 @@ export async function alphaSuggest(ask: AlphaAsk): Promise<AlphaAnswer> {
       .map((i) => serialiseItem(i, chars))
       .join("\n")}${serialiseWearNotes(notes)}${serialiseMemory(ask.memory, byId)}${base}${avoid}\n\nHow they want to feel: "${ask.request}"${direction}`;
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * Restyle — she added a piece; the stylist writes around HER set
+ * ------------------------------------------------------------------ */
+
+/**
+ * layer-01. Dominik: "we need a way to add something else, even if you don't
+ * agree with it… and then you need to figure out how to style it." She adds
+ * any garment of hers to a look; the pieces are now HERS and stay exactly as
+ * they are. This writes the words around them — name, vision, why, and a
+ * styleNote per piece — so How to wear it describes the look on screen.
+ *
+ * Like redescribe.ts, the model is handed THESE pieces only: it never learns
+ * what the look was before, so it has no "instead of" to write. And a note
+ * for an id that is not in the set is dropped, not shown.
+ */
+const RESTYLE_TOKENS = 900;
+
+const RestyleSchema = z.object({
+  name: z.string().describe(NAME_DESCRIPTION),
+  vision: z
+    .string()
+    .describe(
+      "ONE short evocative sentence, to the wearer, that paints wearing THIS look, built from the colours, " +
+        "materials and textures of these pieces. Never name a garment that is not listed.",
+    ),
+  why: z.string().describe(WHY_DESCRIPTION),
+  notes: z
+    .array(
+      z.object({
+        itemId: z.string().describe("A listed garment's id, copied exactly."),
+        styleNote: z
+          .string()
+          .nullable()
+          .describe(
+            "Short instruction for wearing it in THIS look — 'tucked in', 'under the vest, cuffs showing'. " +
+              "Name only listed garments. Null when none.",
+          ),
+      }),
+    )
+    .describe("How to wear it: one entry per garment that needs a word, layering order first."),
+});
+
+const RESTYLE_SYSTEM =
+  "You are the stylist in a personal wardrobe app. The wearer has put this outfit together themselves, " +
+  "from their own closet, and it is final — every piece listed stays. Your job is to make it work: say how " +
+  "to wear each piece together (what goes over or under what, tucks, rolls, how the layers sit) and why the " +
+  "look works. Even an unusual combination gets a real answer, never a refusal or a warning. Write ONLY about " +
+  "the listed garments. Each line reads: id | name | category | fit | colours | formality | warmth | seasons | " +
+  "description, sometimes ending with the owner's own note.";
+
+export async function restyleLook(input: {
+  request: string;
+  pieces: { itemId: string; slot: OutfitSlot }[];
+}): Promise<Pick<AlphaLook, "name" | "vision" | "why" | "pieces">> {
+  const owned = await listItems({ status: "owned", limit: 2000, labelledOnly: false });
+  const byId = new Map(owned.map((i) => [i.id, i]));
+  // The slot is read off the garment, never trusted from the client.
+  const items = input.pieces
+    .map((p) => {
+      const item = byId.get(p.itemId);
+      const slot = item ? CATEGORY_TO_SLOT[item.category as Category] : null;
+      return item && slot ? { p: { itemId: p.itemId, slot }, item } : null;
+    })
+    .filter((x) => x !== null);
+  if (!items.length) throw new Error("None of those pieces are in this closet");
+
+  const profile = await styleProfile();
+  const chars = descriptionAllowance(items.length);
+  const text = [
+    serialiseProfile(profile).trim() || null,
+    `They asked for: "${input.request}"`,
+    `The outfit:\n${items.map(({ p, item }) => `${serialiseItem(item, chars)} | worn as ${p.slot}`).join("\n")}`,
+    "Style this exact outfit.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const started = Date.now();
+  const response = await metered(await currentAccountId(), "style_restyle", QUICK_MODEL, () =>
+    getClient().messages.parse({
+      model: QUICK_MODEL,
+      max_tokens: RESTYLE_TOKENS,
+      system: RESTYLE_SYSTEM,
+      output_config: { effort: EFFORT, format: zodOutputFormat(RestyleSchema) },
+      messages: [{ role: "user", content: [{ type: "text", text }] }],
+    }),
+  );
+  const parsed = response.parsed_output;
+  if (!parsed?.why?.trim()) throw new Error("The stylist returned nothing usable");
+  const notes = new Map(parsed.notes.map((n) => [n.itemId, n.styleNote?.trim() || null]));
+  console.warn(`[alpha] restyle pieces=${items.length} notes=${notes.size} ms=${Date.now() - started}`);
+  return {
+    name: parsed.name.trim().slice(0, 120),
+    vision: parsed.vision.trim(),
+    why: parsed.why.trim(),
+    pieces: items.map(({ p, item }) => toPiece(item, p.slot, notes.get(p.itemId) ?? null)),
+  };
 }
