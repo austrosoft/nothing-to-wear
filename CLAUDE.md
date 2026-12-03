@@ -827,6 +827,30 @@ node testing/work-filter.mjs   # 019 replayed from the file; the three controls 
 node testing/alpha.mjs         # the stylist's half: the prompt per filter, and every round keeps her word
 ```
 
+**Tops LAYER, and a look that loses a piece is never shown** (layer-01).
+The stylist proposed a vest over a black ribbed long sleeve; `top` held one
+piece, so `validateOutfits` silently dropped the long sleeve while the vest's
+styleNote went on saying "over the black ribbed long sleeve" — and try-on
+invented a white one to match. `slotLimit()` in `taxonomy.ts` lets `top` hold
+three (validation, the outfits schema, the builder's load); every other single
+slot stays one. And `alphaSuggest` rejects WHOLE any look that lost a piece in
+validation: its words were written about the piece that is gone.
+
+**"+ Add a piece" is her overruling the stylist, on purpose.** *"Even if it's
+nonsensical, we should allow it. And then we generate things based on that."*
+The last tile on the board; a kind, then ANY garment the For filter admits (a
+"Not this" piece included, flagged). A top layers up to three; any other full
+slot is REPLACED, and the sheet says which before the tap. The piece becomes a
+keep, and one `restyleLook` call (`style_restyle`, low effort, `QUICK_MODEL`,
+the stylist budget) rewrites name, vision, why and every styleNote for
+exactly the pieces on screen — handed those pieces only, never what was there
+before. Her pieces are never changed by it; a failure keeps her look and says
+so in a line. The empty-slot "+ Add one" takes the same path.
+
+```bash
+node testing/add-piece.mjs   # stub Anthropic; both tops kept, layer vs replace, the rewrite, a failure
+```
+
 **"Complete this look" OPENS THE STYLIST; the builder grows no AI of its own**
 (complete-01). His words: *"you add one, two or three pieces, then ask the AI
 how to complete the look. It takes you to the stylist, which shows three ideas,
