@@ -91,3 +91,7 @@ npm run smoke      # pipeline only, no API key, costs nothing
 
 Data lives under `data/` (`clother.db` and `data/uploads/`), gitignored.
 Conventions and the reasoning behind decisions are in [`CLAUDE.md`](CLAUDE.md).
+
+## License
+
+[MIT](LICENSE)
