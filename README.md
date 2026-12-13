@@ -40,6 +40,16 @@ It's in daily use on a real ~160-piece wardrobe.
   <img src="docs/screenshots/stylist-dark.png" width="240" alt="The stylist in dark mode" />
 </p>
 
+## See it on you
+
+One photo of yourself, and any outfit can be previewed on you:
+
+<p align="center">
+  <img src="docs/screenshots/on-you.jpg" width="760" alt="A full-length photo of a person, then the same person wearing three different outfits" />
+</p>
+
+<p align="center"><sub>AI-generated stand-in person, from the try-on experiments.</sub></p>
+
 ## How it's built
 
 - **Next.js 16** (App Router), **React 19**, TypeScript, **Tailwind v4**
