@@ -1,115 +1,81 @@
 # Nothing to Wear
 
-Your closet, catalogued — and an AI that dresses you from it.
+**Your closet, catalogued, and an AI stylist that dresses you from it.**
 
-Photograph what you own. Each garment is cut off its background, labelled and
-filed. Then ask for an outfit in your own words, or build one by hand from
-what's actually in your wardrobe.
+A phone-first web app built for the moment you stand in front of a full wardrobe and
+think "I have nothing to wear". Photograph what you own, let AI label it, then ask for
+an outfit in your own words ("cute but not trying too hard", "smart casual, it's cold
+out") and get looks made only from clothes you actually have.
 
-```
-Capture ──▶ Clean up ──▶ AI labelling ──▶ Wardrobe ──┐
-(photo)     (cut out      (category,       (closet)  │
-             garment)      colour, …)                │
-                                                     ▼
-              Your photo ──────────────────▶ Try-on engine ──▶ Result
-              (full body)                    (garment + body)   (preview)
-```
+It's in daily use on a real ~160-piece wardrobe.
 
-Everything runs on your own machine. Your photos stay on disk; the only thing
-that leaves is the garment image sent to the Claude API for labelling.
+<p align="center">
+  <img src="docs/screenshots/stylist-light.png" width="240" alt="The stylist offering three looks built around two kept pieces" />
+  <img src="docs/screenshots/outfit-light.png" width="240" alt="A saved outfit with the AI's reasoning" />
+  <img src="docs/screenshots/build-dark.png" width="240" alt="Mix and match builder in dark mode" />
+</p>
 
-## Getting started
+<p align="center"><sub>Screenshots use a demo closet with illustrated garments.</sub></p>
+
+## What it does
+
+- **Closet.** Snap a photo and the garment is in your closet instantly; Claude's vision
+  model reads it in the background (category, colours, fabric, fit, warmth, formality,
+  seasons, a styling note). You correct anything, and every correction is kept as
+  labelled evaluation data.
+- **Stylist.** Describe a mood or occasion and get three looks to pick from: a
+  *Familiar* one, a *Stretch* and a *Wild card*. Keep a piece, swap one, ask for more
+  like this, or have it say plainly when your closet can't do what you asked.
+  A combination is never shown twice in a session.
+- **Mix & match.** Drop pieces into slots by hand, then tap *Complete this look* and the
+  stylist fills in the rest.
+- **Outfits.** Saved looks with the reasoning behind them, a wear log with thumbs and
+  notes the stylist learns from, suitcases for trips, and an optional AI "on you" preview.
+- **Work / not for work.** Tag what can go to the office; the stylist treats it as a hard rule.
+
+<p align="center">
+  <img src="docs/screenshots/garment-light.png" width="240" alt="A garment's page with Style this piece" />
+  <img src="docs/screenshots/stylist-dark.png" width="240" alt="The stylist in dark mode" />
+</p>
+
+## How it's built
+
+- **Next.js 16** (App Router), **React 19**, TypeScript, **Tailwind v4**
+- **SQLite** via libSQL + Drizzle, hand-written SQL migrations; photos on disk, content-addressed
+- **Claude API** for garment vision and outfit reasoning, with structured outputs (Zod schemas)
+- **Gemini** image model for the optional try-on preview
+- `sharp` for image renditions sized to the boxes they are drawn in
+- Accounts with invite-only signup, scrypt passwords, per-account isolation and AI spend budgets
+- Hosted on Railway; designed for an iPhone held one-handed (430×932), light and dark mode
+
+Some engineering choices worth a look:
+
+- **Capture first, label later.** The garment exists the instant the shutter closes;
+  labelling is a background job with retries, backoff and alerts, so an AI outage never
+  loses a photo.
+- **Guarantees live in code, not prompts.** "Never repeat a look" and "only work clothes
+  for work" are checked on the server and retried, not just asked of the model.
+- **Measured, not guessed.** Prompt and schema changes were benchmarked against real
+  closets (for example, a rule that took an unwanted blazer from 4/12 looks to 0/12), and
+  every model call is logged with its token cost per feature.
+- **Visual regression tests** at phone size, light and dark, plus end-to-end Playwright
+  flows for every screen.
+
+## Running it
 
 ```bash
 npm install
 echo "ANTHROPIC_API_KEY=sk-ant-..." > .env.local
-npm run dev:lan
+echo "CLOTHER_INVITE_CODE=pick-anything" >> .env.local
+npm run dev:lan    # prints a LAN URL and QR code to open it on your phone
 ```
 
-`dev:lan` binds to every interface and prints a QR code. Scan it with your phone,
-and you can photograph your wardrobe straight into the app. Both devices need to
-be on the same network — if the page won't load, it's almost always a firewall on
-the computer rather than the server.
-
-Plain `npm run dev` serves localhost only.
-
-Without an API key everything still runs; the labelling and stylist features
-return a clear error instead of failing silently.
-
-## Using it
-
-**Add pieces.** One garment per photo, laid flat on a plain surface. The app cuts
-it out, reads it, and fills in the form — category, colours, fabric, formality,
-which seasons it actually works in, and a short note on how it styles. Correct
-anything it got wrong and save. Pieces it's unsure about are flagged.
-
-One photo is enough for most things. For a garment that needs more — a brand
-tag, a care label, a printed back — tap **+ Angle** to attach up to two more
-photos of the same piece; they're read together rather than as separate items.
-This is worth doing when you want brand, size or care filled in: those fields
-are only ever taken from text the model can actually read in a photo, never
-guessed, so they stay blank until something shows them.
-
-**Closet.** Everything you own, filterable by category and searchable in plain
-language — "blue blouse", "linen", "wool coat". Search covers colour names,
-fabrics and the styling notes, not just titles.
-
-**Stylist.** Describe the situation — "I want to feel cute", "formal but not
-stuffy", "cold and colourful" — and get complete outfits assembled from your own
-wardrobe, with the reasoning for each.
-
-**Build.** Search, drop pieces into slots, and watch the outfit come together.
-
-## Configuration
-
-| Variable | Default | What it does |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | — | Enables labelling and the stylist. |
-| `CLOTHER_MODEL` | `claude-opus-5` | Set to `claude-sonnet-5` to cut the cost of bulk closet imports. |
-| `CLOTHER_CUTOUT` | `auto` | `model`, `floodfill`, or `none` to disable. `auto` tries the model and falls back. |
-| `CLOTHER_RENDERER` | `collage` | Which outfit renderer to use. |
-| `CLOTHER_DATA_DIR` | `./data` | Where the database and photos live. |
-| `PORT` | `3000` | Dev server port. |
-
-## Development
+Without an API key the app still runs; the AI features say so instead of failing.
 
 ```bash
-npm run check   # types, lint, and the pipeline smoke test
-npm run smoke   # end-to-end pipeline test — needs no API key, costs nothing
-npm run build
+npm run check      # types, lint, pipeline smoke test, production build
+npm run smoke      # pipeline only, no API key, costs nothing
 ```
 
-`npm run smoke` drives capture → cutout → dedupe → palette → save → search →
-update → delete against a throwaway database. Run it after touching anything in
-`src/lib/`.
-
-Architecture, decisions and their rationale are in [`PROGRESS.md`](PROGRESS.md);
-conventions for anyone (or anything) writing code here are in
-[`CLAUDE.md`](CLAUDE.md).
-
-## Background removal, and a licence to be aware of
-
-Garments are cut off their background by a local matting model
-(`@imgly/background-removal-node`), which runs on your machine — nothing is
-uploaded. It takes ~3 seconds per photo on a CPU and handles the backgrounds a
-wardrobe is actually photographed on: rugs, beds, wooden floors. The previous
-flood-fill approach only worked against a plain wall, and on a patterned rug it
-would confidently remove the wrong half of the picture.
-
-> **That package is AGPL-3.0, and Nothing to Wear is therefore personal-use-only right
-> now.** Running it on your own machine, or a server only you use, owes nobody
-> anything. Letting other people reach it — even a few friends — would oblige
-> you to offer them this entire application's source under the AGPL.
->
-> This was a deliberate "deal with it later" call, not an oversight. The swap
-> is a single file and the replacement is genuinely better.
-> **See [LICENSING.md](LICENSING.md) before you host this anywhere.**
-
-`npm run recut` re-cuts photos already in your closet — useful after changing
-strategy, and it prints how much of each frame it removed.
-
-## Data
-
-Everything lives under `data/` — `clother.db` and the photo renditions in
-`data/uploads/`. It's gitignored. Back it up by copying that one directory;
-delete it to start over.
+Data lives under `data/` (`clother.db` and `data/uploads/`), gitignored.
+Conventions and the reasoning behind decisions are in [`CLAUDE.md`](CLAUDE.md).
