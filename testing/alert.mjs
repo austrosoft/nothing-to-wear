@@ -134,7 +134,9 @@ const sink = createServer((req, res) => {
   let body = "";
   req.on("data", (d) => (body += d));
   req.on("end", () => {
-    posts.push(body);
+    // The signup buzz (sec-01) shares the channel; this file is about labels,
+    // and its fixtures sign up. testing/security.mjs asserts that one.
+    if (!/a new account signed up/.test(body)) posts.push(body);
     res.end("ok");
   });
 });

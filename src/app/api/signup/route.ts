@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
+import { noteSignup } from "@/lib/alerts";
 import { createSession, hashPassword, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
@@ -44,6 +45,9 @@ function seeOther(location: string): NextResponse {
   // Relative, for the reason written out in the login route.
   return new NextResponse(null, { status: 303, headers: { Location: location } });
 }
+
+const INVITE_EVERYONE = "invite:everyone";
+const INVITE_EVERYONE_LIMIT = 50;
 
 const back = (message: string) => seeOther(`/signup?error=${encodeURIComponent(message)}`);
 
@@ -88,9 +92,23 @@ export async function POST(req: Request) {
     const invite = String(form.get("invite") ?? "").trim();
     const guesser = guesserKey(req);
     if (outOfAttempts(guesser)) return back("Too many attempts. Try later.");
+    /*
+     * sec-01: and a ceiling on wrong codes from EVERYONE. The per-address
+     * bucket only slows one machine; a script spread over many addresses got
+     * ten guesses per address per fifteen minutes, and a four-digit space
+     * falls to a few hundred addresses in an hour. Fifty wrong codes an hour
+     * across the whole internet puts it at days. The cost is that during an
+     * attack somebody holding the right code is turned away too — checked
+     * BEFORE the code, so a real invitee waits out the hour like everyone
+     * else. Worth it: nobody legitimate gets a code wrong fifty times.
+     */
+    if (outOfAttempts(INVITE_EVERYONE, { limit: INVITE_EVERYONE_LIMIT })) {
+      return back("Too many attempts. Try later.");
+    }
     if (!invite) return back("You need an invite code");
     if (!inviteMatches(invite)) {
       tooManyAttempts(guesser);
+      tooManyAttempts(INVITE_EVERYONE, { limit: INVITE_EVERYONE_LIMIT, windowMs: 60 * 60 * 1000 });
       // Plainly, not coyly. The code is shared, so there is nothing to protect
       // by being vague, and a vague error costs the primary user a support call when
       // she mistypes it.
@@ -131,6 +149,14 @@ export async function POST(req: Request) {
       stylistVersion: "alpha",
       createdAt: Math.floor(Date.now() / 1000),
     });
+
+    // sec-01: a phone buzz for every new closet, so a signup he did not
+    // expect is something he hears about, not something he finds.
+    void db
+      .select({ n: count() })
+      .from(t.accounts)
+      .then(([row]) => noteSignup(row?.n ?? 0))
+      .catch(() => {});
 
     const token = await createSession(id, req.headers.get("user-agent") ?? undefined);
     // Straight to the camera: an empty closet is not a screen worth landing on.

@@ -29,7 +29,8 @@
  */
 import { tooManyAttempts } from "@/lib/rate-limit";
 import { AppError } from "@/lib/errors";
-import { noteBudgetSpent } from "@/lib/alerts";
+import { noteBudgetSpent, noteDailyCap } from "@/lib/alerts";
+import { getDb, sqlClient } from "@/lib/db";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -107,4 +108,108 @@ export function withinBudget(accountId: string, budget: ModelBudget): boolean {
     if (budget === "label") void noteBudgetSpent();
     return false;
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * The DAILY ceiling (sec-01), on top of the hourly one above.
+ *
+ * The hourly bucket stops a burst; it does not stop a patient script, and
+ * 240 label reads an hour is about $10 an hour for as long as nobody notices.
+ * The balance is PREPAID with no auto-reload, so the failure is not a big
+ * bill — it is the credit hitting zero and the app breaking for her.
+ *
+ * The numbers are his (13 Dec): far above anything a real person does, so
+ * reaching one means "something is wrong", not "she had a busy day". Her
+ * busiest label day was the ~160-garment onboarding; her busiest stylist day
+ * in the last month was 13. Labels 500 a closet, stylist 80; and a ceiling
+ * across EVERY account, because new accounts each bring their own budget.
+ *
+ * COUNTED FROM `model_calls`, not from memory. The in-process buckets forget
+ * everything on a deploy, and a cap that resets every deploy on a project
+ * that deploys several times a day is not a daily cap. The rows are written
+ * after each call, so a burst of concurrent requests can overshoot by the
+ * handful in flight — fine for a ceiling set at several times real use.
+ * UTC days, the same as the try-on caps and /admin's "Today".
+ * ------------------------------------------------------------------ */
+
+const DAILY: Record<ModelBudget, { account: number; everyone: number; features: string[] }> = {
+  label: { account: 500, everyone: 800, features: ["label", "label_retry"] },
+  stylist: {
+    account: 80,
+    everyone: 300,
+    features: ["style_alpha", "style_restyle", "outfit_redescribe", "style_quick", "style_deep"],
+  },
+};
+
+export const DAILY_CAPS = DAILY;
+
+/** Plain words, and who to ask. A real person never sees this. */
+const DAILY_SAYS = "You've gone past today's limit. Please contact support.";
+
+export class DailyCapError extends AppError {
+  constructor(detail: string) {
+    super(DAILY_SAYS, 429, detail);
+  }
+}
+
+function utcMidnight(): number {
+  const d = new Date();
+  return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000);
+}
+
+/** Today's calls for this budget: this account's and everyone's. */
+export async function usedToday(
+  accountId: string,
+  budget: ModelBudget,
+): Promise<{ mine: number; everyone: number }> {
+  await getDb();
+  const { features } = DAILY[budget];
+  const r = await sqlClient.execute({
+    sql: `SELECT count(*) AS everyone,
+                 coalesce(sum(CASE WHEN account_id = ? THEN 1 ELSE 0 END), 0) AS mine
+            FROM model_calls
+           WHERE created_at >= ? AND feature IN (${features.map(() => "?").join(",")})`,
+    args: [accountId, utcMidnight(), ...features],
+  });
+  return { mine: Number(r.rows[0]?.mine ?? 0), everyone: Number(r.rows[0]?.everyone ?? 0) };
+}
+
+/**
+ * Throws `DailyCapError` when today's ceiling is reached, for this closet or
+ * for everyone. Tells him once a day per cap: if this fires, nobody knows
+ * where the traffic is coming from, and that is worth a phone buzz.
+ */
+export async function checkDailyCap(accountId: string, budget: ModelBudget): Promise<void> {
+  const { mine, everyone } = await usedToday(accountId, budget);
+  const cap = DAILY[budget];
+  const which = everyone >= cap.everyone ? "everyone" : mine >= cap.account ? "account" : null;
+  if (!which) return;
+  void noteDailyCap(budget, which, accountId);
+  throw new DailyCapError(
+    `${budget} daily cap (${which}) reached: ${which === "everyone" ? everyone : mine}`,
+  );
+}
+
+/** Daily ceiling, then the hourly one: the call every paid route makes. */
+export async function spendToday(accountId: string, budget: ModelBudget): Promise<void> {
+  try {
+    await checkDailyCap(accountId, budget);
+  } catch (err) {
+    if (err instanceof DailyCapError) throw err;
+    console.warn("[budget] daily count failed:", err instanceof Error ? err.message : err);
+  }
+  spendModelCall(accountId, budget);
+}
+
+/** `withinBudget`, with the daily ceiling: for the callers that must not throw. */
+export async function withinBudgetToday(accountId: string, budget: ModelBudget): Promise<boolean> {
+  try {
+    await checkDailyCap(accountId, budget);
+  } catch (err) {
+    if (err instanceof DailyCapError) return false;
+    // The ceiling is a guard, not a dependency: a failed count must not stop
+    // her labels. The hourly bucket still applies.
+    console.warn("[budget] daily count failed:", err instanceof Error ? err.message : err);
+  }
+  return withinBudget(accountId, budget);
 }

@@ -53,8 +53,8 @@ export function tooManyAttempts(
  * attempt for succeeding. So the invite check reads with this and only counts
  * a WRONG code — ten guesses per window, spent only by people guessing.
  */
-export function outOfAttempts(key: string): boolean {
+export function outOfAttempts(key: string, options: { limit?: number } = {}): boolean {
   const entry = ATTEMPTS.get(key);
   if (!entry || entry.resetAt <= Date.now()) return false;
-  return entry.count >= LIMIT;
+  return entry.count >= (options.limit ?? LIMIT);
 }

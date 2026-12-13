@@ -58,8 +58,58 @@ async function record(
       ok: ok ? 1 : 0,
       createdAt: Math.floor(Date.now() / 1000),
     });
+    void checkSpend();
   } catch (err) {
     console.warn(`[cost] call not recorded (${feature}):`, err instanceof Error ? err.message : err);
+  }
+}
+
+/* sec-01: a phone buzz the first time a UTC day's AI spend passes a line.
+ * Checked at most once a minute, after a row is written; priced from PRICES
+ * like everything else here. An unpriced model counts as $0 for this purpose
+ * only — /admin still shows it as "?". */
+const SPEND_CHECK_MS = 60_000;
+const spendState = globalThis as unknown as { __clotherSpendCheck?: number };
+
+export function spendAlertLine(): number {
+  const n = Number.parseFloat(process.env.CLOTHER_SPEND_ALERT_USD ?? "");
+  return Number.isFinite(n) && n > 0 ? n : 2;
+}
+
+export async function dollarsToday(): Promise<number> {
+  const { priceOf } = await import("./client");
+  const db = await getDb();
+  const d = new Date();
+  const since = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000);
+  const rows = await db
+    .select()
+    .from(t.modelCalls)
+    .where(sql`${t.modelCalls.createdAt} >= ${since}`);
+  let dollars = 0;
+  for (const r of rows) {
+    dollars +=
+      priceOf(r.model, {
+        input: r.inputTokens,
+        output: r.outputTokens,
+        cacheRead: r.cacheReadTokens,
+        cacheWrite: r.cacheWriteTokens,
+      }) ?? 0;
+  }
+  return dollars;
+}
+
+async function checkSpend(): Promise<void> {
+  const now = Date.now();
+  if (now - (spendState.__clotherSpendCheck ?? 0) < SPEND_CHECK_MS) return;
+  spendState.__clotherSpendCheck = now;
+  try {
+    const line = spendAlertLine();
+    const dollars = await dollarsToday();
+    if (dollars < line) return;
+    const { noteDailySpend } = await import("@/lib/alerts");
+    await noteDailySpend(dollars, line);
+  } catch (err) {
+    console.warn("[cost] spend check failed:", err instanceof Error ? err.message : err);
   }
 }
 
