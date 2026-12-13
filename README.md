@@ -30,13 +30,25 @@ It's in daily use on a real ~160-piece wardrobe.
 - **Mix & match.** Drop pieces into slots by hand, then tap *Complete this look* and the
   stylist fills in the rest.
 - **Outfits.** Saved looks with the reasoning behind them, a wear log with thumbs and
-  notes the stylist learns from, suitcases for trips, and an optional AI "on you" preview.
+  notes the stylist learns from, and suitcases for trips.
+- **See it on you.** One tap renders any look on a photo of you with an image model, and
+  fills missing pieces with plain basics. The picture is kept for that set of clothes.
 - **Work / not for work.** Tag what can go to the office; the stylist treats it as a hard rule.
 
 <p align="center">
   <img src="docs/screenshots/garment-light.png" width="240" alt="A garment's page with Style this piece" />
   <img src="docs/screenshots/stylist-dark.png" width="240" alt="The stylist in dark mode" />
 </p>
+
+## See it on you
+
+One photo of yourself, and any outfit can be previewed on you:
+
+<p align="center">
+  <img src="docs/screenshots/on-you.jpg" width="760" alt="A full-length photo of a person, then the same person wearing three different outfits" />
+</p>
+
+<p align="center"><sub>AI-generated stand-in person, from the try-on experiments.</sub></p>
 
 ## How it's built
 
