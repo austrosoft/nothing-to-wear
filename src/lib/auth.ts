@@ -65,6 +65,18 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 /**
+ * A real scrypt hash of a random password, made once per process: login
+ * verifies against it when no account matched, so "no such address" and
+ * "wrong password" take the same time (sec-01). It can never match, because
+ * nobody knows the password, and it is never stored.
+ */
+let decoy: Promise<string> | null = null;
+export function decoyHash(): Promise<string> {
+  decoy ??= hashPassword(randomBytes(24).toString("base64url"));
+  return decoy;
+}
+
+/**
  * Whether a password matches a stored hash.
  *
  * Returns false rather than throwing on a malformed or null hash: an account

@@ -4,6 +4,7 @@ import { markForReread } from "@/lib/items/repo";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
 import { currentAccountId } from "@/lib/accounts";
 import { AINotConfiguredError, isAIConfigured } from "@/lib/ai/client";
+import { spendToday } from "@/lib/ai/budget";
 
 export const runtime = "nodejs";
 
@@ -29,10 +30,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     if (!isAIConfigured()) throw new AINotConfiguredError();
 
     const { id } = await params;
+    const accountId = await currentAccountId();
+    // A re-read is a paid vision call like any other (sec-01): it was the one
+    // way to spend that skipped the label budget, so a script tapping this
+    // could read photos for ever. Charged BEFORE the garment moves to pending,
+    // so a refusal leaves her labels exactly as they were.
+    await spendToday(accountId, "label");
+
     const imageIds = await markForReread(id);
     if (!imageIds) throw new NotFoundError("That garment is not in this closet.");
 
-    const accountId = await currentAccountId();
     // Not awaited: same reasoning as /api/capture. The garment shows as being
     // read, and the answer arrives when it arrives.
     void ensureAnalysis(imageIds.slice(0, 3), { accountId });

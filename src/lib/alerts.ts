@@ -174,3 +174,68 @@ export async function labelsStatus(): Promise<LabelsStatus> {
     waiting: await waiting(),
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * sec-01: alerts that are not about labels.
+ *
+ * "I'm just kind of always worried about some random shit happening." Each of
+ * these says something happened that he would want to hear about within
+ * minutes rather than find on /admin a week later. Same channel, same rules:
+ * no wardrobe data, no email address, never in the way.
+ *
+ * They are written with `open = 0`, so `noteLabelSuccess` — which closes every
+ * OPEN row and announces "labels working again" — never mistakes one for a
+ * label outage, and /admin's "Failing since" never lists one. The cause
+ * carries the UTC day, so each fires at most once a day and a restart or a
+ * deploy cannot send it twice.
+ * ------------------------------------------------------------------ */
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function once(cause: string, text: string): Promise<void> {
+  try {
+    await getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const r = await sqlClient.execute({
+      sql: `INSERT INTO label_alerts (cause, sent_at, since, open, detail)
+            VALUES (?, ?, ?, 0, NULL)
+            ON CONFLICT(cause) DO NOTHING
+            RETURNING cause`,
+      args: [cause, now, now],
+    });
+    if (!r.rows.length) return;
+    await send(cause, text);
+  } catch (err) {
+    console.warn(`[alert] failed cause=${cause}:`, err instanceof Error ? err.message : err);
+  }
+}
+
+/** A daily ceiling in lib/ai/budget.ts was reached. Nobody real gets here. */
+export async function noteDailyCap(
+  budget: string,
+  which: "account" | "everyone",
+  accountId: string,
+): Promise<void> {
+  const whose = which === "everyone" ? "all accounts together" : `account ${accountId}`;
+  await once(
+    `cap:${budget}:${which === "everyone" ? "everyone" : accountId}:${today()}`,
+    `Nothing to Wear: today's ${budget} limit was hit by ${whose}. Those AI calls stop until midnight UTC. Check /admin.`,
+  );
+}
+
+/** Today's AI spend passed the line he set (CLOTHER_SPEND_ALERT_USD, default $2). */
+export async function noteDailySpend(dollars: number, line: number): Promise<void> {
+  await once(
+    `spend:${today()}`,
+    `Nothing to Wear: today's AI spend passed $${line} (now $${dollars.toFixed(2)}). Check /admin → Cost.`,
+  );
+}
+
+/**
+ * Somebody signed up. Not throttled: signup is invite-gated, so this is rare,
+ * and a burst of them IS the thing worth being buzzed about. No name, no
+ * address — a count is enough to say "that was not us".
+ */
+export async function noteSignup(accounts: number): Promise<void> {
+  await send("signup", `Nothing to Wear: a new account signed up. ${accounts} accounts now.`);
+}

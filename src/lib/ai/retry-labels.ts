@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql } 
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { analysisRunning, ensureAnalysis } from "./analysis-queue";
-import { withinBudget } from "./budget";
+import { withinBudgetToday } from "./budget";
 import { isAIConfigured } from "./client";
 import { applyToUnedited, PLACEHOLDER_NAME } from "@/lib/items/repo";
 import type { AccountId } from "@/lib/accounts";
@@ -372,7 +372,7 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
     for (const row of await eligibleForRetry(accountId, PER_SWEEP)) {
       // The budget is a ceiling on what she can spend, and a background retry
       // is the last thing that should eat into it.
-      if (!withinBudget(accountId, "label")) {
+      if (!(await withinBudgetToday(accountId, "label"))) {
         console.log(`[label] skip account=${accountId} item=${row.id} reason=budget`);
         break;
       }
@@ -384,7 +384,7 @@ export async function sweepStaleLabels(accountId: AccountId): Promise<number> {
      */
     const naming = started < PER_SWEEP ? await eligibleForNaming(accountId, PER_SWEEP - started) : [];
     for (const row of naming) {
-      if (!withinBudget(accountId, "label")) {
+      if (!(await withinBudgetToday(accountId, "label"))) {
         console.log(`[label] skip account=${accountId} item=${row.id} reason=budget`);
         break;
       }
@@ -582,7 +582,7 @@ async function drain(reason: string): Promise<void> {
         const [fill] = retry || naming ? [] : await eligibleForFill(accountId, 1);
         const next = retry ?? naming ?? fill;
         if (next) {
-          if (!withinBudget(accountId, "label")) {
+          if (!(await withinBudgetToday(accountId, "label"))) {
             console.log(`[label] drain paused account=${accountId} reason=budget`);
             soonest = Math.min(soonest ?? Infinity, Date.now() / 1000 + BUDGET_PAUSE_MS / 1000);
             continue;

@@ -119,11 +119,28 @@ const nextConfig: NextConfig = {
    * is exactly how this app is used. Compile and runtime errors still surface.
    */
   devIndicators: false,
+  poweredByHeader: false,
 
   async headers() {
     // Production should cache normally; this is purely to stop a phone serving
     // yesterday's page while you are testing today's fix.
-    if (process.env.NODE_ENV === "production") return [];
+    if (process.env.NODE_ENV === "production") {
+      // sec-01: the headers a public URL should carry. Nothing here embeds the
+      // app in a frame, so DENY costs nothing and closes clickjacking; HSTS
+      // because the only way in is HTTPS (Railway); nosniff for the image
+      // route, which serves bytes people uploaded.
+      return [
+        {
+          source: "/:path*",
+          headers: [
+            { key: "Strict-Transport-Security", value: "max-age=31536000" },
+            { key: "X-Frame-Options", value: "DENY" },
+            { key: "X-Content-Type-Options", value: "nosniff" },
+            { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          ],
+        },
+      ];
+    }
     return [
       {
         // Everything except the image renditions, which are content-addressed

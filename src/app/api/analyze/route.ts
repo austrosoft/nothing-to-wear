@@ -4,7 +4,7 @@ import { NotFoundError } from "@/lib/errors";
 import { ensureAnalysis, analysisRunning } from "@/lib/ai/analysis-queue";
 import { recordedAnalysisFor } from "@/lib/items/analyses";
 import { currentAccountId } from "@/lib/accounts";
-import { spendModelCall } from "@/lib/ai/budget";
+import { spendToday } from "@/lib/ai/budget";
 import { hasVariant } from "@/lib/storage/images";
 
 export const runtime = "nodejs";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     const accountId = await currentAccountId();
     // After the missing-photo check, so a request that was never going to
     // reach the model does not spend a slot, and before the call itself.
-    spendModelCall(accountId, "label");
+    await spendToday(accountId, "label");
 
     const analysis = (await ensureAnalysis(imageIds, { hint, accountId }))
       .analysis;

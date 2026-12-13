@@ -3,6 +3,7 @@ import { fail, handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
 import { attachPhoto, detachPhoto, MAX_PHOTOS_PER_ITEM } from "@/lib/items/repo";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
+import { withinBudgetToday } from "@/lib/ai/budget";
 import { currentAccountId } from "@/lib/accounts";
 import { hasVariant } from "@/lib/storage/images";
 import { isAIConfigured } from "@/lib/ai/client";
@@ -41,9 +42,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
     }
 
-    const labelling = attached.relabel && isAIConfigured();
+    const accountId = await currentAccountId();
+    // Within the label budget like every other read (sec-01). Over it, the
+    // photo is still attached and the boot drain reads it once there is room —
+    // the /api/capture rule: a spent budget never costs her the picture.
+    const labelling =
+      attached.relabel && isAIConfigured() && (await withinBudgetToday(accountId, "label"));
     if (labelling) {
-      const accountId = await currentAccountId();
       // Not awaited: same reasoning as /api/capture.
       void ensureAnalysis(attached.imageIds.slice(0, 3), { accountId });
     }

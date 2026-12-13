@@ -1,11 +1,18 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { createSession, SESSION_COOKIE, sessionCookieOptions, verifyPassword } from "@/lib/auth";
+import {
+  createSession,
+  decoyHash,
+  SESSION_COOKIE,
+  sessionCookieOptions,
+  verifyPassword,
+} from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
 import { handleError } from "@/lib/api";
 import { tooManyAttempts } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/invite";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,7 +62,12 @@ export async function POST(req: Request) {
 
     // Only ever relative destinations: an open redirect here would let a link
     // bounce someone off this host with their cookie already set.
-    const destination = next && next.startsWith("/") && !next.startsWith("//") ? next : "/closet";
+    // Same-site paths only. A backslash is refused too: browsers read "/\x"
+    // as "//x", so "/\evil.example" was a way off the site after sign-in.
+    const destination =
+      next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")
+        ? next
+        : "/closet";
     const back = (error: string) => {
       const params = new URLSearchParams({ error });
       if (next) params.set("next", destination);
@@ -63,6 +75,11 @@ export async function POST(req: Request) {
     };
 
     if (tooManyAttempts(`login:${email.toLowerCase()}`)) return back("slow");
+    // sec-01: and per address. The email bucket stops guessing ONE password;
+    // it does nothing against one machine trying a common password on every
+    // address it can think of. Thirty in fifteen minutes is three people's
+    // worth of typos behind one home router.
+    if (tooManyAttempts(`login-ip:${clientAddress(req)}`, { limit: 30 })) return back("slow");
 
     const db = await getDb();
     const [account] = await db
@@ -81,7 +98,10 @@ export async function POST(req: Request) {
      * microseconds where a real one takes scrypt's deliberate ~100ms, so the
      * timing says what the wording refuses to.
      */
-    const ok = await verifyPassword(password, account?.passwordHash ?? null);
+    // A missing account (or one with no hash) still pays for a real scrypt:
+    // verifyPassword returns at once on null, so a missing address used to
+    // answer ~100ms faster than a wrong password (sec-01).
+    const ok = await verifyPassword(password, account?.passwordHash || (await decoyHash()));
     if (!account || !ok) return back("1");
 
     const token = await createSession(account.id, req.headers.get("user-agent") ?? undefined);

@@ -3,7 +3,7 @@ import { handleError, ok } from "@/lib/api";
 import { NotFoundError } from "@/lib/errors";
 import { ensureAnalysis } from "@/lib/ai/analysis-queue";
 import { currentAccountId } from "@/lib/accounts";
-import { withinBudget } from "@/lib/ai/budget";
+import { withinBudgetToday } from "@/lib/ai/budget";
 import { markLabelAttempt, sweepStaleLabels } from "@/lib/ai/retry-labels";
 import { createItem } from "@/lib/items/repo";
 import { hasVariant } from "@/lib/storage/images";
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
      * the wrong thing to protect.
      */
     const accountId = await currentAccountId();
-    const willLabel = isAIConfigured() && withinBudget(accountId, "label");
+    const willLabel = isAIConfigured() && (await withinBudgetToday(accountId, "label"));
 
     const item = await createItem(
       {

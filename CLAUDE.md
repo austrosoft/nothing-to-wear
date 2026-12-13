@@ -1091,6 +1091,40 @@ silently doubled on two.
 node testing/ai-budget.mjs   # the budgets do not touch each other, and a photo still becomes a garment
 ```
 
+**And a DAILY ceiling on top, counted from `model_calls`** (sec-01, 13 Dec
+security audit). The hourly bucket stops a burst, not a patient script — 240
+labels an hour is ~$10 an hour — and the balances are PREPAID with no
+auto-reload, so the failure is the credit hitting zero and the app breaking for
+her. His numbers, set so reaching one means "something is wrong": labels 500 a
+closet and 800 across everyone, stylist (`style_alpha`, `style_restyle`,
+`outfit_redescribe`) 80 and 300. Her busiest days were ~160 labels and 13
+stylist calls. Past it: 429, "You've gone past today's limit. Please contact
+support.", and one alert per cap per UTC day. Counted from the table rather
+than memory because the in-process buckets forget everything on a deploy.
+Routes call `spendToday`; callers that must not throw (capture, the drain,
+redescribe, a photo attach) call `withinBudgetToday`.
+
+- **Every paid route spends from a budget.** `/api/items/[id]/reread` did not —
+  a re-read was unlimited paid vision calls — and attaching a photo re-read
+  without asking. If a new route calls a model, it calls `spendToday` first.
+- **Alerts beyond labels:** every signup (a count, nothing else), a cap being
+  hit, and the first time a UTC day's spend passes `CLOTHER_SPEND_ALERT_USD`
+  (default $2). Written to `label_alerts` with `open = 0` and the day in the
+  cause, so each fires once a day and none reads as a label outage.
+- **Login:** a missing address verifies against `decoyHash()`, because
+  `verifyPassword` returns at once on null and the ~100ms gap said which
+  addresses have closets. Also 30 tries per address per 15 minutes on top of
+  the per-email bucket, and `next` refuses a backslash (`/\evil` is `//evil`
+  to a browser).
+- **Signup:** wrong invite codes from everyone together stop at 50 an hour.
+  During an attack that turns away a real invitee too; accepted.
+- Production sends HSTS, `X-Frame-Options: DENY`, nosniff and a referrer
+  policy; no `x-powered-by`.
+
+```bash
+node testing/security.mjs   # fresh dev server on 3100: it spends the invite bucket on purpose
+```
+
 **Answer short. Put what he has to do at the end.**
 
 He asked for this directly: "You need to speak shorter to me, buddy... there's

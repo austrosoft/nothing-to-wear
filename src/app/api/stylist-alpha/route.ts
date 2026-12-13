@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ok, fail, handleError } from "@/lib/api";
 import { currentAccountId } from "@/lib/accounts";
-import { spendModelCall } from "@/lib/ai/budget";
+import { spendToday } from "@/lib/ai/budget";
 import { alphaSuggest, restyleLook, slotCloset, swapCandidates } from "@/lib/ai/stylist-alpha";
 import {
   NUDGES,
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
 
     if (body.action === "spread" || body.action === "round") {
       const accountId = await currentAccountId();
-      spendModelCall(accountId, "stylist");
+      await spendToday(accountId, "stylist");
       /*
        * Measured in Builder 2's stylist_events, tagged "alpha" by the client,
        * so /admin compares the two stylists on one table. Counts only.
@@ -154,7 +154,7 @@ export async function POST(request: Request) {
 
     if (body.action === "restyle") {
       const accountId = await currentAccountId();
-      spendModelCall(accountId, "stylist");
+      await spendToday(accountId, "stylist");
       await recordStylistEvent(
         accountId,
         body.session ? { ...body.session, version: "alpha" } : undefined,

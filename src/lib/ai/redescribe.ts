@@ -26,7 +26,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { getClient, isAIConfigured } from "./client";
 import { metered } from "./usage";
-import { withinBudget } from "./budget";
+import { withinBudgetToday } from "./budget";
 import { descriptionAllowance, QUICK_MODEL, serialiseItem } from "./stylist";
 import { NAME_DESCRIPTION, WHY_DESCRIPTION } from "./stylist-alpha";
 import { styleProfile } from "@/lib/profile";
@@ -91,7 +91,7 @@ export async function refreshOutfitDescription(id: string): Promise<RedescribeRe
 
     const accountId = await currentAccountId();
     // The stylist's budget: this is a stylist call, made by her tapping Save.
-    if (!withinBudget(accountId, "stylist")) return clear("budget");
+    if (!(await withinBudgetToday(accountId, "stylist"))) return clear("budget");
 
     const { styleFor } = await styleProfile();
     const client = getClient();
