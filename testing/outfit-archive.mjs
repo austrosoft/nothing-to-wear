@@ -88,6 +88,8 @@ async function onScreen(locator) {
  * ---------------------------------------------------------------- */
 
 const A = await account("archive-a");
+// The classic list; the new one (on by default since 031) is outfits-beta.mjs's.
+await A.post("/api/outfits-beta", { on: false });
 const ids = [];
 for (const [name, category] of [
   ["Camel coat", "outerwear"],

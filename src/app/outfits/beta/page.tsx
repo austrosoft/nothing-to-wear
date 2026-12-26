@@ -7,7 +7,8 @@ import OutfitsBeta from "@/components/outfits-beta/OutfitsBeta";
 import NewSuitcase from "@/components/outfits-beta/NewSuitcase";
 import { SuitcaseCover } from "@/components/outfits-beta/LookCard";
 import { loadBeta } from "@/lib/outfits/suitcases";
-import { countArchivedOutfits } from "@/lib/outfits/repo";
+import { countArchivedOutfits, getOutfit } from "@/lib/outfits/repo";
+import { ArchiveUndo } from "@/components/OutfitArchive";
 import { FOR_FILTERS, WORN_FILTERS, type BetaFilters, type ForFilter, type WornFilter } from "@/lib/outfits/beta";
 import { CATEGORIES, type Category } from "@/lib/taxonomy";
 
@@ -50,6 +51,10 @@ export default async function OutfitsBetaPage({ searchParams }: { searchParams: 
   // The way into Put away, as on the classic page: only while it holds
   // something. Without it a look put away from the beta had no way back.
   const putAway = await countArchivedOutfits();
+  // Right after Put away: the Undo line, for a look of HERS that really is put
+  // away. A stale or foreign id in the URL renders nothing.
+  const justPutAway = typeof sp.archived === "string" ? await getOutfit(sp.archived) : null;
+  const undo = justPutAway?.archivedAt ? justPutAway : null;
   const subtitle = `${looks.length} ${looks.length === 1 ? "look" : "looks"} · ${suitcases.length} ${
     suitcases.length === 1 ? "suitcase" : "suitcases"
   }${putAway > 0 ? ` · ${putAway} put away` : ""}`;
@@ -67,6 +72,7 @@ export default async function OutfitsBetaPage({ searchParams }: { searchParams: 
       />
 
       <Screen>
+        {undo && <ArchiveUndo key={undo.id} id={undo.id} name={undo.name} />}
         <Tabs tab={tab} looks={looks.length} suitcases={suitcases.length} />
 
         <div className="mt-3">

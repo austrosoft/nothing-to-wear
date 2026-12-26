@@ -67,6 +67,7 @@ async function main() {
       email,
       passwordHash,
       trains: 1,
+      outfitsBeta: 1,
       createdAt: now,
     });
     console.log(`created account "${id}"`);

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import AddToSuitcase from "@/components/outfits-beta/AddToSuitcase";
 import Sheet from "@/components/Sheet";
 import LookPreview from "@/components/LookPreview";
 import { ShortText } from "@/components/LongText";
@@ -2488,6 +2489,7 @@ function Saved({
       {/* Rounds and time used to sit under the name. That is OUR metric, not
           hers — it lives in stylist_events and /admin only. */}
       <p className="text-[15px] font-semibold">{look.name}</p>
+      <AddToSuitcase outfitId={saved.id} />
       <div>
         <p className="label">What made it? (optional)</p>
         <div className="flex flex-wrap gap-2">

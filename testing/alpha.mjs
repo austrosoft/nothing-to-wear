@@ -565,6 +565,7 @@ check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapE
 // alpha-11 (watcher, 06:20): rounds and time are OUR metric — not on her screen.
 {
   const savedText = await owner.getByTestId("alpha-saved").innerText();
+  check("Saved offers Add to suitcase", await owner.getByTestId("alpha-saved").getByTestId("add-to-suitcase").isVisible());
   check("alpha-11: the saved screen does NOT say rounds or time", !/\bround|\d+s\b|\bmin\b/.test(savedText), savedText.replace(/\n/g, " | "));
   const savedRound = Number((await db.execute({ sql: "select round from stylist_events where account_id = ? and event = 'look.saved' and version = 'alpha' order by id desc limit 1", args: [ownerId] })).rows[0]?.round);
   check("…the round count still lands in stylist_events (3 — exploring again after Back is not a round)", savedRound === 3, `${savedRound}`);
