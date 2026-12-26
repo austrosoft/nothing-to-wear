@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import LookCard from "./LookCard";
 import FilterSheet from "./FilterSheet";
 import {
@@ -207,6 +208,17 @@ export default function OutfitsBeta({
               ? "Save a look from the stylist or Mix & match and it shows up here."
               : "Try fewer filters, or a different word."}
           </p>
+          {/* The first thing a new closet sees here, so it carries the ways out. */}
+          {looks.length === 0 && (
+            <div className="mt-1 flex w-full max-w-[17rem] flex-col gap-2">
+              <Link href="/stylist" className="btn-block">
+                Ask the stylist
+              </Link>
+              <Link href="/build" className="btn-ghost w-full">
+                Mix &amp; match
+              </Link>
+            </div>
+          )}
         </div>
       ) : (
         <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">

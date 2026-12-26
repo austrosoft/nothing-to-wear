@@ -23,6 +23,10 @@
  *    brand with the way out beside it, the filter sheet's count, the create
  *    flow landing in the empty suitcase, and Add to suitcase from a look.
  *
+ * 7. DAYS (031): a look moves under its day and back, only inside its own
+ *    suitcase; a day that does not exist is refused; adding or removing OTHER
+ *    looks keeps it. And migration 031 is replayed FROM THE FILE.
+ *
  * No API key needed — nothing here calls a model.
  *
  * Run (the first half needs no server):
@@ -35,6 +39,7 @@ import sharp from "sharp";
 import { chromium } from "playwright";
 import { signIn } from "./session.mjs";
 import { editDistance, resolveBrand, textScore, wordScore } from "../src/lib/outfits/fuzzy.ts";
+import { dayLabel, groupByDay, isDay, monthGrid } from "../src/lib/outfits/days.ts";
 import { lookWarmth, passesFilters, searchLooks, NO_FILTERS } from "../src/lib/outfits/beta.ts";
 
 const BASE = process.env.BASE ?? "http://localhost:3750";
@@ -128,6 +133,36 @@ check("warmth filter", LOOKS.filter((l) => passesFilters(l, { ...NO_FILTERS, war
   check("For: Work keeps looks whose every piece may go to work", ids("work") === "w,y", ids("work"));
   check("For: Not work drops any look with a Work-only piece", ids("not_work") === "n,y,u", ids("not_work"));
   check("For: Anything keeps all five", ids("any") === "w,n,y,m,u");
+}
+
+/* Days: no server. 1 Jan 2027 is a Friday, whatever timezone this runs in. */
+check("a day is labelled by its own date", dayLabel("2027-01-01") === "Fri 1 Jan", dayLabel("2027-01-01"));
+check("a day that does not exist is not a day", !isDay("2027-02-30") && !isDay("2027-1-1") && isDay("2028-02-29"));
+check(
+  "a month grid starts on Monday and ends on its last day",
+  monthGrid(2027, 0).indexOf("2027-01-01") === 4 && monthGrid(2027, 0).at(-1) === "2027-01-31",
+);
+check(
+  "days group earliest first across a year end, undated last, order kept",
+  JSON.stringify(
+    groupByDay([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }], { a: "2027-01-02", c: "2026-12-31", d: "2027-01-02" })
+      .map((g) => [g.day, g.looks.map((l) => l.id).join("")]),
+  ) === JSON.stringify([["2026-12-31", "c"], ["2027-01-02", "ad"], [null, "b"]]),
+);
+{
+  const { createClient } = await import("@libsql/client");
+  const { readFileSync } = await import("node:fs");
+  const db = createClient({ url: ":memory:" });
+  await db.executeMultiple(`
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, outfits_beta INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE suitcase_outfits (suitcase_id TEXT, outfit_id TEXT, added_at INTEGER);
+    INSERT INTO accounts VALUES ('off', 0), ('on', 1);
+    INSERT INTO suitcase_outfits VALUES ('s', 'o', 1);`);
+  await db.executeMultiple(readFileSync(new URL("../migrations/031_suitcase_days.sql", import.meta.url), "utf8"));
+  const on = (await db.execute("SELECT count(*) n FROM accounts WHERE outfits_beta = 1")).rows[0].n;
+  const row = (await db.execute("SELECT * FROM suitcase_outfits")).rows[0];
+  check("031 turns the new Outfits view on for every account", Number(on) === 2);
+  check("031 keeps every look in its suitcase, with no day", row.outfit_id === "o" && row.planned_date === null);
 }
 
 /* ---------------------------------------------------------------- *
@@ -225,8 +260,9 @@ async function garment(who, { name, brand, category, warmth, shape, color }) {
  * ---------------------------------------------------------------- */
 
 const A = await account("beta-a");
-// The beta is a per-account switch (024), off by default; section 6 drives it.
-check("A turns the beta on", (await A.post("/api/outfits-beta", { on: true })).status === 200);
+// On for every new closet since 031; section 6 drives the switch both ways.
+await A.page.goto(`${BASE}/outfits`, { waitUntil: "networkidle" });
+check("a new closet opens on the new Outfits view", new URL(A.page.url()).pathname === "/outfits/beta");
 const G = {};
 for (const g of [
   ["blazer", "Black wool blazer", "Zadig & Voltaire", "outerwear", 4, "outerwear", "#1d1d1f"],
@@ -324,7 +360,6 @@ check("removing via the suitcase side works", pruned.status === 200);
  * ---------------------------------------------------------------- */
 
 const B = await account("beta-b");
-await B.post("/api/outfits-beta", { on: true });
 check("B cannot read A's suitcase (404)", (await B.api(`/api/suitcases/${japan}`)).status === 404);
 check("B cannot rename A's suitcase (404)", (await B.patch(`/api/suitcases/${japan}`, { name: "Taken" })).status === 404);
 check("…and the name was not written anyway", (await A.api(`/api/suitcases/${japan}`)).body?.data?.name === "Japan trip");
@@ -391,9 +426,103 @@ check(
 await A.page.evaluate(() => window.scrollTo(0, 0));
 await shoot(A.page, "4-suitcase-packlist");
 
+// Tick, leave by the tab bar, come Back: the tick and the pack list are there.
+const bootsRow = A.page.locator(`[data-testid=pack-item][data-item-id="${G.boots}"]`);
+await bootsRow.click();
+await A.page.waitForTimeout(1200);
+await A.page.locator('nav a[href="/closet"]').click();
+await A.page.waitForURL((u) => u.pathname === "/closet");
+await A.page.goBack();
+await bootsRow.waitFor({ timeout: 10000 }).catch(() => {});
+check("Back returns to the pack list with the tick kept", (await bootsRow.getAttribute("aria-checked").catch(() => null)) === "true");
+await bootsRow.click();
+await A.page.waitForTimeout(800);
+
 await A.page.getByRole("tab", { name: /Looks/ }).click();
 await A.page.waitForTimeout(300);
 await shoot(A.page, "4b-suitcase-looks");
+
+/* ---------------------------------------------------------------- *
+ * 7. Days
+ * ---------------------------------------------------------------- */
+
+const setDay = (who, outfitId, day) => who.put(`/api/suitcases/${japan}/days`, { outfitId, day });
+const daysNow = async () => (await A.api(`/api/suitcases/${japan}`)).body?.data?.days ?? {};
+check("a day that does not exist is refused (422)", (await setDay(A, L.olive, "2027-02-30")).status === 422);
+check("a look that is not in the suitcase cannot get a day (404)", (await setDay(A, L.navy, "2027-01-02")).status === 404);
+check("B cannot plan A's suitcase (404)", (await setDay(B, L.olive, "2027-01-02")).status === 404);
+check("…and nothing was written by any of those", Object.keys(await daysNow()).length === 0);
+
+const groupOf = (id) =>
+  A.page.locator("[data-testid=day-group]", { has: A.page.locator(`[data-testid=pick-day][data-look-id="${id}"]`) }).getAttribute("data-day");
+const dayButton = (id) => A.page.locator(`[data-testid=pick-day][data-look-id="${id}"]`);
+const daySheet = A.page.getByTestId("day-sheet");
+async function pickOnScreen(id, day) {
+  await tapUntil(A.page, dayButton(id), () => daySheet.isVisible());
+  for (let i = 0; i < 24 && (await A.page.locator(`[data-day="${day}"][data-testid=day-cell]`).count()) === 0; i++) {
+    const shown = await A.page.getByTestId("day-cell").first().getAttribute("data-day");
+    await A.page.getByRole("button", { name: shown < day ? "Next month" : "Previous month" }).click();
+  }
+  await A.page.locator(`[data-day="${day}"][data-testid=day-cell]`).click();
+}
+/** Waits for the look to be under that day ON SCREEN and in the database. */
+async function planned(id, day) {
+  for (let i = 0; i < 40; i++) {
+    if ((await groupOf(id)) === (day ?? "") && ((await daysNow())[id] ?? null) === day) return true;
+    await A.page.waitForTimeout(150);
+  }
+  return false;
+}
+check("no headings while nothing has a day", (await A.page.getByTestId("day-group").locator("h2").count()) === 0);
+await pickOnScreen(L.camel, "2027-01-02");
+check("picking a day files the look under it", await planned(L.camel, "2027-01-02"));
+check("…headed Sat 2 Jan", (await A.page.getByTestId("day-group").first().locator("h2").innerText()) === "Sat 2 Jan");
+check("…with the rest under No day yet", (await A.page.getByTestId("day-group").last().locator("h2").innerText()) === "No day yet");
+await pickOnScreen(L.olive, "2027-01-01");
+check("an earlier day sorts above it", (await planned(L.olive, "2027-01-01")) && (await A.page.getByTestId("day-group").first().getAttribute("data-day")) === "2027-01-01");
+await pickOnScreen(L.cream, "2027-01-02");
+check("two looks can share a day", (await planned(L.cream, "2027-01-02")) && (await A.page.getByTestId("day-group").count()) === 3);
+await A.page.evaluate(() => window.scrollTo(0, 0));
+await shoot(A.page, "11-suitcase-days");
+await tapUntil(A.page, dayButton(L.cashmere), () => daySheet.isVisible());
+check(
+  "the sheet opens on the month being planned, days taken marked",
+  (await A.page.getByTestId("day-month").innerText()) === "January 2027" &&
+    (await A.page.locator('[data-day="2027-01-01"][data-testid=day-cell]').getAttribute("aria-label")).includes("has a look"),
+);
+check("the last day of the month is on screen", await onScreen(A.page.locator('[data-day="2027-01-31"][data-testid=day-cell]')));
+await shoot(A.page, "12-which-day");
+await A.page.getByRole("button", { name: "Cancel" }).click();
+
+// Leave by the tab bar, come back with the browser's Back: still planned.
+await A.page.locator('nav a[href="/closet"]').click();
+await A.page.waitForURL((u) => u.pathname === "/closet");
+await A.page.goBack();
+await A.page.getByTestId("day-group").first().waitFor();
+check("the plan survives leaving and coming Back", (await groupOf(L.camel)) === "2027-01-02");
+
+await tapUntil(A.page, dayButton(L.cream), () => daySheet.isVisible());
+await A.page.getByTestId("day-clear").click();
+check("taking the day off returns it to No day yet", await planned(L.cream, null));
+await A.put(`/api/suitcases/${japan}/outfits`, { outfitIds: [L.olive, L.cream, L.camel] });
+await A.put(`/api/suitcases/${japan}/outfits`, { outfitIds: [L.olive, L.cream, L.camel, L.cashmere] });
+check("adding and removing other looks keeps the days", (await daysNow())[L.olive] === "2027-01-01" && (await daysNow())[L.camel] === "2027-01-02");
+check(
+  "a day in one suitcase is not a day in another",
+  Object.keys((await A.api(`/api/suitcases/${work}`)).body?.data?.days ?? { x: 1 }).length === 0,
+);
+check("the pack list is the same pieces, once each", (await A.page.getByTestId("pack-count").innerText()) === "5/12");
+
+// A failed save puts the look back and says so.
+await A.page.route("**/days", (r) => r.fulfill({ status: 500, body: "{}" }));
+await A.page.reload({ waitUntil: "networkidle" });
+await pickOnScreen(L.cashmere, "2027-01-05");
+await A.page.getByRole("alert").filter({ hasText: "did not save" }).waitFor({ timeout: 10000 }).catch(() => {});
+check(
+  "a day that did not save goes back, and says so",
+  (await groupOf(L.cashmere)) === "" && (await A.page.getByRole("alert").filter({ hasText: "did not save" }).count()) === 1,
+);
+await A.page.unroute("**/days");
 
 /* ---------------------------------------------------------------- *
  * 6. On screen
@@ -506,16 +635,60 @@ await shoot(A.page, "10-add-to-suitcase");
 await A.page.getByTestId("sheet-new-suitcase").click();
 await A.page.getByTestId("name-input").fill("Autumn weekends");
 await A.page.getByTestId("name-commit").click();
-await A.page.waitForTimeout(800);
-check("New suitcase from the sheet comes back ticked", (await A.page.getByTestId("suitcase-summary").innerText()).includes("Autumn weekends"));
-await A.page.getByTestId("add-to-suitcase-done").click();
 let saved = false;
 for (let i = 0; i < 30 && !saved; i++) {
   const ids = (await A.api(`/api/outfits/${L.cream}/suitcases`)).body?.data?.suitcaseIds ?? [];
   saved = ids.length === 3 && ids.includes(work) && ids.includes(japan);
   if (!saved) await A.page.waitForTimeout(300);
 }
-check("Done saves the look into three suitcases", saved);
+check("Create puts the look in the new suitcase too, with no second Done", saved);
+let named = false;
+for (let i = 0; i < 30 && !named; i++) {
+  named = (await A.page.getByTestId("add-to-suitcase-sheet").count()) === 0 && (await addRow.innerText()).includes("Autumn weekends");
+  if (!named) await A.page.waitForTimeout(300);
+}
+check("…and the look's page says so, sheet closed", named);
+
+/* The same control right after saving in the builder, where the trip is planned. */
+await A.page.goto(`${BASE}/build`, { waitUntil: "networkidle" });
+await tapUntil(A.page, A.page.getByRole("button", { name: "Search your closet" }), () => A.page.getByRole("dialog").isVisible());
+await A.page.getByRole("dialog").getByRole("button", { name: /Navy striped tee/ }).first().click();
+await A.page.waitForTimeout(400);
+await A.page.keyboard.press("Escape");
+await A.page.locator("header").getByRole("button", { name: "Save" }).click();
+await A.page.getByRole("button", { name: "Save look" }).click();
+const justSaved = A.page.getByTestId("build-saved");
+await justSaved.waitFor({ timeout: 15000 }).catch(() => {});
+check("the builder offers Add to suitcase the moment a look is saved", await onScreen(justSaved.getByTestId("add-to-suitcase")));
+await shoot(A.page, "14-builder-saved");
+await justSaved.getByTestId("add-to-suitcase").click();
+await A.page.locator(`[data-testid=suitcase-chip][data-suitcase-id="${summer}"]`).click();
+await A.page.getByTestId("add-to-suitcase-done").click();
+let fromBuilder = false;
+for (let i = 0; i < 30 && !fromBuilder; i++) {
+  fromBuilder = (await justSaved.innerText()).includes("In Summer") && (await A.api(`/api/suitcases/${summer}`)).body?.data?.outfitIds?.length === 2;
+  if (!fromBuilder) await A.page.waitForTimeout(200);
+}
+check("…and it lands in the suitcase that was tapped", fromBuilder);
+await A.page.goto(`${BASE}/outfits/${L.navy}`, { waitUntil: "networkidle" });
+check("a look's page has Edit pieces and its suitcase side by side", await A.page.evaluate(() => {
+  const a = document.querySelector("[data-testid=edit-pieces]").getBoundingClientRect();
+  const b = document.querySelector("[data-testid=add-to-suitcase]").getBoundingClientRect();
+  return Math.abs(a.top - b.top) < 2 && b.right <= 430;
+}));
+await shoot(A.page, "13-look-page");
+
+/* Put away from the new list still offers Undo. */
+await A.page.goto(`${BASE}/outfits/${L.navy}?back=%2Foutfits%2Fbeta`, { waitUntil: "networkidle" });
+await tapUntil(A.page, A.page.getByTestId("archive-outfit"), async () => new URL(A.page.url()).pathname === "/outfits/beta");
+check("Put away lands on the new list with Undo", await onScreen(A.page.getByTestId("archive-undo")));
+await A.page.getByTestId("archive-undo").getByRole("button", { name: "Undo" }).click();
+let restored = false;
+for (let i = 0; i < 30 && !restored; i++) {
+  restored = (await A.api(`/api/outfits/${L.navy}`)).body?.data?.archivedAt === null;
+  if (!restored) await A.page.waitForTimeout(200);
+}
+check("…and Undo brings it back", restored);
 
 /* Switching back loses nothing: the classic page, and every suitcase kept. */
 await A.page.goto(`${BASE}/outfits`, { waitUntil: "networkidle" });

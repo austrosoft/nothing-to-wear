@@ -207,6 +207,7 @@ async function screen(label, path, ready) {
 
 await screen("/closet", "/closet", "main");
 await screen("/closet/[id]", `/closet/${G.tee}`, "main");
+await post("/api/outfits-beta", { on: false });
 await screen("/outfits (classic)", "/outfits", "main");
 // The beta is a per-account switch (024); the owner runs with it on.
 check("the outfits beta switched on", (await post("/api/outfits-beta", { on: true })).status === 200);

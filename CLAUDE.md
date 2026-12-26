@@ -937,8 +937,8 @@ inspired" state. The words are his, closet words: **"Put away for later"**
   /outfits. The builder's old `window.confirm` delete now opens the same sheet.
   The kept "on you" picture is keyed by the SET, so it goes only when no other
   outfit of hers holds those pieces.
-- **Edit pieces is the one chip under the board; Put away for later and Get
-  rid of are two quiet full-width rows at the END of the page** (after the
+- **Edit pieces and Add to suitcase are the two chips under the board; Put
+  away for later and Get rid of are two quiet full-width rows at the END of the page** (after the
   pieces and the wear log), split by a hairline, each with its one-line
   meaning underneath — Get rid of in red text (outfit-actions-02: three chips
   plus a wrapped explanation under the look read as clutter). None is solid.
@@ -970,6 +970,34 @@ inspired" state. The words are his, closet words: **"Put away for later"**
 ```bash
 node testing/outfit-edit.mjs           # stub Anthropic; same id, the new pieces only, a failure clears
 SHOTS=1 node testing/outfit-edit.mjs   # + coordination/ux/outfit-edit-01/
+```
+
+**Suitcases: the feature existed and a trip was planned without it**
+(suitcase-days-01, 26 Dec). They only show in the new Outfits view, which was
+off by default, and "Add to suitcase" was a row most people scroll past.
+
+- **The new Outfits view is on for every account** (031, and signup writes 1).
+  The switch stays; the classic list is one tap back. `/outfits` redirects, so
+  anything it is handed in the URL (`?archived=`, the Undo line) must be passed
+  along or it is silently lost.
+- **Add to suitcase is where a look is SAVED, not only where it is kept**: a
+  chip on the look's page, on the stylist's Saved screen and in the builder
+  right after Save. One component; without `suitcases` it asks when it opens.
+  Naming a new suitcase there puts the look in it at once, no Done.
+- **A day lives on the MEMBERSHIP row** (`suitcase_outfits.planned_date`), so a
+  look is Friday in one suitcase and unplanned in another. It is text, one
+  look has at most one day per suitcase, several looks can share a day, and it
+  never puts a look in a suitcase by itself (404).
+- **`DaySheet` is our own month, not `<input type="date">`**: iOS fills an
+  empty one with today and fires a change on open, which files a look under a
+  day nobody chose. No headings until something has a day.
+- **A change made with `fetch` needs `router.refresh()`, and a URL changed with
+  `replaceState` must be handed `null`, not `history.state`.** Without the
+  first, the browser's Back replays the old ticks; with the second wrong, Next
+  keeps the old URL and Back opens the other tab.
+
+```bash
+npx tsx testing/outfits-beta.mjs   # needs a dev server on 3750, see its header
 ```
 
 **There is ONE stylist since 30 Sep, and the switch is history.** Dominik:

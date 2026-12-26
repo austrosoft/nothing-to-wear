@@ -14,24 +14,34 @@ interface SuitcaseOption {
 }
 
 /**
- * "Add to suitcase" on a look's own page: a row that says where the look is,
- * and a sheet of suitcase chips with "New suitcase" first.
+ * "Add to suitcase", wherever a saved look is on screen: its own page, and the
+ * moment after saving one in the stylist or the builder, which is when a trip
+ * is being planned. A chip that says where the look is, and a sheet of
+ * suitcase chips with "New suitcase" first.
  *
  * A look can be in as many suitcases as she likes, so the chips are a
  * multi-select. Nothing is written until Done — one PUT for the whole set —
- * so Cancel means cancel. Making a new suitcase from here does write the
- * suitcase (it has to exist to be ticked), and ticks it for this look.
+ * so Cancel means cancel. A new suitcase made from here gets the look at once
+ * and the sheet closes: naming it was the decision, and a Done after Create
+ * was a second yes to the same question.
+ *
+ * `suitcases` and `current` come from the server on the look's page; without
+ * them (a look saved a second ago) the sheet asks when it opens.
  */
 export default function AddToSuitcase({
   outfitId,
-  suitcases: initial,
-  current,
+  suitcases: given,
+  current: givenCurrent,
 }: {
   outfitId: string;
-  suitcases: SuitcaseOption[];
-  current: string[];
+  suitcases?: SuitcaseOption[];
+  current?: string[];
 }) {
   const router = useRouter();
+  const [fetched, setFetched] = useState<{ suitcases: SuitcaseOption[]; current: string[] } | null>(null);
+  const initial = given ?? fetched?.suitcases ?? [];
+  const current = givenCurrent ?? fetched?.current ?? [];
+  const loading = !given && !fetched;
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   // Suitcases made from this sheet, until the refreshed page carries them.
@@ -46,20 +56,43 @@ export default function AddToSuitcase({
     setError(null);
     setBusy(false);
     setOpen(true);
+    if (!given) void load();
   }
 
-  async function done() {
+  async function load() {
+    try {
+      const res = await fetch("/api/suitcases");
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { suitcases: { id: string; name: string; outfitIds: string[] }[] };
+      } | null;
+      if (!res.ok || !body?.ok || !body.data) throw new Error();
+      const all = body.data.suitcases;
+      const inThese = all.filter((s) => s.outfitIds.includes(outfitId)).map((s) => s.id);
+      setFetched({
+        suitcases: all.map((s) => ({ id: s.id, name: s.name, lookCount: s.outfitIds.length })),
+        current: inThese,
+      });
+      setPicked(new Set(inThese));
+    } catch {
+      setError("Your suitcases did not load. Close this and try again.");
+    }
+  }
+
+  async function save(ids: Set<string>) {
     setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/outfits/${outfitId}/suitcases`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ suitcaseIds: [...picked] }),
+        body: JSON.stringify({ suitcaseIds: [...ids] }),
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || !body?.ok) throw new Error(body?.error ?? "That did not save. Try again.");
       setOpen(false);
+      setBusy(false);
+      setFetched((f) => (f ? { suitcases: options, current: [...ids] } : f));
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "That did not save. Try again.");
@@ -76,21 +109,11 @@ export default function AddToSuitcase({
       <button
         type="button"
         onClick={start}
-        className="card mt-3 flex min-h-11 w-full items-center gap-2.5 px-3.5 py-2.5 text-left active:opacity-70"
+        className="chip tap min-w-0 max-w-full gap-1.5 border-accent/40 text-accent active:opacity-70"
         data-testid="add-to-suitcase"
       >
-        <SuitcaseIcon className="size-5 shrink-0 text-muted" />
-        <span className="min-w-0 flex-1 truncate text-[14px]">
-          {inNow.length ? (
-            <>
-              <span className="text-muted">In </span>
-              {inNow.join(", ")}
-            </>
-          ) : (
-            <span className="font-medium">Add to suitcase</span>
-          )}
-        </span>
-        <span className="shrink-0 text-[13px] font-semibold text-accent">{inNow.length ? "Change" : "Add"}</span>
+        <SuitcaseIcon className="size-4 shrink-0" />
+        <span className="truncate">{inNow.length ? `In ${inNow.join(", ")}` : "Add to suitcase"}</span>
       </button>
 
       <Sheet
@@ -112,7 +135,8 @@ export default function AddToSuitcase({
             <button
               type="button"
               onClick={() => setNaming(true)}
-              className="chip gap-1.5 border-dashed border-accent/50 text-accent active:bg-sunk"
+              disabled={loading || busy}
+              className="chip gap-1.5 border-dashed border-accent/50 text-accent active:bg-sunk disabled:opacity-50"
               data-testid="sheet-new-suitcase"
             >
               <PlusIcon className="size-4" />
@@ -168,7 +192,7 @@ export default function AddToSuitcase({
 
           <div className="mt-4">
             {error && <p className="mb-2 text-[13px] text-danger">{error}</p>}
-            <button type="button" onClick={done} disabled={busy} className="btn-block min-h-[52px]" data-testid="add-to-suitcase-done">
+            <button type="button" onClick={() => void save(picked)} disabled={busy || loading} className="btn-block min-h-[52px]" data-testid="add-to-suitcase-done">
               {busy ? "Saving…" : "Done"}
             </button>
           </div>
@@ -183,10 +207,12 @@ export default function AddToSuitcase({
         onCommit={async (name) => {
           const made = await createSuitcaseRequest(name);
           setCreated((c) => [{ id: made.id, name: made.name, lookCount: 0 }, ...c]);
-          setPicked((p) => new Set([...p, made.id]));
-          // Pops the layer's own history entry, which closes it and leaves
-          // the sheet open with the new suitcase ticked.
+          const next = new Set([...picked, made.id]);
+          setPicked(next);
+          // Pops the layer's own history entry, which closes it. If the save
+          // fails the sheet is still there, with the new suitcase ticked.
           window.history.back();
+          await save(next);
         }}
       />
     </>

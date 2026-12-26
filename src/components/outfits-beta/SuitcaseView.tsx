@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Sheet from "@/components/Sheet";
 import OutfitBoard from "@/components/OutfitBoard";
 import LookCard from "./LookCard";
+import DaySheet from "./DaySheet";
 import { imageUrl } from "@/lib/images/url";
 import { lookMeta, type BetaLook } from "@/lib/outfits/beta";
+import { dayLabel, groupByDay } from "@/lib/outfits/days";
 
 export interface PackGroup {
   label: string;
@@ -16,8 +18,8 @@ export interface PackGroup {
 /**
  * Inside a suitcase: Looks | Pack list.
  *
- * The toggle is state with the URL kept in step (replaceState), so the pack
- * count in it moves with every tick instead of waiting on a server round trip.
+ * The URL holds which one (`?view=pack`), changed with replaceState, so a
+ * toggle never waits on a server round trip and Back returns to the same side.
  */
 export default function SuitcaseView({
   suitcaseId,
@@ -26,7 +28,7 @@ export default function SuitcaseView({
   suitcaseNames,
   groups,
   packed: initialPacked,
-  initialView,
+  days: initialDays,
 }: {
   suitcaseId: string;
   looks: BetaLook[];
@@ -34,19 +36,22 @@ export default function SuitcaseView({
   suitcaseNames: Record<string, string>;
   groups: PackGroup[];
   packed: string[];
-  initialView: "looks" | "pack";
+  /** outfit id → YYYY-MM-DD, for the looks that have a day. */
+  days: Record<string, string>;
 }) {
-  const [view, setView] = useState(initialView);
+  const router = useRouter();
+  const pathname = usePathname();
+  const view = useSearchParams().get("view") === "pack" ? "pack" : "looks";
+  // `null`, not `window.history.state`: handed its own state back, Next takes
+  // the call for its own and keeps the OLD url, which the next refresh and
+  // the browser's Back then restore.
+  const setView = (next: "looks" | "pack") =>
+    window.history.replaceState(null, "", next === "pack" ? `${pathname}?view=pack` : pathname);
+  const [days, setDays] = useState(initialDays);
+  const [dayFor, setDayFor] = useState<BetaLook | null>(null);
   const [packed, setPacked] = useState(() => new Set(initialPacked));
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const url = `${window.location.pathname}${view === "pack" ? "?view=pack" : ""}`;
-    if (url !== `${window.location.pathname}${window.location.search}`) {
-      window.history.replaceState(window.history.state, "", url);
-    }
-  }, [view]);
 
   const total = groups.reduce((n, g) => n + g.pieces.length, 0);
   const done = groups.reduce((n, g) => n + g.pieces.filter((p) => packed.has(p.itemId)).length, 0);
@@ -67,6 +72,8 @@ export default function SuitcaseView({
         body: JSON.stringify({ itemId, packed: next }),
       });
       if (!res.ok) throw new Error();
+      // So the browser's Back to this page does not replay the old ticks.
+      router.refresh();
     } catch {
       // Put the tick back the way the server has it, and say so beside it.
       setPacked((s) => {
@@ -78,6 +85,38 @@ export default function SuitcaseView({
       setError("That tick did not save. Try again.");
     }
   }
+
+  /** Moves the look at once, and puts it back if the save fails. */
+  async function plan(look: BetaLook, day: string | null) {
+    setDayFor(null);
+    const before = days[look.id] ?? null;
+    if (day === before) return;
+    const place = (to: string | null) =>
+      setDays((d) => {
+        const copy = { ...d };
+        if (to) copy[look.id] = to;
+        else delete copy[look.id];
+        return copy;
+      });
+    setError(null);
+    place(day);
+    try {
+      const res = await fetch(`/api/suitcases/${suitcaseId}/days`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ outfitId: look.id, day }),
+      });
+      if (!res.ok) throw new Error();
+      // So the browser's Back to this page does not replay the old plan.
+      router.refresh();
+    } catch {
+      place(before);
+      setError(`The day for “${look.name}” did not save. Try again.`);
+    }
+  }
+
+  const groupsByDay = groupByDay(looks, days);
+  const anyDay = groupsByDay.some((g) => g.day !== null);
 
   const seg = (on: boolean) =>
     `flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl text-[14px] font-medium transition-colors ${
@@ -100,10 +139,15 @@ export default function SuitcaseView({
           className={seg(view === "pack")}
           data-testid="tab-pack"
         >
-          Pack list{" "}
-          <span className="font-normal tabular-nums opacity-60" data-testid="pack-count">
-            {done}/{total}
-          </span>
+          Pack list
+          {total > 0 && (
+            <span className="font-normal tabular-nums opacity-60">
+              <span data-testid="pack-count">
+                {done}/{total}
+              </span>{" "}
+              packed
+            </span>
+          )}
         </button>
       </div>
 
@@ -112,7 +156,7 @@ export default function SuitcaseView({
           <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center" data-testid="suitcase-empty">
             <p className="text-[15px] font-medium">Nothing in this suitcase yet.</p>
             <p className="max-w-[17rem] text-[13px] leading-relaxed text-muted">
-              Pick the looks that go in it. The pack list builds itself from their pieces.
+              Add saved looks here, or tap Add to suitcase on any look.
             </p>
             <button type="button" onClick={() => setAdding(true)} className="btn-block mt-1 max-w-[17rem]" data-testid="add-looks">
               Add looks
@@ -123,21 +167,50 @@ export default function SuitcaseView({
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className="btn-ghost mt-3 w-full"
+              className="btn-ghost mt-3 w-full text-accent"
               data-testid="add-looks"
             >
               Add or remove looks
             </button>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {looks.map((look) => (
-                <LookCard
-                  key={look.id}
-                  look={look}
-                  href={`/outfits/${look.id}?back=${encodeURIComponent(`/outfits/suitcases/${suitcaseId}`)}`}
-                  suitcaseNames={suitcaseNames}
-                />
-              ))}
-            </div>
+            {error && (
+              <p className="mt-3 text-[13px] text-danger" role="alert">
+                {error}
+              </p>
+            )}
+            {groupsByDay.map((g) => (
+              <section key={g.day ?? "none"} className="mt-4" data-testid="day-group" data-day={g.day ?? ""}>
+                {/* No headings until something has a day: "No day yet" over
+                    every look would be a label on the default case. */}
+                {anyDay && (
+                  <h2 className={`mb-2 text-[15px] font-semibold ${g.day ? "" : "text-muted"}`}>
+                    {g.day ? dayLabel(g.day) : "No day yet"}
+                  </h2>
+                )}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {g.looks.map((look) => (
+                    <LookCard
+                      key={look.id}
+                      look={look}
+                      href={`/outfits/${look.id}?back=${encodeURIComponent(`/outfits/suitcases/${suitcaseId}`)}`}
+                      suitcaseNames={suitcaseNames}
+                      footer={
+                        <button
+                          type="button"
+                          onClick={() => setDayFor(look)}
+                          aria-label={`${g.day ? "Change day" : "Pick a day"} for ${look.name}`}
+                          className="flex min-h-11 w-full items-center gap-2 px-3 text-[14px] font-medium text-accent active:opacity-60"
+                          data-testid="pick-day"
+                          data-look-id={look.id}
+                        >
+                          <CalendarIcon />
+                          {g.day ? "Change day" : "Pick a day"}
+                        </button>
+                      }
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
           </>
         )
       ) : total === 0 ? (
@@ -197,9 +270,33 @@ export default function SuitcaseView({
         allLooks={allLooks}
         current={looks.map((l) => l.id)}
         onClose={() => setAdding(false)}
+        onSaved={(ids) =>
+          // A look taken out loses its day on the server; forget it here too,
+          // or adding it back would show a day that is no longer stored.
+          setDays((d) => Object.fromEntries(Object.entries(d).filter(([id]) => ids.has(id))))
+        }
       />
       )}
+
+      {dayFor && (
+        <DaySheet
+          lookName={dayFor.name}
+          day={days[dayFor.id] ?? null}
+          planned={looks.flatMap((l) => (l.id !== dayFor.id && days[l.id] ? [days[l.id]] : []))}
+          onPick={(day) => void plan(dayFor, day)}
+          onClose={() => setDayFor(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
+      <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+    </svg>
   );
 }
 
@@ -230,11 +327,13 @@ function AddLooksSheet({
   allLooks,
   current,
   onClose,
+  onSaved,
 }: {
   suitcaseId: string;
   allLooks: BetaLook[];
   current: string[];
   onClose: () => void;
+  onSaved: (ids: Set<string>) => void;
 }) {
   const router = useRouter();
   const [picked, setPicked] = useState<Set<string>>(new Set(current));
@@ -254,6 +353,7 @@ function AddLooksSheet({
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!res.ok || !body?.ok) throw new Error(body?.error ?? "That did not save. Try again.");
+      onSaved(picked);
       onClose();
       router.refresh();
     } catch (err) {

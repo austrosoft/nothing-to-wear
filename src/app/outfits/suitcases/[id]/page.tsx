@@ -18,20 +18,18 @@ export const dynamic = "force-dynamic";
  */
 export default async function SuitcasePage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ view?: string }>;
 }) {
   const { id } = await params;
-  const { view } = await searchParams;
   const suitcase = await getSuitcase(id);
   if (!suitcase) notFound();
 
   const { looks: all, suitcases } = await loadBeta();
   const byId = new Map(all.map((l) => [l.id, l]));
   const looks = suitcase.outfitIds.map((oid) => byId.get(oid)).filter((l) => l !== undefined);
-  const suitcaseNames = Object.fromEntries(suitcases.map((s) => [s.id, s.name]));
+  // The tags on each look name the OTHER suitcases it is in; this one is the title.
+  const suitcaseNames = Object.fromEntries(suitcases.filter((s) => s.id !== id).map((s) => [s.id, s.name]));
 
   // The pack list: every piece once, counted by how many looks use it.
   const pieces = new Map<string, PackGroup["pieces"][number] & { category: string }>();
@@ -70,7 +68,7 @@ export default async function SuitcasePage({
           suitcaseNames={suitcaseNames}
           groups={groups}
           packed={suitcase.packed}
-          initialView={view === "pack" ? "pack" : "looks"}
+          days={suitcase.days}
         />
       </Screen>
     </>
