@@ -14,7 +14,7 @@ import { nanoid } from "nanoid";
 import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
-import { CATEGORIES, OUTFIT_SLOTS, type Category, type OutfitSlot, type WearType } from "@/lib/taxonomy";
+import { CATEGORIES, isLayer, OUTFIT_SLOTS, type Category, type OutfitSlot, type WearType } from "@/lib/taxonomy";
 import type { BetaLook, BetaPiece, BetaSuitcase } from "./beta";
 import { findPreviews, previewSignature } from "./previews";
 
@@ -301,6 +301,7 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
             name: t.items.name,
             brand: t.items.brand,
             category: t.items.category,
+            subcategory: t.items.subcategory,
             warmth: t.items.warmth,
             wearType: t.items.wearType,
             primaryImageId: t.items.primaryImageId,
@@ -340,6 +341,7 @@ export async function loadBeta(): Promise<{ looks: BetaLook[]; suitcases: BetaSu
       brand: p.brand,
       category: asCategory(p.category),
       slot: asSlot(p.slot),
+      layer: isLayer(p),
       warmth: p.warmth,
       wearType: (p.wearType as WearType | null) ?? null,
       imageId: p.primaryImageId ?? firstImage.get(p.itemId) ?? null,

@@ -49,7 +49,7 @@ export default function LookCard({
         <OutfitBoard
           variant="chip"
           className="rounded-xl"
-          items={look.pieces.map((p) => ({ itemId: p.itemId, imageId: p.imageId, slot: p.slot, name: p.name }))}
+          items={look.pieces.map((p) => ({ itemId: p.itemId, imageId: p.imageId, slot: p.slot, layer: p.layer, name: p.name }))}
         />
         {/*
           The kept "on you" picture (preview-01), a small inset in the

@@ -21,6 +21,8 @@ export interface BetaPiece {
   category: Category;
   /** Where the look puts it — what the flat-lay is laid out by. */
   slot: OutfitSlot;
+  /** Worn open over the rest — the flat-lay draws it beside, like a jacket. */
+  layer: boolean;
   warmth: number;
   /** Work only / Anytime / Not for work — what the "For" filter reads. */
   wearType?: WearType | null;

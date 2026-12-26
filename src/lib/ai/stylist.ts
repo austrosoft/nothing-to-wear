@@ -5,6 +5,7 @@ import type { BoardItem } from "@/lib/render/types";
 import {
   CATEGORY_TO_SLOT,
   FORMALITY_LABELS,
+  isLayer,
   slotLimit,
   OUTFIT_SLOTS,
   SEASONS,
@@ -373,7 +374,9 @@ export function serialiseItem(item: Item, descriptionChars: number): string {
   return [
     item.id,
     item.name,
-    item.category,
+    // "top, layer" for a cardigan: the category is still the truth, and this is
+    // what tells the model it can go over a dress (layer-02).
+    isLayer(item) ? `${item.category}, layer` : item.category,
     /*
      * FIT, WHICH THE MODEL WROTE AND THEN COULD NOT SEE.
      *
@@ -605,6 +608,7 @@ export function validateOutfits(
         itemId: item.id,
         imageId: item.primaryImageId ?? item.imageIds[0] ?? null,
         slot,
+        layer: isLayer(item),
         name: item.name,
         styleNote: piece.styleNote?.trim() || null,
       });

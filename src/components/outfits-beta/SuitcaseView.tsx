@@ -305,7 +305,7 @@ function AddLooksSheet({
                       <OutfitBoard
                         variant="chip"
                         className="rounded-lg"
-                        items={look.pieces.map((p) => ({ itemId: p.itemId, imageId: p.imageId, slot: p.slot, name: p.name }))}
+                        items={look.pieces.map((p) => ({ itemId: p.itemId, imageId: p.imageId, slot: p.slot, layer: p.layer, name: p.name }))}
                       />
                     </div>
                     <div className="min-w-0 flex-1">

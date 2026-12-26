@@ -911,7 +911,12 @@ export default function AlphaStylist({
     };
     const removePiece = (piece: AlphaPiece) => {
       if (look.pieces.length <= 1) return; // never an empty look
-      const entry: MemoryEntry = { kind: "no_category", value: piece.slot, label: `No ${plural(piece.slot)}` };
+      // Taking the cardigan off is about the cardigan. "No tops" would strip the
+      // tee under it from every later look (layer-02).
+      const onlyThis = piece.layer || look.pieces.some((p) => p.slot === piece.slot && p.itemId !== piece.itemId);
+      const entry: MemoryEntry = onlyThis
+        ? { kind: "reject", value: piece.itemId, label: `Not: ${piece.name.length > 28 ? (piece.subcategory || piece.category).toLowerCase() : piece.name}` }
+        : { kind: "no_category", value: piece.slot, label: `No ${plural(piece.slot)}` };
       setMemory([
         ...memory.filter(
           (m) => !((m.kind === "keep" || m.kind === "reject") && m.value === piece.itemId) && !(m.kind === "no_category" && m.value === piece.slot),

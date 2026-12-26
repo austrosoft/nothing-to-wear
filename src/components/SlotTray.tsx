@@ -31,8 +31,8 @@ export function emptySlots(): SlotFill {
  * keeps a 44px hit box tucked into the tile's top-right corner.
  */
 export default function SlotTray({ slots, onOpenSlot, onRemove }: SlotTrayProps) {
-  // The collage renderer drops top and bottom when a dress is present, so the
-  // tray dims them rather than letting the board quietly ignore two pieces.
+  // A dress needs no bottom, so an empty one steps back. Never the top slot (a
+  // cardigan goes over a dress), and never a filled slot: the board draws it.
   const hasDress = slots.dress.length > 0;
 
   return (
@@ -42,7 +42,7 @@ export default function SlotTray({ slots, onOpenSlot, onRemove }: SlotTrayProps)
           key={slot}
           slot={slot}
           items={slots[slot]}
-          eclipsed={hasDress && (slot === "top" || slot === "bottom")}
+          eclipsed={hasDress && slot === "bottom" && slots.bottom.length === 0}
           onOpen={() => onOpenSlot(slot)}
           onRemove={(itemId) => onRemove(slot, itemId)}
         />

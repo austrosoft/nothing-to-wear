@@ -14,6 +14,8 @@ export interface BoardItem {
   /** Image to draw. Prefer the cutout rendition. */
   imageId: string | null;
   slot: OutfitSlot;
+  /** Worn open over the rest (`isLayer`): a cardigan. Required, so no screen can forget it. */
+  layer: boolean;
   name: string;
   styleNote?: string | null;
 }

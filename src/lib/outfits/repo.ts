@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import { currentAccountId } from "@/lib/accounts";
 import * as t from "@/lib/db/schema";
 import type { OutfitRow } from "@/lib/db/schema";
-import type { OutfitSlot } from "@/lib/taxonomy";
+import { isLayer, type OutfitSlot } from "@/lib/taxonomy";
 import { getItem, type Item } from "@/lib/items/repo";
 import { DuplicatePieceError, isUniqueConstraintError } from "@/lib/errors";
 import type { BoardItem } from "@/lib/render/types";
@@ -396,6 +396,7 @@ export function toBoardItems(outfit: Outfit): BoardItem[] {
     itemId: piece.itemId,
     imageId: piece.item.primaryImageId ?? piece.item.imageIds[0] ?? null,
     slot: piece.slot,
+    layer: isLayer(piece.item),
     name: piece.item.name,
     styleNote: piece.styleNote,
   }));

@@ -34,7 +34,7 @@ import { listItems, type Item } from "@/lib/items/repo";
 import { listOutfits, recentWearNotes } from "@/lib/outfits/repo";
 import { currentAccountId, wearNotesEnabled } from "@/lib/accounts";
 import { styleProfile } from "@/lib/profile";
-import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
+import { CATEGORY_TO_SLOT, isLayer, OUTFIT_SLOTS, type Category, type OutfitSlot } from "@/lib/taxonomy";
 
 /**
  * THE ALPHA STYLIST — "a delightful outfit, every time" (product-02, alpha-01).
@@ -216,7 +216,10 @@ export function nudgesFor(look: AlphaPiece[], allowed: Item[]): NudgeId[] {
       return cur ? i.formality > cur.formality : false;
     }),
     swap_shoes: slots.has("shoes") && others.some((i) => slotOf(i) === "shoes"),
-    add_layer: !slots.has("outerwear") && others.some((i) => slotOf(i) === "outerwear"),
+    add_layer:
+      !slots.has("outerwear") &&
+      !look.some((p) => p.layer) &&
+      others.some((i) => slotOf(i) === "outerwear" || isLayer(i)),
     warmer: others.some(
       (i) => ["top", "outerwear", "dress"].includes(slotOf(i) ?? "") && i.warmth > maxWarmth,
     ),
@@ -262,7 +265,9 @@ export async function swapCandidates(input: {
       score: current
         ? -Math.abs(i.formality - current.formality) -
           0.5 * Math.abs(i.warmth - current.warmth) +
-          (primaryColour(i) !== primaryColour(current) ? 0.3 : 0)
+          (primaryColour(i) !== primaryColour(current) ? 0.3 : 0) -
+          // A cardigan swaps for another cardigan before it swaps for a tee.
+          (isLayer(i) !== isLayer(current) ? 3 : 0)
         : 0,
     }))
     .sort((a, b) => b.score - a.score)
@@ -303,6 +308,7 @@ function toPiece(item: Item, slot: OutfitSlot, styleNote: string | null): AlphaP
     itemId: item.id,
     imageId: item.primaryImageId ?? item.imageIds[0] ?? null,
     slot,
+    layer: isLayer(item),
     name: item.name,
     styleNote,
     category: item.category,
@@ -413,7 +419,7 @@ Some lines end with her note: "…" — the owner's own words about that garment
 Rules:
 - Every itemId must be copied character for character from a catalogue line. Only the clothes in the catalogue exist; never suggest buying anything.
 - A wearable outfit is a top and a bottom, or a dress. Add outerwear, shoes, a bag, jewelry and accessories when they earn their place. Outerwear is for warmth, weather, or a formality the request asked for — never just to make a look feel finished.
-- One piece per slot, except: tops LAYER (up to three — a tee under a shirt, a vest or cardigan over a long sleeve), and accessory and jewelry may repeat. A piece's slot follows its category. Each garment at most once in a look.
+- One piece per slot, except: tops LAYER (up to three — a tee under a shirt, a vest or cardigan over a long sleeve), and accessory and jewelry may repeat. A top marked "layer" (a cardigan, an overshirt) is worn open over another top OR over a dress; its slot is still top. A piece's slot follows its category. Each garment at most once in a look.
 - Every garment you mention anywhere — in a styleNote, the name, why or vision — must be one of the look's pieces. If a layer is worth wearing underneath, put it IN the pieces.
 - When the request is about temperature, sort on the warmth numbers: the warmest pieces in the catalogue are the answer for cold. Never leave a warmer garment unused and then say in shortfall that the closet is not warm enough.
 
