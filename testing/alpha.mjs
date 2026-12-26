@@ -281,7 +281,7 @@ check(
   "alpha-13 f: /admin shows the switch numbers as history that ended with this ship, and 'On it now' is gone",
   /The beta switch · history, ended 30 Sep/i.test(await owner.getByTestId("switch-history").innerText().catch(() => "")) && !/On it now/.test(await owner.getByTestId("switch-summary").innerText().catch(() => "")),
 );
-await owner.getByText(bCreds.email).last().click();
+await owner.getByRole("button", { name: new RegExp(bCreds.email) }).click();
 await sleep(300);
 check("…and an account row has no beta toggle", (await owner.getByTestId(`alpha-${bId}`).count()) === 0);
 const cols = (await db.execute("pragma table_info(stylist_events)")).rows.map((r) => r.name).join(",");

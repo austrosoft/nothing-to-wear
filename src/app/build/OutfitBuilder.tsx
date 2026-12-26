@@ -15,7 +15,7 @@ import type { Item } from "@/lib/items/repo";
 import type { Outfit } from "@/lib/outfits/repo";
 import type { BoardItem } from "@/lib/render/types";
 import { PageHeader, Screen } from "@/components/PageHeader";
-import { MULTI_SLOTS, OUTFIT_SLOTS, slotLimit, type OutfitSlot } from "@/lib/taxonomy";
+import { isLayer, MULTI_SLOTS, OUTFIT_SLOTS, slotLimit, withTopPick, type OutfitSlot } from "@/lib/taxonomy";
 import { lookSignature, stylistKeepHref } from "@/lib/ai/stylist-alpha-types";
 import { DeleteOutfitSheet } from "@/components/OutfitArchive";
 
@@ -88,6 +88,7 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
           itemId: item.id,
           imageId: item.primaryImageId ?? item.imageIds[0] ?? null,
           slot,
+          layer: isLayer(item),
           name: item.name,
           styleNote: styleNotes[item.id] ?? null,
         })),
@@ -113,7 +114,9 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
         ? current[slot].some((i) => i.id === item.id)
           ? current[slot]
           : [...current[slot], item]
-        : [item];
+        : slot === "top"
+          ? withTopPick(current.top, item)
+          : [item];
       return next;
     });
   }, []);
@@ -227,7 +230,6 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
     Boolean(outfit?.rationale) && originalSet !== null && lookSignature(chosen.map((i) => ({ itemId: i.id }))) !== originalSet;
 
   const empty = chosen.length === 0;
-  const dressClash = slots.dress.length > 0 && (slots.top.length > 0 || slots.bottom.length > 0);
 
   return (
     <>
@@ -280,20 +282,6 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
               setState("idle");
             }}
           />
-        )}
-
-        {dressClash && (
-          <p className="card mt-2.5 flex items-center gap-2 px-3 py-2 text-[13px] leading-snug text-muted">
-            <span className="min-w-0 flex-1">
-              A dress stands in for a top and a bottom — those won&apos;t show.
-            </span>
-            <button
-              className="tap shrink-0 px-1 text-[13px] font-semibold text-accent"
-              onClick={() => setSlots((current) => ({ ...current, top: [], bottom: [] }))}
-            >
-              Take them out
-            </button>
-          </p>
         )}
 
         {/* Just saved: what a saved look is usually for next, a trip. */}

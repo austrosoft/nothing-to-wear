@@ -15,6 +15,7 @@ import { searchItems } from "@/lib/items/search";
 import {
   CATEGORY_LABELS,
   MULTI_SLOTS,
+  isLayer,
   OUTFIT_SLOTS,
   type Category,
   type OutfitSlot,
@@ -326,6 +327,7 @@ function Row({ item, picked, onClick }: { item: Item; picked: boolean; onClick: 
           <span className="truncate text-[11px] text-muted">
             {[
               CATEGORY_LABELS[item.category as Category],
+              isLayer(item) ? "layer" : null,
               item.brand,
               item.status !== "owned" ? item.status : null,
               unusable ? "not worn in an outfit" : null,

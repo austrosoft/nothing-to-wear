@@ -875,6 +875,34 @@ three (validation, the outfits schema, the builder's load); every other single
 slot stays one. And `alphaSuggest` rejects WHOLE any look that lost a piece in
 validation: its words were written about the piece that is gone.
 
+**A cardigan is a LAYER, its category stays Tops, and the board never leaves a
+piece out** (layer-02). A cardigan saved over a dress was in the outfit and
+missing from the board, because the collage dropped every top and bottom when
+there was a dress. Dominik chose a "layer" marking over moving cardigans to
+Outerwear, which would muddle that filter and the stylist.
+
+- **`isLayer()` in `taxonomy.ts` reads it off the name and subcategory;
+  nothing is stored.** The labeller already writes "cardigan", so the whole
+  closet was right the day it shipped, with no re-read and no new control. A
+  wrong answer is fixed by editing the name or type. "Vest" is left out on
+  purpose, and a "kimono-sleeve blouse" is an ordinary top.
+- **The board draws every piece.** Layers, jackets and anything worn with a
+  dress go beside the body, and a layer is drawn OVER its neighbour. The test
+  walks every slot combination for a missing piece. `BoardItem.layer` is
+  required so a new screen cannot forget it.
+- **Builder:** a cardigan joins the top it goes over, a new top keeps the
+  cardigan on, and either replaces its own kind (`withTopPick`).
+- **Stylist:** the catalogue line reads `top, layer`. Taking a cardigan off a
+  look is a "Not:" on that piece, never "No tops", which would strip the tee
+  from every later look. **Try-on:** a cardigan with nothing under it gets the
+  white tee, like a jacket.
+- Not measured: how often the real model now puts a layer over a dress.
+
+```bash
+npx tsx testing/layers.mts     # what is a layer, and every board combination
+node testing/layers-flow.mjs   # the builder, the saved look and the stylist; stub Anthropic
+```
+
 **"+ Add a piece" is her overruling the stylist, on purpose.** *"Even if it's
 nonsensical, we should allow it. And then we generate things based on that."*
 The last tile on the board; a kind, then ANY garment the For filter admits (a

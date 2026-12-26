@@ -244,6 +244,44 @@ export const CATEGORY_TO_SLOT: Record<Category, OutfitSlot | null> = {
 };
 
 /**
+ * Open pieces worn OVER something else: a cardigan over a top or a dress
+ * (layer-02). Dominik chose a "layer" marking over moving them to Outerwear,
+ * which would muddle that filter and the stylist, so the CATEGORY STAYS `top`
+ * and this only says how the piece is worn.
+ *
+ * READ OFF THE GARMENT, NOT STORED. The labeller already writes "cardigan" as
+ * the subcategory, so every piece already in a closet is a layer today with no
+ * re-read, and a wrong answer is corrected by editing the name or type she can
+ * see rather than by one more control.
+ *
+ * "Vest" is not here on purpose: it is a tank top in one country and a gilet
+ * in another. The lookahead is for a detail named after a layer, such as a
+ * kimono-sleeve blouse or a cardigan-stitch jumper, which is an ordinary top.
+ */
+const LAYER_WORDS =
+  /\b(?:cardigans?|cardis?|over-?shirts?|shackets?|shrugs?|boleros?|kimonos?|gilets?|waistcoats?|dusters?|open[- ]front)\b(?![- ](?:sleeved?|sleeves|stitch|style|collar|neck|neckline)\b)/i;
+
+export function isLayer(item: { category: string; name: string; subcategory?: string | null }): boolean {
+  if (CATEGORY_TO_SLOT[item.category as Category] !== "top") return false;
+  return LAYER_WORDS.test(item.subcategory ?? "") || LAYER_WORDS.test(item.name);
+}
+
+/**
+ * What the top slot holds after she picks `next` in the builder. A layer joins
+ * the top it goes over; a top changes what is underneath and leaves the layer
+ * on. Either one replaces its own kind, the way every single slot behaves.
+ */
+export function withTopPick<T extends { id: string; category: string; name: string; subcategory?: string | null }>(
+  current: readonly T[],
+  next: T,
+): T[] {
+  const others = current.filter((i) => i.id !== next.id);
+  return isLayer(next)
+    ? [...others.filter((i) => !isLayer(i)), next]
+    : [next, ...others.filter((i) => isLayer(i))];
+}
+
+/**
  * The three things a body needs on it before a try-on picture is decent:
  * something on top, something on the legs, something on the feet. Try-on
  * (tryon-01) fills any of these a look lacks with a neutral basic — never
@@ -256,10 +294,12 @@ export type TryOnCore = (typeof TRYON_CORE)[number];
  * Which of `TRYON_CORE` a look's pieces leave uncovered, read off
  * `CATEGORY_TO_SLOT` rather than a second list. A `dress` slot covers top AND
  * bottom. Outerwear covers NOTHING: a jacket with no top is a jacket over a
- * white tee, not a jacket on bare skin.
+ * white tee, not a jacket on bare skin. An open layer (a cardigan) is the same.
  */
-export function tryOnGaps(categories: readonly Category[]): TryOnCore[] {
-  const slots = new Set(categories.map((c) => CATEGORY_TO_SLOT[c]));
+export function tryOnGaps(
+  items: readonly { category: string; name: string; subcategory?: string | null }[],
+): TryOnCore[] {
+  const slots = new Set(items.filter((i) => !isLayer(i)).map((i) => CATEGORY_TO_SLOT[i.category as Category]));
   const covered: Record<TryOnCore, boolean> = {
     top: slots.has("top") || slots.has("dress"),
     bottom: slots.has("bottom") || slots.has("dress"),

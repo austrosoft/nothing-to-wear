@@ -45,7 +45,7 @@ import {
   saveImage,
   writeVariant,
 } from "@/lib/storage/images";
-import { CATEGORY_TO_SLOT, OUTFIT_SLOTS, tryOnGaps, type Category, type TryOnCore } from "@/lib/taxonomy";
+import { CATEGORY_TO_SLOT, isLayer, OUTFIT_SLOTS, tryOnGaps, type Category, type TryOnCore } from "@/lib/taxonomy";
 import { priceOf } from "./client";
 import { ensureFaceBox, forgetFaceBox, type FaceBox } from "./face-box";
 import {
@@ -144,7 +144,7 @@ export function buildTryOnPrompt({
     garments.forEach((g, i) => lines.push(`- Image ${i + first}: ${g.description}`));
     lines.push(
       "Reproduce each garment faithfully — the same colour, pattern, texture, details and fit as in its photo. Do not invent logos, prints or extra pieces.",
-      "Layer them the way a person would wear them: outerwear over the top, a top tucked or untucked as suits it.",
+      "Layer them the way a person would wear them: outerwear over the top, a piece marked as an open layer worn open over the top or dress so both show, a top tucked or untucked as suits it.",
     );
   }
   if (fillers.length) {
@@ -385,7 +385,7 @@ export function estimateTryOnDollars(model = GEMINI_IMAGE_MODEL): number | null 
  * ------------------------------------------------------------------------ */
 
 /** What the try-on needs to know about a garment — an `Item` satisfies it. */
-type Garment = Pick<Item, "name" | "category" | "colors" | "primaryImageId" | "imageIds">;
+type Garment = Pick<Item, "name" | "category" | "subcategory" | "colors" | "primaryImageId" | "imageIds">;
 type Piece = { item: Garment };
 
 /** Body-covering slots first, in OUTFIT_SLOTS order; pieces with no slot dropped. */
@@ -435,7 +435,7 @@ async function dress({
   const pieces = orderPieces(input).slice(0, MAX_GARMENTS);
 
   const garments: PromptGarment[] = [];
-  const sentCategories: Category[] = [];
+  const sent: Garment[] = [];
   const images: GeminiImage[] = face ? [person, face] : [person];
   for (const piece of pieces) {
     const id = piece.item.primaryImageId ?? piece.item.imageIds[0];
@@ -443,15 +443,15 @@ async function dress({
     if (!img) continue;
     const colours = piece.item.colors.map((c) => c.name).join(", ");
     garments.push({
-      description: `${piece.item.name} (${piece.item.category}${colours ? `, ${colours}` : ""})`,
+      description: `${piece.item.name} (${isLayer(piece.item) ? "open layer" : piece.item.category}${colours ? `, ${colours}` : ""})`,
     });
-    sentCategories.push(piece.item.category as Category);
+    sent.push(piece.item);
     images.push(img);
   }
 
   // Gaps are read off the garments actually SENT: a piece whose photo is gone
   // cannot be drawn, so its slot needs a filler like any other.
-  const gaps = tryOnGaps(sentCategories);
+  const gaps = tryOnGaps(sent);
   const prompt = buildTryOnPrompt({ garments, fillers: gaps.map((g) => TRYON_FILLERS[g].prompt), face: Boolean(face) });
 
   const model = GEMINI_IMAGE_MODEL;
