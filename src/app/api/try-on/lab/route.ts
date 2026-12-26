@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { sameSecret } from "@/lib/invite";
 import { z } from "zod";
 import { notFound } from "next/navigation";
 import { handleError, ok } from "@/lib/api";
@@ -35,9 +35,7 @@ const decode = (b64: string) => Buffer.from(b64.replace(/^data:[^,]*,/, ""), "ba
 function tokenMatches(given: string | null): boolean {
   const want = process.env.CLOTHER_TRYON_LAB_TOKEN?.trim();
   if (!want || !given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(want);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return sameSecret(given, want);
 }
 
 /**

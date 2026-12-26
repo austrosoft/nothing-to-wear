@@ -19,7 +19,7 @@
  * test "no variable set means CLOSED" without a second dev server.
  *
  * Run:
- *   CLOTHER_DATA_DIR=/tmp/clother-inv CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/clother-inv CLOTHER_INVITE_CODE=test-invite TRUST_PROXY=1 npx next dev -p 3100
  *   node testing/invite.mjs
  */
 import { chromium } from "playwright";
@@ -78,7 +78,12 @@ import { writeFileSync, unlinkSync } from "node:fs";
 writeFileSync("scripts/_invite-probe.mts", probe);
 let pure = {};
 try {
-  const out = execFileSync("npx", ["tsx", "scripts/_invite-probe.mts"], { encoding: "utf8" });
+  const out = execFileSync("npx", ["tsx", "scripts/_invite-probe.mts"], {
+    encoding: "utf8",
+    // The x-forwarded-for half asserts how a trusted proxy's header is read;
+    // off a proxy it is not read at all (sec-02, asserted in security.mjs).
+    env: { ...process.env, TRUST_PROXY: "1" },
+  });
   for (const line of out.split("\n")) {
     const m = line.match(/^RESULT (\w+) (.*)$/);
     if (m) pure[m[1]] = JSON.parse(m[2]);

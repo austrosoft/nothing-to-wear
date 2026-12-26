@@ -99,9 +99,12 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
          * pending card. A few seconds is long enough to survive a tab switch
          * and short enough that the real cutout appears promptly.
          */
+        // PRIVATE, never public (sec-02): these are her wardrobe and her
+        // full-body try-on photo, behind a session. `public` let any shared
+        // cache between her phone and Railway keep a copy for a year.
         "Cache-Control": notReady
-          ? "public, max-age=5, must-revalidate"
-          : "public, max-age=31536000, immutable",
+          ? "private, max-age=5, must-revalidate"
+          : "private, max-age=31536000, immutable",
         // Lets a client poll for the real cutout without decoding the body.
         "X-Clother-Variant": served,
       },

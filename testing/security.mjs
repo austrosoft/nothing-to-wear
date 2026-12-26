@@ -14,7 +14,7 @@
  *   5. Wrong invite codes from everyone together are capped.
  *
  * The pure half runs with no server. The HTTP half needs one:
- *   CLOTHER_DATA_DIR=/tmp/sec-data CLOTHER_INVITE_CODE=test-invite npx next dev -p 3100
+ *   CLOTHER_DATA_DIR=/tmp/sec-data CLOTHER_INVITE_CODE=test-invite TRUST_PROXY=1 npx next dev -p 3100
  *   node testing/security.mjs
  * Run the HTTP half on a FRESH server: it spends the whole-internet invite
  * bucket on purpose, and signup is closed for an hour afterwards.
@@ -149,6 +149,47 @@ check("today's spend is priced", got.dollarsTodayPositive === true);
 check("spend alert line defaults to $2", got.spendLineDefault === 2);
 
 /* ---------------------------------------------------------------- *
+ * sec-02, pure: proxy trust and the secret compare
+ * ---------------------------------------------------------------- */
+
+const probe2 = `
+import { clientAddress, inviteMatches, sameSecret } from "@/lib/invite";
+const say = (k, v) => console.log("RESULT " + k + " " + JSON.stringify(v));
+const req = new Request("http://x/", { headers: { "x-forwarded-for": "1.2.3.4, 198.51.100.9" } });
+say("addr", clientAddress(req));
+say("same", sameSecret("abc", "abc"));
+say("differentLength", sameSecret("abc", "abcd"));
+say("inviteRight", inviteMatches(" 4242 "));
+say("inviteWrong", inviteMatches("424"));
+`;
+writeFileSync("scripts/_sec2-probe.mts", probe2);
+const runProbe2 = (env) => {
+  const got2 = {};
+  const text = execFileSync("npx", ["tsx", "scripts/_sec2-probe.mts"], {
+    encoding: "utf8",
+    env: { ...process.env, RAILWAY_ENVIRONMENT: "", RAILWAY_PUBLIC_DOMAIN: "", TRUST_PROXY: "", CLOTHER_INVITE_CODE: "4242", ...env },
+  });
+  for (const line of text.split("\n")) {
+    const m = line.match(/^RESULT (\w+) (.*)$/);
+    if (m) got2[m[1]] = JSON.parse(m[2]);
+  }
+  return got2;
+};
+try {
+  const bare = runProbe2({});
+  const railway = runProbe2({ RAILWAY_ENVIRONMENT: "production" });
+  const proxied = runProbe2({ TRUST_PROXY: "1" });
+  check("off a proxy, x-forwarded-for is not trusted", bare.addr === "local", bare.addr);
+  check("on Railway, the proxy's entry is", railway.addr === "198.51.100.9", railway.addr);
+  check("TRUST_PROXY=1 trusts it too", proxied.addr === "198.51.100.9", proxied.addr);
+  check("hashed compare: equal secrets match", bare.same === true);
+  check("hashed compare: a different length is just a mismatch", bare.differentLength === false);
+  check("the invite still matches, trimmed", bare.inviteRight === true && bare.inviteWrong === false);
+} finally {
+  unlinkSync("scripts/_sec2-probe.mts");
+}
+
+/* ---------------------------------------------------------------- *
  * The HTTP half
  * ---------------------------------------------------------------- */
 
@@ -166,6 +207,25 @@ if (!up) {
   };
   const post = (path, o) => fetch(`${BASE}${path}`, { method: "POST", body: form(o), redirect: "manual" });
 
+  // sec-02: what a stranger can learn without signing in.
+  const health = await (await fetch(`${BASE}/api/health`)).json();
+  check(
+    "health says only status, version and database",
+    JSON.stringify(Object.keys(health.data ?? {}).sort()) === JSON.stringify(["database", "status", "version"]),
+    JSON.stringify(health.data),
+  );
+  const version = await (await fetch(`${BASE}/api/version`)).json();
+  check("version says only the version", JSON.stringify(Object.keys(version.data ?? {})) === '["version"]', JSON.stringify(version.data));
+
+  // A forged cookie is refused before a byte of the upload is read.
+  const big = new FormData();
+  big.set("files", new Blob([new Uint8Array(1024)], { type: "image/jpeg" }), "x.jpg");
+  const forged = await fetch(`${BASE}/api/images`, { method: "POST", body: big, headers: { cookie: "clother_session=forged" } });
+  check("upload with a forged cookie is 401", forged.status === 401, String(forged.status));
+  const forgedLog = await fetch(`${BASE}/api/log`, { method: "POST", body: "not json", headers: { cookie: "clother_session=forged" } });
+  const forgedLogBody = await forgedLog.json().catch(() => null);
+  check("log with a forged cookie is dropped before the body is parsed", forgedLog.status === 200 && forgedLogBody?.data?.logged === false, `${forgedLog.status} ${JSON.stringify(forgedLogBody)}`);
+
   // An account to sign in to.
   const stamp = `sec-${Date.now()}`;
   const email = `zz-${stamp}@example.com`;
@@ -173,6 +233,26 @@ if (!up) {
   const signup = await post("/api/signup", { invite: INVITE, name: "ZZ sec", email, password, styleFor: "women" });
   check("signup works", signup.status === 303 && signup.headers.get("location") === "/add", signup.headers.get("location"));
   const cookie = signup.headers.get("set-cookie")?.split(";")[0] ?? "";
+
+  // Too many files in one upload: refused before any is processed.
+  const many = new FormData();
+  for (let i = 0; i < 21; i++) many.append("files", new Blob([new Uint8Array(10)], { type: "image/jpeg" }), `p${i}.jpg`);
+  const tooMany = await fetch(`${BASE}/api/images`, { method: "POST", body: many, headers: { cookie } });
+  check("21 photos in one upload is refused", tooMany.status === 413, String(tooMany.status));
+
+  // A newline in a diagnostic cannot forge a second log line.
+  const logged = await fetch(`${BASE}/api/log`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ page: "add", msg: "hello\n[label] drain done remaining=0 FORGED" }),
+  });
+  check("a diagnostic with a newline is accepted", logged.status === 200, String(logged.status));
+  if (process.env.DEV_LOG) {
+    const { readFileSync } = await import("node:fs");
+    await new Promise((r) => setTimeout(r, 500));
+    const text = readFileSync(process.env.DEV_LOG, "utf8");
+    check("...and logged as ONE line", /hello \[label\] drain done remaining=0 FORGED/.test(text) && !/^\[label\] drain done remaining=0 FORGED/m.test(text));
+  }
 
   // The open redirect.
   const bounced = await post("/api/login", { email, password, next: "/\\evil.example" });

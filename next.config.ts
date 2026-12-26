@@ -137,6 +137,10 @@ const nextConfig: NextConfig = {
             { key: "X-Frame-Options", value: "DENY" },
             { key: "X-Content-Type-Options", value: "nosniff" },
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+            // sec-02: a private app has nothing for a search engine, and
+            // frame-ancestors is the modern form of X-Frame-Options.
+            { key: "X-Robots-Tag", value: "noindex, nofollow" },
+            { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
           ],
         },
       ];
