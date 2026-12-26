@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import CategoryNotice from "@/components/CategoryNotice";
 import { imageUrl } from "@/lib/images/url";
 import { CATEGORY_LABELS, type Category } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
@@ -21,6 +22,9 @@ export default function ReviewDeck({ items }: { items: Item[] }) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState<string[]>([]);
+
+  /** Categories she settled on this deck; the cards were drawn before that. */
+  const [moved, setMoved] = useState<Record<string, Category>>({});
 
   const item = items[index];
   const remaining = items.length - done.length;
@@ -94,7 +98,7 @@ export default function ReviewDeck({ items }: { items: Item[] }) {
             <>
               <p className="text-[15px] font-medium leading-tight">{item.name}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
-                <span>{CATEGORY_LABELS[item.category as Category]}</span>
+                <span>{CATEGORY_LABELS[moved[item.id] ?? (item.category as Category)]}</span>
                 {item.brand && <span>· {item.brand}</span>}
                 {item.material && <span>· {item.material}</span>}
                 {item.size && <span>· {item.size}</span>}
@@ -111,6 +115,11 @@ export default function ReviewDeck({ items }: { items: Item[] }) {
                   ))}
                 </div>
               )}
+              <CategoryNotice
+                key={item.id}
+                item={item}
+                onSettled={(category) => setMoved((m) => ({ ...m, [item.id]: category }))}
+              />
             </>
           )}
         </div>

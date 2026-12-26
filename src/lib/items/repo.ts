@@ -4,6 +4,8 @@ import { getDb, sqlClient } from "@/lib/db";
 import { deleteImage, imageInUse } from "@/lib/storage/images";
 import { currentAccountId } from "@/lib/accounts";
 import { linkAnalysesToItem } from "./analyses";
+import { guardCategory } from "./category-check";
+import { searchItems } from "./search";
 import { forgetPreviewsWithItem } from "@/lib/outfits/previews";
 import * as t from "@/lib/db/schema";
 import type { ItemRow } from "@/lib/db/schema";
@@ -63,6 +65,11 @@ function searchBody(row: ItemRow) {
     .join(" ");
 }
 
+/**
+ * Keeps migration 002's index current. Nothing reads it since find-01 (search
+ * is `items/search.ts`); it is still written so that going back is a revert
+ * and not a revert plus a rebuild of everybody's index.
+ */
 async function syncFts(row: ItemRow) {
   await sqlClient.execute({ sql: "DELETE FROM items_fts WHERE item_id = ?", args: [row.id] });
   await sqlClient.execute({
@@ -124,17 +131,10 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
   // condition list rather than being added per call site.
   const accountId = await currentAccountId();
 
-  let matchedIds: string[] | null = null;
-  if (filters.q?.trim()) {
-    matchedIds = await searchItemIds(filters.q, accountId, limit);
-    if (!matchedIds.length) return [];
-  }
-
   const conditions = [
     eq(t.items.accountId, accountId),
     filters.category ? eq(t.items.category, filters.category) : undefined,
     filters.status ? eq(t.items.status, filters.status) : undefined,
-    matchedIds ? inArray(t.items.id, matchedIds) : undefined,
     filters.labelledOnly ? eq(t.items.labelState, "done") : undefined,
     filters.wearTypes ? inArray(t.items.wearType, [...filters.wearTypes]) : undefined,
     filters.untaggedOnly ? isNull(t.items.wearType) : undefined,
@@ -145,60 +145,13 @@ export async function listItems(filters: ListFilters = {}): Promise<Item[]> {
     .from(t.items)
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(desc(t.items.createdAt))
-    .limit(limit);
+    // A search reads the whole closet and the limit applies to what it found,
+    // or an older garment would be unfindable however exactly she typed it.
+    .limit(filters.q?.trim() ? -1 : limit);
 
-  // FTS already ranked the matches; preserve that order when searching.
-  const ids = matchedIds;
-  const ordered = ids ? [...rows].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : rows;
-
-  const images = await imageIdsFor(ordered.map((r) => r.id));
-  return ordered.map((r) => hydrate(r, images.get(r.id) ?? []));
-}
-
-/**
- * Item ids matching a free-text query, best match first.
- * Bare words get a prefix wildcard so "blu" finds "blue"; if the user types
- * fts5 syntax themselves (quotes, OR, NOT) it is passed through untouched.
- *
- * Scoped to one closet by joining back to `items`. The caller intersects the
- * result with the same account anyway, so an unscoped search never *showed* the
- * wrong closet — it spent the LIMIT on it. Search "black" in a closet of ten
- * while the test closet holds two hundred black garments and the hundred ids
- * that come back can be entirely someone else's, leaving your own matches out.
- */
-export async function searchItemIds(
-  query: string,
-  accountId: string,
-  limit = 100,
-): Promise<string[]> {
-  const trimmed = query.trim();
-  if (!trimmed) return [];
-
-  const looksLikeFtsSyntax = /["*:()]|\b(AND|OR|NOT|NEAR)\b/.test(trimmed);
-  const expression = looksLikeFtsSyntax
-    ? trimmed
-    : trimmed
-        .split(/\s+/)
-        .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
-        .filter((word) => word.length > 1)
-        .map((word) => `${word}*`)
-        .join(" ");
-
-  if (!expression) return [];
-
-  try {
-    const result = await sqlClient.execute({
-      sql: `SELECT items_fts.item_id FROM items_fts
-              JOIN items ON items.id = items_fts.item_id
-             WHERE items_fts MATCH ? AND items.account_id = ?
-             ORDER BY rank LIMIT ?`,
-      args: [expression, accountId, limit],
-    });
-    return result.rows.map((r) => String(r.item_id));
-  } catch {
-    // Malformed fts5 expression — no matches beats a 500.
-    return [];
-  }
+  const images = await imageIdsFor(rows.map((r) => r.id));
+  const items = rows.map((r) => hydrate(r, images.get(r.id) ?? []));
+  return filters.q?.trim() ? searchItems(items, filters.q).items.slice(0, limit) : items;
 }
 
 export async function getItem(id: string): Promise<Item | null> {
@@ -255,6 +208,7 @@ export async function createItem(input: ItemInput, imageIds: string[] = []): Pro
       accountId,
       name: input.name ?? "Untitled",
       category: input.category ?? "other",
+      categoryFrom: input.categoryFrom ?? null,
       subcategory: input.subcategory ?? null,
       brand: input.brand ?? null,
       colors: JSON.stringify(input.colors ?? []),
@@ -343,6 +297,15 @@ export async function updateItem(id: string, input: ItemInput): Promise<Item | n
    * late finds the door shut.
    */
   patch.labelState ??= "done";
+
+  /*
+   * A category that CHANGES here is hers, and settles the question. The form
+   * always sends one, so an unchanged category says nothing about it.
+   */
+  if (input.category) {
+    patch.categorySettled = sql`case when ${t.items.category} <> ${input.category} then 1 else ${t.items.categorySettled} end`;
+    patch.categoryFrom = sql`case when ${t.items.category} <> ${input.category} then null else ${t.items.categoryFrom} end`;
+  }
 
   // Scoped, like every other write: an id alone must not reach another closet.
   const accountId = await currentAccountId();
@@ -447,34 +410,17 @@ export async function setWearType(ids: string[], wearType: WearType | null): Pro
   return rows.length;
 }
 
-/** How many garments carry each wear type, and how many she has not tagged. */
-export async function wearTypeCounts(): Promise<Record<WearType | "untagged", number>> {
-  const db = await getDb();
-  const accountId = await currentAccountId();
-  const rows = await db
-    .select({ wearType: t.items.wearType, n: sql<number>`count(*)` })
-    .from(t.items)
-    .where(eq(t.items.accountId, accountId))
-    .groupBy(t.items.wearType);
-  const out = { work: 0, non_work: 0, anytime: 0, untagged: 0 };
-  for (const r of rows) {
-    // A null can only be a garment written by code older than 019 after it
-    // ran (a rollback); it means what the default means.
-    const key = (r.wearType ?? DEFAULT_WEAR_TYPE) as keyof typeof out;
-    if (key in out) out[key] += Number(r.n);
-  }
-  return out;
-}
-
 /** Turns a vision-pass result into a stored item awaiting user confirmation. */
 export async function createItemFromAnalysis(
   analysis: GarmentAnalysis,
   imageIds: string[],
 ): Promise<Item> {
+  const guarded = guardCategory(analysis);
   return createItem(
     {
       name: analysis.name,
-      category: analysis.category,
+      category: guarded.category,
+      categoryFrom: guarded.from,
       subcategory: analysis.subcategory,
       brand: analysis.brand,
       colors: analysis.colors,
@@ -484,7 +430,7 @@ export async function createItemFromAnalysis(
       warmth: analysis.warmth,
       seasons: analysis.seasons,
       // A necklace has no fit. The prompt says so; this is what makes it true.
-      fit: fitForCategory(analysis.category, analysis.fit),
+      fit: fitForCategory(guarded.category, analysis.fit),
       size: analysis.size,
       care: analysis.care,
       styleDescription: analysis.styleDescription,
@@ -512,11 +458,19 @@ export async function applyLabel(
   analysis: GarmentAnalysis,
 ): Promise<boolean> {
   const db = await getDb();
+  const [before] = await db
+    .select({ settled: t.items.categorySettled })
+    .from(t.items)
+    .where(and(eq(t.items.id, itemId), eq(t.items.accountId, accountId)))
+    .limit(1);
+  // "Black sandals" filed under Accessories goes to Shoes, with an undo.
+  const guarded = guardCategory({ ...analysis, categorySettled: before?.settled });
   const [row] = await db
     .update(t.items)
     .set({
       name: analysis.name,
-      category: analysis.category,
+      category: guarded.category,
+      categoryFrom: guarded.from,
       subcategory: analysis.subcategory,
       brand: analysis.brand,
       colors: JSON.stringify(analysis.colors ?? []),
@@ -526,7 +480,7 @@ export async function applyLabel(
       warmth: analysis.warmth,
       seasons: JSON.stringify(analysis.seasons ?? []),
       // A necklace has no fit. The prompt says so; this is what makes it true.
-      fit: fitForCategory(analysis.category, analysis.fit),
+      fit: fitForCategory(guarded.category, analysis.fit),
       size: analysis.size,
       care: analysis.care,
       styleDescription: analysis.styleDescription,
@@ -546,7 +500,49 @@ export async function applyLabel(
   if (!row) return false;
   await syncFts(row);
   logWrite("label", accountId, itemId);
+  if (guarded.from) logGuard(accountId, itemId, guarded.from, guarded.category);
   return true;
+}
+
+/** Two category names, never the garment's. */
+function logGuard(accountId: string, itemId: string, from: Category, to: Category) {
+  console.log(`[items] category-guard account=${accountId} item=${itemId} from=${from} to=${to}`);
+}
+
+/**
+ * Her answer about where a garment belongs: undoing the app's move, taking its
+ * suggestion, or refusing it (the category it already has). Either way it is
+ * SETTLED and the app does not raise it again.
+ *
+ * Not `updateItem`, which marks every label on the garment as endorsed. This is
+ * an answer about one field.
+ */
+export async function settleCategory(id: string, category: Category): Promise<Item | null> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  const [cur] = await db
+    .select({ fit: t.items.fit })
+    .from(t.items)
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .limit(1);
+  if (!cur) return null;
+  const [row] = await db
+    .update(t.items)
+    .set({
+      category,
+      categoryFrom: null,
+      categorySettled: 1,
+      // Sandals have no fit, and nothing could show or correct one left behind.
+      fit: fitForCategory(category, cur.fit),
+      updatedAt: Math.floor(Date.now() / 1000),
+    })
+    .where(and(eq(t.items.id, id), eq(t.items.accountId, accountId)))
+    .returning();
+  if (!row) return null;
+  await syncFts(row);
+  logWrite("category", accountId, id);
+  const images = await imageIdsFor([id]);
+  return hydrate(row, images.get(id) ?? []);
 }
 
 /** What `/api/capture` calls a garment before anything has read it. */
@@ -594,10 +590,16 @@ export async function applyToUnedited(
   const nameIsOurs = cur.name === PLACEHOLDER_NAME || cur.name === modelName;
 
   const unset = (v: unknown) => v === null || v === "" || v === "[]";
-  const category = cur.category === "other" ? analysis.category : (cur.category as Category);
+  // Only the model's own answer is second-guessed. A category she chose is hers.
+  const guarded =
+    cur.category === "other"
+      ? guardCategory({ ...analysis, categorySettled: cur.categorySettled })
+      : { category: cur.category as Category, from: null };
+  const category = guarded.category;
   const patch: Record<string, unknown> = {
     name: nameIsOurs ? modelName : cur.name,
     category,
+    ...(guarded.from ? { categoryFrom: guarded.from } : {}),
     aiGenerated: 1,
     updatedAt: Math.floor(Date.now() / 1000),
   };
@@ -631,6 +633,7 @@ export async function applyToUnedited(
   if (!row) return false;
   await syncFts(row);
   logWrite("label-unedited", accountId, itemId);
+  if (guarded.from) logGuard(accountId, itemId, guarded.from, guarded.category);
   return true;
 }
 

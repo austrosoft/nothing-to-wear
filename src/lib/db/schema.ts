@@ -267,6 +267,10 @@ export const items = sqliteTable(
      * mode. Migration 019. Nothing but a person moves it to 'her'.
      */
     wearTypeSource: text("wear_type_source"),
+    /** The model's category, when the app moved the piece off it. Migration 029. */
+    categoryFrom: text("category_from"),
+    /** 1 once a person has decided the category; the app then leaves it alone. */
+    categorySettled: integer("category_settled").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     /**
