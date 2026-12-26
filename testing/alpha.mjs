@@ -281,7 +281,7 @@ check(
   "alpha-13 f: /admin shows the switch numbers as history that ended with this ship, and 'On it now' is gone",
   /The beta switch · history, ended 30 Sep/i.test(await owner.getByTestId("switch-history").innerText().catch(() => "")) && !/On it now/.test(await owner.getByTestId("switch-summary").innerText().catch(() => "")),
 );
-await owner.getByText(bCreds.email).click();
+await owner.getByText(bCreds.email).first().click();
 await sleep(300);
 check("…and an account row has no beta toggle", (await owner.getByTestId(`alpha-${bId}`).count()) === 0);
 const cols = (await db.execute("pragma table_info(stylist_events)")).rows.map((r) => r.name).join(",");
@@ -565,6 +565,7 @@ check("alpha-06: the swap is logged as look.swap (a count, nothing else)", swapE
 // alpha-11 (watcher, 06:20): rounds and time are OUR metric — not on her screen.
 {
   const savedText = await owner.getByTestId("alpha-saved").innerText();
+  check("Saved offers Add to suitcase", await owner.getByTestId("alpha-saved").getByTestId("add-to-suitcase").isVisible());
   check("alpha-11: the saved screen does NOT say rounds or time", !/\bround|\d+s\b|\bmin\b/.test(savedText), savedText.replace(/\n/g, " | "));
   const savedRound = Number((await db.execute({ sql: "select round from stylist_events where account_id = ? and event = 'look.saved' and version = 'alpha' order by id desc limit 1", args: [ownerId] })).rows[0]?.round);
   check("…the round count still lands in stylist_events (3 — exploring again after Back is not a round)", savedRound === 3, `${savedRound}`);

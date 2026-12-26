@@ -147,6 +147,8 @@ export async function POST(req: Request) {
       // written only so the column says what every account actually gets.
       // No version.switch row: the switch's history ended at that ship.
       stylistVersion: "alpha",
+      // The new Outfits view, where suitcases live, is on for everyone (031).
+      outfitsBeta: 1,
       createdAt: Math.floor(Date.now() / 1000),
     });
 

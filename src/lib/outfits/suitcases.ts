@@ -107,13 +107,20 @@ export async function listSuitcases(): Promise<(Suitcase & { outfitIds: string[]
   }));
 }
 
-export async function getSuitcase(id: string): Promise<(Suitcase & { outfitIds: string[]; packed: string[] }) | null> {
+export interface SuitcaseDetail extends Suitcase {
+  outfitIds: string[];
+  packed: string[];
+  /** outfit id → its day, YYYY-MM-DD. Looks with no day yet are absent. */
+  days: Record<string, string>;
+}
+
+export async function getSuitcase(id: string): Promise<SuitcaseDetail | null> {
   const accountId = await currentAccountId();
   const row = await ownedSuitcase(id, accountId);
   if (!row) return null;
   const db = await getDb();
   const links = await db
-    .select({ outfitId: t.suitcaseOutfits.outfitId })
+    .select({ outfitId: t.suitcaseOutfits.outfitId, day: t.suitcaseOutfits.plannedDate })
     .from(t.suitcaseOutfits)
     .innerJoin(t.outfits, eq(t.outfits.id, t.suitcaseOutfits.outfitId))
     .where(and(eq(t.suitcaseOutfits.suitcaseId, id), isNull(t.outfits.archivedAt)))
@@ -129,6 +136,7 @@ export async function getSuitcase(id: string): Promise<(Suitcase & { outfitIds: 
     updatedAt: row.updatedAt,
     outfitIds: links.map((l) => l.outfitId),
     packed: packed.map((p) => p.itemId),
+    days: Object.fromEntries(links.flatMap((l) => (l.day ? [[l.outfitId, l.day]] : []))),
   };
 }
 
@@ -247,6 +255,23 @@ export async function setSuitcaseOutfits(
     await db.update(t.suitcases).set({ updatedAt: at }).where(eq(t.suitcases.id, suitcaseId));
   }
   return wanted;
+}
+
+/**
+ * Puts one look in a suitcase on a day, or takes it off (null). False when the
+ * suitcase is not this closet's or the look is not in it, so a day can never
+ * put a look into a suitcase by itself.
+ */
+export async function setPlannedDay(suitcaseId: string, outfitId: string, day: string | null): Promise<boolean> {
+  const db = await getDb();
+  const accountId = await currentAccountId();
+  if (!(await ownedSuitcase(suitcaseId, accountId))) return false;
+  const rows = await db
+    .update(t.suitcaseOutfits)
+    .set({ plannedDate: day })
+    .where(and(eq(t.suitcaseOutfits.suitcaseId, suitcaseId), eq(t.suitcaseOutfits.outfitId, outfitId)))
+    .returning({ outfitId: t.suitcaseOutfits.outfitId });
+  return rows.length > 0;
 }
 
 /** Ticks or unticks one garment on a suitcase's pack list. */

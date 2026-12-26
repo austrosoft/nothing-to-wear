@@ -123,17 +123,17 @@ export default async function OutfitPage({
           {worn && <span>{worn}</span>}
         </div>
 
-        <EditPiecesChip id={outfit.id} />
-
-        {/* Suitcases (outfits beta). Not offered on an archived look: it is
-            out of every list a suitcase draws from. */}
-        {!outfit.archivedAt && (
-          <AddToSuitcase
-            outfitId={outfit.id}
-            suitcases={suitcases.map((s) => ({ id: s.id, name: s.name, lookCount: s.outfitIds.length }))}
-            current={inSuitcases ?? []}
-          />
-        )}
+        <EditPiecesChip id={outfit.id}>
+          {/* Not offered on an archived look: it is out of every list a
+              suitcase draws from. */}
+          {!outfit.archivedAt && (
+            <AddToSuitcase
+              outfitId={outfit.id}
+              suitcases={suitcases.map((s) => ({ id: s.id, name: s.name, lookCount: s.outfitIds.length }))}
+              current={inSuitcases ?? []}
+            />
+          )}
+        </EditPiecesChip>
 
         {/*
           HER REQUEST, IN FULL, wrapped and never clamped: it is the brief the

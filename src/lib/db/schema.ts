@@ -156,7 +156,8 @@ export const accounts = sqliteTable("accounts", {
   stylistVersion: text("stylist_version").notNull().default("classic"),
   /**
    * 0 | 1 — the outfits beta (suitcases, typo search, filters) is on for this
-   * account. Self-serve, flipped from the Outfits header. See migration 024.
+   * account. Flipped from the Outfits header (024). On for every
+   * account since 031, and signup writes 1; the column default is still 0.
    */
   outfitsBeta: integer("outfits_beta").notNull().default(0),
   /**
@@ -527,6 +528,8 @@ export const suitcaseOutfits = sqliteTable(
       .notNull()
       .references(() => outfits.id, { onDelete: "cascade" }),
     addedAt: integer("added_at").notNull(),
+    /** The day this look is for in this suitcase, YYYY-MM-DD (031). Null: no day yet. */
+    plannedDate: text("planned_date"),
   },
   (t) => [
     primaryKey({ columns: [t.suitcaseId, t.outfitId] }),

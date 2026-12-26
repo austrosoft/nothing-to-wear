@@ -244,11 +244,13 @@ try {
   const label = A.page.getByTestId("outfit-source");
   check("the AI look reads ✦ AI created", /✦\s*AI created/.test(await label.innerText().catch(() => "")));
   check("Edit pieces is on screen, under the board", await onScreen(A.page.getByTestId("edit-pieces")));
-  // outfit-actions-02: Edit pieces is alone under the board; the other two
+  // outfit-actions-02: Edit pieces (and Add to suitcase) under the board; the other two
   // are rows at the very END of the page, after the pieces and the wear log.
   check(
-    "Edit pieces is the only action under the board",
-    await A.page.getByTestId("edit-pieces").evaluate((a) => a.parentElement.querySelectorAll("a, button").length === 1),
+    "only Edit pieces and Add to suitcase sit under the board",
+    await A.page
+      .getByTestId("edit-pieces")
+      .evaluate((a) => [...a.parentElement.querySelectorAll("a, button")].map((e) => e.dataset.testid).join() === "edit-pieces,add-to-suitcase"),
   );
   check(
     "Put away and Get rid of are the last thing on the page",

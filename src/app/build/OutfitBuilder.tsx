@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ItemPicker from "@/components/ItemPicker";
 import OutfitBoard from "@/components/OutfitBoard";
+import AddToSuitcase from "@/components/outfits-beta/AddToSuitcase";
 import Sheet from "@/components/Sheet";
 import SlotTray, { emptySlots, type SlotFill } from "@/components/SlotTray";
 import { imageUrl } from "@/lib/images/url";
@@ -293,6 +294,18 @@ export default function OutfitBuilder({ outfit, recent }: Props) {
               Take them out
             </button>
           </p>
+        )}
+
+        {/* Just saved: what a saved look is usually for next, a trip. */}
+        {!empty && outfitId && state === "saved" && (
+          <div className="mt-2.5 flex items-center gap-3" data-testid="build-saved">
+            <p className="min-w-0 flex-1 truncate text-[13px] text-muted">
+              Saved as <span className="font-medium text-ink">{name}</span>
+            </p>
+            <div className="flex max-w-[60%] shrink-0">
+              <AddToSuitcase key={outfitId} outfitId={outfitId} />
+            </div>
+          </div>
         )}
 
         {!empty && <CompleteLook ids={chosen.map((i) => i.id)} full={boardIsFull(slots)} />}
