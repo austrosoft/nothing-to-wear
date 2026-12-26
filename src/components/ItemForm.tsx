@@ -438,7 +438,7 @@ const MAX_COLORS = 6;
  * search and the outfit board want — the user picks the bucket, the data keeps
  * the truth.
  */
-function ColorGrid({
+export function ColorGrid({
   value,
   onChange,
 }: {

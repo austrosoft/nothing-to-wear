@@ -3,9 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Sheet from "@/components/Sheet";
 import {
-  CATEGORIES,
+  ActiveFilters,
+  FilterButton,
+  FilterFields,
+  FilterHead,
+  ShowButton,
+} from "@/components/ItemFilterPanel";
+import { slotsForItem } from "@/lib/items/category-check";
+import { filterCount, NO_FILTER, passesFilter, type ItemFilter } from "@/lib/items/filter";
+import { searchItems } from "@/lib/items/search";
+import {
   CATEGORY_LABELS,
-  CATEGORY_TO_SLOT,
+  MULTI_SLOTS,
   isLayer,
   OUTFIT_SLOTS,
   type Category,
@@ -13,23 +22,6 @@ import {
 } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
 import { imageUrl } from "@/lib/images/url";
-
-/**
- * Which categories naturally land in a slot, derived from the taxonomy rather
- * than written out again — `activewear` belongs in `top`, `swimwear` in
- * `dress`, and that mapping should only ever be stated in one place.
- */
-const SLOT_CATEGORIES: Record<OutfitSlot, Category[]> = OUTFIT_SLOTS.reduce(
-  (acc, slot) => {
-    acc[slot] = CATEGORIES.filter((c) => CATEGORY_TO_SLOT[c] === slot);
-    return acc;
-  },
-  {} as Record<OutfitSlot, Category[]>,
-);
-
-/** Long enough that typing doesn't fire a request per keystroke, short enough
- * that it still feels like the closet is answering you. */
-const DEBOUNCE_MS = 180;
 
 export interface ItemPickerProps {
   open: boolean;
@@ -54,47 +46,85 @@ export default function ItemPicker({
   onClose,
 }: ItemPickerProps) {
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState<ItemFilter>(NO_FILTER);
+  const [filtering, setFiltering] = useState(false);
+  /** null until the first answer. Kept between openings, so only one ever waits. */
+  const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // One fetch for the raw query; the slot filter is applied below without a
-  // round trip, so switching slots is instant.
+  /*
+   * THE WHOLE CLOSET, ONCE PER OPENING, and everything after that happens here.
+   *
+   * It used to ask the server on every pause in typing, for 120 garments,
+   * newest first, and then keep the ones that fit the open slot. So in a
+   * closet of 222 the older half could not be browsed to at all, and
+   * "Nothing matched" flashed between a keystroke and its answer.
+   */
   useEffect(() => {
     if (!open) return;
-
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const params = new URLSearchParams({ limit: "120" });
-        if (query.trim()) params.set("q", query.trim());
-        const response = await fetch(`/api/items?${params}`, { signal: controller.signal });
-        const payload = await response.json();
-        if (!payload.ok) throw new Error(payload.error ?? "Search failed");
+    fetch("/api/items?limit=1000", { signal: controller.signal })
+      .then((r) => r.json())
+      .then((payload) => {
+        if (!payload.ok) throw new Error(payload.error ?? "Could not open your closet");
         setItems(payload.data.items as Item[]);
         setError(null);
-      } catch (err) {
+      })
+      .catch((err) => {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : "Search failed");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }, query ? DEBOUNCE_MS : 0);
+        setError(err instanceof Error ? err.message : "Could not open your closet");
+      });
+    return () => controller.abort();
+  }, [open]);
 
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [open, query]);
+  /*
+   * A search and a colour are about the piece she was looking for, so they end
+   * with the sheet: a "linen dress" left behind made Shoes look empty. Season
+   * and work are about the occasion and stay for the rest of the outfit.
+   */
+  const close = useCallback(() => {
+    setQuery("");
+    setFiltering(false);
+    setFilter((f) => ({ ...f, colors: [] }));
+    onClose();
+  }, [onClose]);
 
   const picked = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const slotted = useMemo(
+    () => (items ?? []).map((item) => ({ item, slots: slotsForItem(item) })),
+    [items],
+  );
+  const inSlot = useCallback(
+    (s: OutfitSlot | null) => slotted.filter((x) => !s || x.slots.includes(s)).map((x) => x.item),
+    [slotted],
+  );
 
-  const visible = useMemo(() => {
-    if (!slot) return items;
-    const allowed = new Set<string>(SLOT_CATEGORIES[slot]);
-    return items.filter((item) => allowed.has(item.category));
-  }, [items, slot]);
+  const view = useMemo(() => {
+    const here = inSlot(slot).filter((i) => passesFilter(i, filter));
+    const found = searchItems(here, query);
+    if (!query.trim() || (found.items.length && !found.close)) return { ...found, elsewhere: [] };
+    // An exact match in another slot beats a respelling in this one.
+    const everywhere = searchItems(inSlot(null).filter((i) => passesFilter(i, filter)), query);
+    const use = !everywhere.close || !found.items.length;
+    const ids = new Set(everywhere.items.map((i) => i.id));
+    const elsewhere =
+      slot && use
+        ? OUTFIT_SLOTS.filter((s) => s !== slot)
+            .map((s) => ({ slot: s, count: slotted.filter((x) => x.slots[0] === s && ids.has(x.item.id)).length }))
+            .filter((e) => e.count > 0)
+        : [];
+    return elsewhere.length ? { items: [], close: false, elsewhere } : { ...found, elsewhere: [] };
+  }, [inSlot, slotted, slot, filter, query]);
+
+  const changeSlot = useCallback(
+    (next: OutfitSlot | null) => {
+      // "black", then Shoes, means black shoes. "Linen dress", then Shoes,
+      // means she has moved on: a search with nothing there is dropped.
+      if (query.trim() && !searchItems(inSlot(next), query).items.length) setQuery("");
+      onSlotChange(next);
+    },
+    [query, inSlot, onSlotChange],
+  );
 
   const choose = useCallback(
     (item: Item) => {
@@ -102,14 +132,38 @@ export default function ItemPicker({
         onUnpick(item);
         return;
       }
-      const target = slot ?? CATEGORY_TO_SLOT[item.category as Category];
+      const target = slot ?? slotsForItem(item)[0];
       if (!target) return;
       onPick(item, target);
+      // A one-piece slot closes the sheet from the outside.
+      if (!MULTI_SLOTS.has(target)) {
+        setQuery("");
+        setFilter((f) => ({ ...f, colors: [] }));
+      }
     },
     [picked, slot, onPick, onUnpick],
   );
 
   if (!open) return null;
+
+  const filters = filterCount(filter);
+  const noun = slot ? CATEGORY_LABELS[slot as Category].toLowerCase() : "pieces";
+
+  if (filtering) {
+    return (
+      <Sheet
+        open
+        label="Filter"
+        onClose={close}
+        head={<FilterHead filter={filter} onChange={setFilter} onBack={() => setFiltering(false)} />}
+      >
+        <FilterFields filter={filter} onChange={setFilter} />
+        <div className="sticky bottom-0 -mx-4 mt-5 border-t border-edge bg-canvas px-4 pt-4">
+          <ShowButton count={view.items.length} onClick={() => setFiltering(false)} />
+        </div>
+      </Sheet>
+    );
+  }
 
   const heading = slot ? CATEGORY_LABELS[slot as Category] : "Your closet";
 
@@ -117,14 +171,14 @@ export default function ItemPicker({
     <Sheet
       open={open}
       label={slot ? `Pick a ${CATEGORY_LABELS[slot as Category].toLowerCase()} piece` : "Find a piece"}
-      onClose={onClose}
+      onClose={close}
       head={
         <div className="space-y-2.5">
           <div className="flex items-center gap-3">
             <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-tight">
               {heading}
             </h2>
-            <button className="tap -mr-2 px-2 text-[15px] font-semibold text-accent" onClick={onClose}>
+            <button className="tap -mr-2 px-2 text-[15px] font-semibold text-accent" onClick={close}>
               Done
             </button>
           </div>
@@ -141,63 +195,99 @@ export default function ItemPicker({
             garment, not typing. Tapping the field still raises the keyboard,
             for the times when searching IS the intent.
           */}
+          <div className="flex gap-2">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="field"
+            className="field min-w-0 flex-1"
             type="search"
             enterKeyHint="search"
             autoCapitalize="none"
             autoCorrect="off"
-            placeholder="blue blouse, linen, black jeans…"
-            aria-label="Search your closet"
+            placeholder={slot ? `Search ${noun}` : "blue blouse, linen, jeans…"}
+            aria-label={slot ? `Search ${noun}` : "Search your closet"}
           />
+          <FilterButton count={filters} onClick={() => setFiltering(true)} />
+          </div>
 
           {/* The slot chips are the filter and the destination at once: whatever
               you tap next goes into the slot highlighted here. */}
           <div className="scroll-row py-0.5">
-            <Chip label="Anything" active={slot === null} onClick={() => onSlotChange(null)} />
+            <Chip label="Anything" active={slot === null} onClick={() => changeSlot(null)} />
             {OUTFIT_SLOTS.map((s) => (
               <Chip
                 key={s}
                 label={CATEGORY_LABELS[s as Category]}
                 active={slot === s}
-                onClick={() => onSlotChange(s)}
+                onClick={() => changeSlot(s)}
               />
             ))}
           </div>
+          <ActiveFilters filter={filter} onChange={setFilter} />
         </div>
       }
     >
+      {/* A steady height: the sheet hangs from the bottom, so a list that shrank
+          with every letter dragged the search field down the screen. */}
+      <div className="min-h-[46dvh]">
       {error && <p className="py-3 text-[13px] text-danger">{error}</p>}
 
-      {!error && visible.length === 0 && (
-        <p className="px-3 py-10 text-center text-[13px] leading-relaxed text-muted">
-          {loading
-            ? "Looking…"
-            : query.trim()
-              ? "Nothing matched. Try a colour, a fabric, or part of the name."
-              : slot
-                ? `No ${CATEGORY_LABELS[slot as Category].toLowerCase()} in your closet yet.`
-                : "Your closet is empty."}
+      {!error && view.items.length === 0 && (
+        <div className="flex flex-col items-center gap-2 px-3 py-8 text-center" data-testid="picker-empty">
+          <p className="text-[14px] leading-relaxed text-muted">
+            {items === null
+              ? "Opening your closet…"
+              : query.trim()
+                ? `No ${noun} match “${query.trim()}”${filters ? " with this filter" : ""}.`
+                : filters
+                  ? `No ${noun} fit this filter.`
+                  : slot
+                    ? `No ${noun} in your closet yet.`
+                    : "Your closet is empty."}
+          </p>
+          {view.elsewhere.map((e) => (
+            <button key={e.slot} type="button" className={EXIT} onClick={() => onSlotChange(e.slot)}>
+              {e.count} in {CATEGORY_LABELS[e.slot as Category]} <span aria-hidden>›</span>
+            </button>
+          ))}
+          {items !== null && filters > 0 && (
+            <button type="button" className={EXIT} onClick={() => setFilter(NO_FILTER)}>
+              Clear the filter
+            </button>
+          )}
+          {items !== null && query.trim() && (
+            <button type="button" className={EXIT} onClick={() => setQuery("")}>
+              Show all {noun}
+            </button>
+          )}
+        </div>
+      )}
+
+      {view.close && (
+        <p className="pb-1 pt-1 text-[13px] text-muted" data-testid="picker-close">
+          Nothing spelled “{query.trim()}”. Closest:
         </p>
       )}
 
       <ul className="divide-y divide-edge">
-        {visible.map((item) => (
+        {view.items.map((item) => (
           <li key={item.id}>
             <Row item={item} picked={picked.has(item.id)} onClick={() => choose(item)} />
           </li>
         ))}
       </ul>
+      </div>
     </Sheet>
   );
 }
 
+/** A way out of an empty list. Tinted, so it reads as a tap and not a caption. */
+const EXIT =
+  "min-h-11 rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-4 text-[14px] font-semibold text-accent active:opacity-70";
+
 function Row({ item, picked, onClick }: { item: Item; picked: boolean; onClick: () => void }) {
   const imageId = item.primaryImageId ?? item.imageIds[0];
-  const slot = CATEGORY_TO_SLOT[item.category as Category];
-  const unusable = slot === null;
+  const unusable = slotsForItem(item).length === 0;
 
   return (
     <button

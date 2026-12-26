@@ -315,6 +315,44 @@ npx tsx testing/warmth-gate.mjs   # the gate, and the two things it must NOT gat
 node testing/catalogue-budget.mjs   # descriptions survive whole, and the old clip still inverts
 ```
 
+**Finding a garment is `src/lib/items/search.ts`, and it runs in the browser**
+(find-01, 26 Dec, from the first field report on a closet of 200+). Client-safe
+and shared by the picker, the closet page, `/api/items?q=` and the stylist's
+See all. It replaced SQLite full-text search, which only matched the start of a
+word: "dresses" found no dress and "jumper" no sweater.
+
+- **The picker loads the WHOLE closet once per opening.** It used to ask for the
+  newest 120 and then filter to the slot, so older garments could not be
+  browsed to at all. Never put a limit back on it.
+- **Three passes: facts, then styling prose, then spelling.** Prose talks about
+  OTHER clothes ("lifts plain jeans"), so it only answers when the facts do not.
+  A respelling is announced ("Closest:"). A known garment word is never a typo
+  of another one: "skirt" must not find a shirt.
+- **No empty list without a way out**: the slot the matches are in, "Show all",
+  or clearing the filter. A search or colour ends with the sheet, season and
+  work stay; a search with nothing in the next slot is dropped on the switch.
+- Synonyms are one table in `items/words.ts`. The 002 index is still written but
+  nothing reads it.
+- **One Filter button** (`ItemFilterPanel`, `items/filter.ts`): colour, season,
+  work or not. No occasion: garments do not carry one. A garment with no season
+  passes a season filter.
+
+**A name that contradicts its category wins, once, and she can undo it**
+(`items/category-check.ts`, migration 029). "Black sandals" filed under
+Accessories is missing from Shoes. The guard runs where a label becomes a
+garment (`applyLabel`, `applyToUnedited`), moves only what is plain, and keeps
+the model's category in `category_from` for the Undo. Anything doubtful is a
+question on the garment's page and its review card. Either answer sets
+`category_settled` and it is never raised again. Cardigans, vests and
+overshirts are never judged: those are layers. Existing garments are not moved;
+`slotsForItem` offers a misfiled one in both slots until somebody answers.
+
+```bash
+npx tsx testing/find.mts             # search, categories, filter: no server
+npx tsx testing/category-guard.mts   # the move, the undo, and that it stays undone
+node testing/find-flow.mjs           # the phone, with 130 garments and the oldest wanted
+```
+
 **Images are content-addressed.** `saveImage()` returns a row id; serve via
 `/api/images/[id]?v=thumb|full|card|detail`. Never write into `public/` and
 never put image bytes in the database.
@@ -805,8 +843,9 @@ clothes" into the prompt, because nothing else could say it.
   - Closet: Select is the HEADER action (the account link moved into the
     subtitle), "Select pieces / 3 selected / Done", and the bar is two
     decisions — Work only, Not for work — plus a quiet "Reset to Anytime" and a
-    six-second Undo that puts back exactly what was there. Chips: only the
-    exceptions, after the categories. No Anytime chip, no Untagged chip.
+    six-second Undo that puts back exactly what was there. The wear
+    chips after the categories are gone: that choice is in the one Filter
+    (find-01).
     Cards say "· Work only" / "· Not for work" and nothing for Anytime.
 - **The stylist's Any · Work · Non-work is the FIRST HARD FILTER, and that does
   not contradict "weights, never filters".** That rule is about what the app

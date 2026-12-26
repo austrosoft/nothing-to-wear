@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import ItemForm, { itemToFormValues, toApiPayload, type ItemFormValues } from "./ItemForm";
+import CategoryNotice from "./CategoryNotice";
 import StickyAction from "./StickyAction";
+import { categoryHasFit } from "@/lib/taxonomy";
 import type { Item } from "@/lib/items/repo";
 
 export default function ItemEditor({ item }: { item: Item }) {
@@ -35,6 +37,18 @@ export default function ItemEditor({ item }: { item: Item }) {
   }
 
   return (
+    <>
+    {/* Here and not in the page: an answer has to move the form's own category
+        too, or the next Save would put the old one straight back. */}
+    <div className="mb-4 empty:hidden">
+      <CategoryNotice
+        item={item}
+        onSettled={(category) => {
+          setValues((v) => ({ ...v, category, fit: categoryHasFit(category) ? v.fit : "" }));
+          router.refresh();
+        }}
+      />
+    </div>
     <ItemForm
       value={values}
       onChange={(next) => {
@@ -56,5 +70,6 @@ export default function ItemEditor({ item }: { item: Item }) {
         </button>
       </StickyAction>
     </ItemForm>
+    </>
   );
 }

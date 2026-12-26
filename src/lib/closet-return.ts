@@ -1,5 +1,5 @@
 /**
- * The way back to the closet as she left it: search, category, wear filter.
+ * The way back to the closet as she left it: search, category, filter.
  *
  * The item page's back chevron was a hard `/closet`, so a search for "Zadig"
  * was gone the moment she opened a result and came back — "which is useless".
@@ -7,7 +7,7 @@
  * turns it back into a closet URL. Only the closet's own keys survive, so
  * `from` can never point anywhere but /closet. Client-safe: no imports.
  */
-const KEYS = ["q", "category", "wear", "state"] as const;
+const KEYS = ["q", "category", "colour", "season", "for", "state"] as const;
 
 export function closetQuery(params: Record<string, string | undefined>): string {
   const out = new URLSearchParams();

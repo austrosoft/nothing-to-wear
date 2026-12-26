@@ -21,6 +21,7 @@ const LoginInput = z.object({
   email: z.string().trim().min(1, "Enter your email").max(200),
   password: z.string().min(1, "Enter your password").max(200),
   next: z.string().optional(),
+  tries: z.coerce.number().int().min(0).max(99).catch(0),
 });
 
 /**
@@ -54,10 +55,11 @@ function seeOther(location: string): NextResponse {
 export async function POST(req: Request) {
   try {
     const form = await req.formData();
-    const { email, password, next } = LoginInput.parse({
+    const { email, password, next, tries } = LoginInput.parse({
       email: form.get("email"),
       password: form.get("password"),
       next: form.get("next") ?? undefined,
+      tries: form.get("tries") ?? 0,
     });
 
     // Only ever relative destinations: an open redirect here would let a link
@@ -71,6 +73,8 @@ export async function POST(req: Request) {
     const back = (error: string) => {
       const params = new URLSearchParams({ error });
       if (next) params.set("next", destination);
+      // How many in a row, so the third can offer the way out in place.
+      if (error === "1") params.set("tries", String(tries + 1));
       return seeOther(`/login?${params}`);
     };
 
@@ -101,7 +105,15 @@ export async function POST(req: Request) {
     // A missing account (or one with no hash) still pays for a real scrypt:
     // verifyPassword returns at once on null, so a missing address used to
     // answer ~100ms faster than a wrong password (sec-01).
-    const ok = await verifyPassword(password, account?.passwordHash || (await decoyHash()));
+    const hash = account?.passwordHash || (await decoyHash());
+    let ok = await verifyPassword(password, hash);
+    // Phone keyboards and paste add a space nobody can see. Exactly as typed
+    // goes first, so a password that really ends in one still works; and the
+    // second try depends only on what was typed, never on whether the account
+    // exists, so the timing still says nothing.
+    if (!ok && password.trim() && password.trim() !== password) {
+      ok = await verifyPassword(password.trim(), hash);
+    }
     if (!account || !ok) return back("1");
 
     const token = await createSession(account.id, req.headers.get("user-agent") ?? undefined);

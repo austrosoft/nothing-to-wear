@@ -149,9 +149,6 @@ export const WEAR_TYPE_LABELS: Record<WearType, string> = {
  */
 export const DEFAULT_WEAR_TYPE: WearType = "non_work";
 
-/** The wear types worth ink on a card or a closet chip: everything but the default. */
-export const WEAR_TYPE_EXCEPTIONS = ["work", "anytime"] as const satisfies readonly WearType[];
-
 /** Who chose a garment's wear type. See migration 019. */
 export const WEAR_TYPE_SOURCES = ["her", "default"] as const;
 export type WearTypeSource = (typeof WEAR_TYPE_SOURCES)[number];

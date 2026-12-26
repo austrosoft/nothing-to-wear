@@ -1,19 +1,19 @@
 import Link from "next/link";
 import ItemCard from "@/components/ItemCard";
 import ClosetScroll from "@/components/ClosetScroll";
+import { ClosetActiveFilters, ClosetFilter } from "@/components/ItemFilterPanel";
+import { filterCount, filterFromQuery, filterToQuery, passesFilter } from "@/lib/items/filter";
+import { searchItems } from "@/lib/items/search";
 import { closetQuery } from "@/lib/closet-return";
 import { PageHeader, Screen } from "@/components/PageHeader";
 import { currentClosetName } from "@/components/ClosetSwitch";
 import PendingWatcher from "@/components/PendingWatcher";
 import SelectGrid, { SelectedCount, SelectProvider } from "@/components/SelectGrid";
-import { categoryCounts, closetProgress, listItems, wearTypeCounts } from "@/lib/items/repo";
+import { categoryCounts, closetProgress, listItems } from "@/lib/items/repo";
 import {
   CATEGORIES,
   CATEGORY_LABELS,
-  WEAR_TYPE_LABELS,
   type Category,
-  type WearType,
-  WEAR_TYPE_EXCEPTIONS,
 } from "@/lib/taxonomy";
 
 export const dynamic = "force-dynamic";
@@ -23,22 +23,17 @@ interface Props {
     q?: string;
     category?: string;
     state?: string;
-    wear?: string;
+    colour?: string;
+    season?: string;
+    for?: string;
     select?: string;
     reset?: string;
   }>;
 }
 
 export default async function ClosetPage({ searchParams }: Props) {
-  const { q, category, state, wear: wearParam, select, reset } = await searchParams;
-  /*
-   * What a garment is FOR, as a filter. Select mode rides the same URL so the
-   * stylist can link straight into it ("no work shoes yet"). Only the
-   * exceptions are chips — Anytime is most of the closet, and since migration
-   * 019 nothing is untagged.
-   */
-  const wear: WearType | undefined =
-    wearParam === "work" || wearParam === "anytime" || wearParam === "non_work" ? wearParam : undefined;
+  const { q, category, state, select, reset, ...filterParams } = await searchParams;
+  const filter = filterFromQuery(filterParams);
   const selecting = select === "1";
   /*
    * The one state view left, and it is not a duplicate of anything: labels she
@@ -54,17 +49,13 @@ export default async function ClosetPage({ searchParams }: Props) {
    */
   const stateFilter = state === "unseen" ? state : undefined;
   const active = CATEGORIES.includes(category as Category) ? (category as Category) : undefined;
-  const from = closetQuery({ q, category: active, wear, state: stateFilter });
+  const filterQuery = filterToQuery(filter);
+  const from = closetQuery({ q, category: active, ...filterQuery, state: stateFilter });
 
-  const [all, counts, progress, wearCounts] = await Promise.all([
-    listItems({
-      q,
-      category: active,
-      wearTypes: wear ? [wear] : undefined,
-    }),
+  const [closetItems, counts, progress] = await Promise.all([
+    listItems({ limit: 2000 }),
     categoryCounts(),
     closetProgress(),
-    wearTypeCounts(),
   ]);
 
   /*
@@ -72,8 +63,13 @@ export default async function ClosetPage({ searchParams }: Props) {
    * she is already looking at, and the counts in the chips have to agree with
    * what a tap produces. A second query would let them drift.
    */
-  const items =
-    stateFilter === "unseen" ? all.filter((i) => i.reviewedVia === "dismissed") : all;
+  const all = closetItems.filter((i) => !active || i.category === active);
+  const viewed = stateFilter === "unseen" ? all.filter((i) => i.reviewedVia === "dismissed") : all;
+  const { items: matched, close } = searchItems(viewed, q ?? "");
+  const items = matched.filter((i) => passesFilter(i, filter));
+  // Nothing here for that search, but something in another category: say where.
+  const elsewhere =
+    q && active && !matched.length ? searchItems(closetItems, q).items.filter((i) => passesFilter(i, filter)).length : 0;
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   // Drives the self-refresh: a garment that says "Reading" has to stop saying it.
@@ -89,7 +85,7 @@ export default async function ClosetPage({ searchParams }: Props) {
           subtitle={<SelectedCount />}
           action={
             <Link
-              href={href({ q, category: active, wear })}
+              href={href({ q, category: active, ...filterQuery })}
               className="tap flex items-center px-1 text-[15px] font-semibold text-accent active:opacity-60"
               data-testid="select-toggle"
             >
@@ -111,7 +107,7 @@ export default async function ClosetPage({ searchParams }: Props) {
           subtitleHref="/account"
           action={
             <Link
-              href={href({ q, category: active, wear, select: "1" })}
+              href={href({ q, category: active, ...filterQuery, select: "1" })}
               className="tap flex items-center px-1 text-[15px] font-medium text-accent active:opacity-60"
               data-testid="select-toggle"
             >
@@ -132,9 +128,12 @@ export default async function ClosetPage({ searchParams }: Props) {
         {/* A plain GET form: search survives a refresh and needs no JavaScript.
             No submit button — the phone keyboard's Search key does that job, and
             a button here would cost a third of the row. */}
-        <form action="/closet" role="search" className="relative">
+        <div className="flex gap-2">
+        <form action="/closet" role="search" className="relative min-w-0 flex-1">
           {active && <input type="hidden" name="category" value={active} />}
-          {wear && <input type="hidden" name="wear" value={wear} />}
+          {Object.entries(filterQuery).map(
+            ([name, value]) => value && <input key={name} type="hidden" name={name} value={value} />,
+          )}
           {selecting && <input type="hidden" name="select" value="1" />}
           <svg
             viewBox="0 0 24 24"
@@ -160,6 +159,16 @@ export default async function ClosetPage({ searchParams }: Props) {
             aria-label="Search your closet"
           />
         </form>
+        <ClosetFilter
+          filter={filter}
+          params={{ q, category: active, state: stateFilter, select: selecting ? "1" : undefined }}
+          pieces={matched.map((i) => ({
+            colors: i.colors.map(({ name }) => ({ name })),
+            seasons: i.seasons,
+            wearType: i.wearType,
+          }))}
+        />
+        </div>
 
         {(present.length > 0 || stateFilter) && (
           <div className="scroll-row mt-2.5 py-0.5">
@@ -180,44 +189,46 @@ export default async function ClosetPage({ searchParams }: Props) {
               />
             )}
             <Chip
-              href={href({ q, select: selecting ? "1" : undefined })}
-              on={!active && !stateFilter && !wear}
+              href={href({ q, ...filterQuery, select: selecting ? "1" : undefined })}
+              on={!active && !stateFilter}
               label="All"
               count={total}
             />
             {present.map((c) => (
               <Chip
                 key={c}
-                href={href({ q, category: c, wear, select: selecting ? "1" : undefined })}
+                href={href({ q, category: c, ...filterQuery, select: selecting ? "1" : undefined })}
                 on={active === c && !stateFilter}
                 label={CATEGORY_LABELS[c]}
                 count={counts[c]}
               />
             ))}
-            {/* The exceptions, after the categories, each only while it has
-                any: "Work only 3", "Anytime 5". Not for work is the default
-                (022), so it is most of the closet and gets no chip. */}
-            {WEAR_TYPE_EXCEPTIONS
-              .filter((w) => wearCounts[w] > 0)
-              .map((w) => (
-                <Chip
-                  key={w}
-                  href={href({
-                    q,
-                    category: active,
-                    wear: wear === w ? undefined : w,
-                    select: selecting ? "1" : undefined,
-                  })}
-                  on={wear === w}
-                  label={WEAR_TYPE_LABELS[w]}
-                  count={wearCounts[w]}
-                />
-              ))}
           </div>
         )}
 
+        {filterCount(filter) > 0 && (
+          <div className="mt-2">
+            <ClosetActiveFilters
+              filter={filter}
+              params={{ q, category: active, state: stateFilter, select: selecting ? "1" : undefined }}
+            />
+          </div>
+        )}
+
+        {close && items.length > 0 && (
+          <p className="mt-3 text-[13px] text-muted" data-testid="closet-close">
+            Nothing spelled “{q}”. Closest:
+          </p>
+        )}
+
         {items.length === 0 ? (
-          <Empty searching={Boolean(q)} filtered={Boolean(stateFilter || wear)} />
+          <Empty
+            q={q}
+            filtered={Boolean(stateFilter || filterCount(filter))}
+            category={active}
+            elsewhere={elsewhere}
+            everywhereHref={href({ q, ...filterQuery, select: selecting ? "1" : undefined })}
+          />
         ) : selecting ? (
           <SelectGrid items={items} />
         ) : (
@@ -265,35 +276,61 @@ function Chip({
   );
 }
 
-function Empty({ searching, filtered }: { searching: boolean; filtered?: boolean }) {
-  // A filter that matches nothing is not an empty closet, and telling her it is
-  // — under a chip row full of garments — reads as the app having lost them.
-  if (filtered && !searching) {
+function Empty({
+  q,
+  filtered,
+  category,
+  elsewhere,
+  everywhereHref,
+}: {
+  q?: string;
+  filtered: boolean;
+  category?: Category;
+  /** How many the same search finds outside this category. */
+  elsewhere: number;
+  everywhereHref: string;
+}) {
+  const box = "card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center";
+  const where = category ? CATEGORY_LABELS[category] : "your closet";
+  if (q) {
     return (
-      <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
-        <p className="text-[15px] font-medium">Nothing here.</p>
-        <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
-          Tap All to see the whole closet.
+      <div className={box}>
+        <p className="text-[15px] font-medium">
+          Nothing in {where} matches “{q}”{filtered ? " with this filter" : ""}.
         </p>
+        {elsewhere > 0 ? (
+          <Link href={everywhereHref} className="btn-primary mt-1">
+            Show {elsewhere} in the whole closet
+          </Link>
+        ) : (
+          <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
+            Try a colour, a fabric, or part of the name.
+          </p>
+        )}
       </div>
     );
   }
-
-  return (
-    <div className="card mt-3 flex flex-col items-center gap-3 px-6 py-12 text-center">
-      <p className="text-[15px] font-medium">
-        {searching ? "Nothing matched that." : "Your closet is empty."}
-      </p>
-      <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
-        {searching
-          ? "Try a colour, a fabric, or part of the name."
-          : "Photograph a few pieces and they will be labelled for you."}
-      </p>
-      {!searching && (
-        <Link href="/add" className="btn-primary mt-1">
-          Add your first piece
+  // A filter that matches nothing is not an empty closet, and telling her it is
+  // — under a chip row full of garments — reads as the app having lost them.
+  if (filtered) {
+    return (
+      <div className={box}>
+        <p className="text-[15px] font-medium">Nothing here fits.</p>
+        <Link href="/closet" className="btn-primary mt-1">
+          Show the whole closet
         </Link>
-      )}
+      </div>
+    );
+  }
+  return (
+    <div className={box}>
+      <p className="text-[15px] font-medium">Your closet is empty.</p>
+      <p className="max-w-[16rem] text-[13px] leading-relaxed text-muted">
+        Photograph a few pieces and they will be labelled for you.
+      </p>
+      <Link href="/add" className="btn-primary mt-1">
+        Add your first piece
+      </Link>
     </div>
   );
 }

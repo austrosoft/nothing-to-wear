@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AddToSuitcase from "@/components/outfits-beta/AddToSuitcase";
 import Sheet from "@/components/Sheet";
@@ -8,6 +8,7 @@ import LookPreview from "@/components/LookPreview";
 import { ShortText } from "@/components/LongText";
 import Thinking, { LONG_STAGES } from "@/components/Thinking";
 import WearFor, { wearSummary } from "@/components/WearFor";
+import { searchItems } from "@/lib/items/search";
 import { imageUrl } from "@/lib/images/url";
 import { newStylistSessionId, type StylistSession } from "@/lib/stylist-events-shared";
 import { OUTFIT_SLOTS, WEAR_TYPE_LABELS, slotLimit, wearGapTitle, type OutfitSlot } from "@/lib/taxonomy";
@@ -2338,10 +2339,12 @@ function SeeAllLayer({
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const needle = q.trim().toLowerCase();
-  const shown = needle
-    ? data.pieces.filter((p) => `${p.name} ${p.subcategory ?? ""} ${p.colour ?? ""}`.toLowerCase().includes(needle))
-    : data.pieces;
+  // The closet's own search, so a typo or a plural behaves the same here.
+  const searchable = useMemo(
+    () => data.pieces.map((p) => ({ name: p.name, subcategory: p.subcategory, colors: p.colour ? [{ name: p.colour }] : [], piece: p })),
+    [data.pieces],
+  );
+  const shown = searchItems(searchable, q).items.map((s) => s.piece);
   const title = `Your ${noun}`;
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-canvas" role="dialog" aria-label={title} data-testid="alpha-see-all-layer">

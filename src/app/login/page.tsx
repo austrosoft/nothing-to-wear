@@ -1,4 +1,5 @@
 import Link from "next/link";
+import PasswordField from "@/components/PasswordField";
 import { PageHeader, Screen } from "@/components/PageHeader";
 
 export const dynamic = "force-dynamic";
@@ -26,9 +27,12 @@ const MESSAGES: Record<string, string> = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; tries?: string }>;
 }) {
-  const { next, error } = await searchParams;
+  const { next, error, tries } = await searchParams;
+  // Counted in the form, not on the server: it only decides whether to repeat
+  // a link that is already on this page, so faking it gains nobody anything.
+  const failures = Math.min(Number(tries) || 0, 99);
 
   return (
     <>
@@ -36,6 +40,7 @@ export default async function LoginPage({
       <Screen>
         <form action="/api/login" method="post" className="mt-6 flex flex-col gap-3">
           {next ? <input type="hidden" name="next" value={next} /> : null}
+          {failures > 0 && <input type="hidden" name="tries" value={failures} />}
 
           <label className="label" htmlFor="email">
             Email
@@ -55,17 +60,7 @@ export default async function LoginPage({
           <label className="label" htmlFor="password">
             Password
           </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            className="field"
-            // The browser and the password manager both need this to offer to
-            // fill and to save. Without it, signing in on a phone is typing.
-            autoComplete="current-password"
-            enterKeyHint="go"
-            required
-          />
+          <PasswordField />
           {/*
             Quiet, and under the field it is about. It opens a sentence, not a
             form: resets are links the owner makes (reset-01).
@@ -78,9 +73,17 @@ export default async function LoginPage({
           </Link>
 
           {error && (
-            <p className="text-[13px] text-danger">
-              {MESSAGES[error] ?? "That did not work. Try again."}
-            </p>
+            <div className="text-[13px] text-danger" role="alert" data-testid="login-error">
+              <p>{MESSAGES[error] ?? "That did not work. Try again."}</p>
+              {error === "1" && failures >= 3 && (
+                <p className="mt-1 text-muted">
+                  Sure it&apos;s right?{" "}
+                  <Link href="/forgot" className="inline-flex min-h-11 items-center font-semibold text-accent">
+                    Reset your password
+                  </Link>
+                </p>
+              )}
+            </div>
           )}
 
           <button className="btn-block mt-1" type="submit">

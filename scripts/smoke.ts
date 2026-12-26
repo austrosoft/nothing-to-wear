@@ -265,7 +265,7 @@ async function main() {
     );
   }
   assert.equal((await listItems({ q: "wellington boots" })).length, 0, "expected no match");
-  // A malformed fts5 expression must degrade to "no results", never a crash.
+  // Punctuation must degrade to "no results", never a crash.
   assert.equal((await listItems({ q: '"unbalanced' })).length, 0);
   console.log("search: all queries behaved");
 

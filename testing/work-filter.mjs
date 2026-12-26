@@ -313,10 +313,13 @@ check("…tapping a chosen segment does not clear it", (await wornValue()) === "
 await page.getByRole("button", { name: /save changes/i }).click();
 check("…and choosing Anytime is hers too, not the default", (await wearIs(X, "anytime", "her")) === true);
 
-await page.goto(`${BASE}/closet?wear=work`);
+await page.goto(`${BASE}/closet?for=work`);
+const WORK_CARDS = await page.evaluate(
+  async () => (await (await fetch("/api/items?limit=1000")).json()).data.items.filter((i) => i.wearType !== "non_work").length,
+);
 const workCards = await page.locator('a[href^="/closet/"]').count();
 await shot("3-closet-work-filter");
-check("the closet's Work chip shows only work garments", workCards === 4, `${workCards} cards`);
+check("the closet's Work filter shows only what the stylist's would", workCards === WORK_CARDS, `${workCards} cards`);
 
 // ---- the stylist's For control, once she has tagged ------------------------
 
