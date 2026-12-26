@@ -20,6 +20,7 @@ export default function LookCard({
   brand,
   noteHit,
   askedHit,
+  footer,
 }: {
   look: BetaLook;
   href: string;
@@ -33,15 +34,20 @@ export default function LookCard({
   noteHit?: string | null;
   /** When what she asked the stylist for matched, the request. */
   askedHit?: string | null;
+  /**
+   * A control belonging to this card (a suitcase's day). Outside the link, in
+   * the same card: a button inside an <a> is neither.
+   */
+  footer?: React.ReactNode;
 }) {
   const hit = look.pieces.find((p) => matched.includes(p.itemId));
   const more = matched.length - (hit ? 1 : 0);
   const tags = look.suitcaseIds.map((id) => suitcaseNames[id]).filter(Boolean);
 
-  return (
+  const link = (
     <Link
       href={href}
-      className="card flex min-w-0 gap-3 p-2 active:opacity-70"
+      className={`${footer ? "" : "card "}flex min-w-0 gap-3 p-2 active:opacity-70`}
       data-testid="beta-look"
       data-look-id={look.id}
     >
@@ -124,6 +130,14 @@ export default function LookCard({
       </div>
 
     </Link>
+  );
+
+  if (!footer) return link;
+  return (
+    <div className="card min-w-0">
+      {link}
+      <div className="border-t border-edge">{footer}</div>
+    </div>
   );
 }
 

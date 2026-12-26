@@ -21,7 +21,9 @@ interface Props {
 export default async function OutfitsPage({ searchParams }: Props) {
   const { source, archived: justArchived } = await searchParams;
   // The beta switch is on: Outfits IS the beta for this account.
-  if (await outfitsBetaEnabled()) redirect("/outfits/beta");
+  if (await outfitsBetaEnabled()) {
+    redirect(justArchived ? `/outfits/beta?archived=${encodeURIComponent(justArchived)}` : "/outfits/beta");
+  }
   const active = SOURCES.includes(source as Source) ? (source as Source) : undefined;
 
   // Archived looks are not in this list (listOutfits defaults to active).

@@ -41,6 +41,13 @@ async function setArchived(id: string, archived: boolean): Promise<void> {
   if (!res.ok || !body?.ok) throw new Error(body?.error ?? "That did not save. Try again.");
 }
 
+/** This list without the Undo line, keeping any search and filters. */
+function withoutArchived(): string {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("archived");
+  return `${url.pathname}${url.search}`;
+}
+
 /**
  * The line /outfits shows right after archiving: what went, and Undo.
  *
@@ -55,7 +62,7 @@ export function ArchiveUndo({ id, name }: { id: string; name: string }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => router.replace("/outfits", { scroll: false }), UNDO_MS);
+    const timer = window.setTimeout(() => router.replace(withoutArchived(), { scroll: false }), UNDO_MS);
     return () => window.clearTimeout(timer);
   }, [router]);
 
@@ -64,7 +71,7 @@ export function ArchiveUndo({ id, name }: { id: string; name: string }) {
     setError(null);
     try {
       await setArchived(id, false);
-      router.replace("/outfits", { scroll: false });
+      router.replace(withoutArchived(), { scroll: false });
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "That did not undo. Try again.");
@@ -305,13 +312,15 @@ export function DeleteOutfitSheet({
  * strip right under the look. Editing is the action you reach for while
  * looking at the board, so it stays there, alone. The two that END the look's
  * life on this page moved to the foot of it (OutfitEndActions).
+ *
+ * `children` is Add to suitcase, the one other thing done while looking at it.
  */
-export function EditPiecesChip({ id }: { id: string }) {
+export function EditPiecesChip({ id, children }: { id: string; children?: React.ReactNode }) {
   return (
-    <div className="mt-3">
+    <div className="mt-3 flex gap-2">
       <Link
         href={`/build?outfit=${encodeURIComponent(id)}`}
-        className="chip tap gap-1.5 text-ink active:opacity-70"
+        className="chip tap shrink-0 gap-1.5 text-ink active:opacity-70"
         data-testid="edit-pieces"
       >
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -320,6 +329,7 @@ export function EditPiecesChip({ id }: { id: string }) {
         </svg>
         Edit pieces
       </Link>
+      {children}
     </div>
   );
 }
@@ -361,7 +371,9 @@ export function OutfitEndActions({
     setError(null);
     try {
       await setArchived(id, true);
-      router.push(after === "/outfits" ? `/outfits?archived=${encodeURIComponent(id)}` : after);
+      // Both lists show the Undo line; a suitcase has none, so it is left alone.
+      const list = /^\/outfits(\/beta)?(\?|$)/.test(after);
+      router.push(list ? `${after}${after.includes("?") ? "&" : "?"}archived=${encodeURIComponent(id)}` : after);
     } catch (err) {
       setError(err instanceof Error ? err.message : "That did not save. Try again.");
       setBusy(false);
