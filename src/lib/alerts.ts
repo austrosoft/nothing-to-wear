@@ -69,7 +69,9 @@ async function send(cause: string, text: string): Promise<void> {
   } catch (err) {
     // Logged and dropped. An alert that cannot be delivered must never become
     // a label that cannot be read.
-    console.warn(`[alert] send failed cause=${cause}:`, err instanceof Error ? err.message : err);
+    // The NAME only (sec-02): a fetch error can quote the URL, and the URL is
+    // the secret ntfy topic.
+    console.warn(`[alert] send failed cause=${cause}:`, err instanceof Error ? err.name : "error");
   }
 }
 

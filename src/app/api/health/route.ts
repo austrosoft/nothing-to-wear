@@ -46,7 +46,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 export async function GET() {
   try {
     const { count } = await import("drizzle-orm");
-    const { getDb, schema, DATA_DIR } = await import("@/lib/db");
+    const { getDb, schema } = await import("@/lib/db");
 
     // A count over items is the cheapest query that proves the schema applied;
     // the number itself is the owner's business and is not reported.
@@ -62,17 +62,13 @@ export async function GET() {
       status: "ok",
       version: VERSION,
       database: "ok",
-      dataDir: DATA_DIR,
-      anthropicKey: process.env.ANTHROPIC_API_KEY ? "set" : "missing",
     });
   } catch (err) {
     // Deliberately not handleError(): a healthcheck must fail loudly with a 5xx
     // rather than be mapped into a tidy 4xx that Railway would read as alive.
+    // The detail goes to Railway's log only. This answers on a public URL,
+    // and a driver error names paths on the server (sec-02).
     console.error("[health]", err);
-    return fail(
-      "Database unreachable",
-      503,
-      err instanceof Error ? err.message : String(err),
-    );
+    return fail("Database unreachable", 503);
   }
 }

@@ -1113,8 +1113,11 @@ curl -s localhost:3000/api/health                                  # 200
 CLOTHER_DATA_DIR=/dev/null/nope npm start  # then the same curl    # 503 + reason
 ```
 
-It answers on a public URL, so it reports whether things are configured, never
-what they are — no key material, no wardrobe contents.
+It answers on a public URL, so it says ok or not and nothing else (sec-02):
+`{ status, version, database }`, and a bare "Database unreachable" on 503 with
+the detail in Railway's log. It used to name the data directory, whether the
+Anthropic key was set and the driver's own error text; `/api/version` named
+the Node version and environment. Nothing read any of it.
 
 **Client diagnostics are logged in production, and carry no names.** He asked
 for it: "anything you can log in production is good... so you could see what
@@ -1219,6 +1222,18 @@ redescribe, a photo attach) call `withinBudgetToday`.
 ```bash
 node testing/security.mjs   # fresh dev server on 3100: it spends the invite bucket on purpose
 ```
+
+**sec-02 (26 Dec, second audit).** Photos are `Cache-Control: private` —
+they are her wardrobe and her full-body try-on photo, and `public` invited any
+shared cache to keep them a year. `POST /api/images` asks for the session
+before reading the body (middleware passes any cookie that EXISTS) and takes
+at most 20 files. `x-forwarded-for` is trusted only on Railway or with
+`TRUST_PROXY=1` — off a proxy it is whatever the client sent, so every test
+server that sends it needs `TRUST_PROXY=1`. Secrets (invite code, lab token)
+compare through `sameSecret`, which hashes both sides so the length is not a
+timing signal. `/api/log` checks the session before parsing and folds
+newlines, so an entry cannot forge a second log line. An alert that fails to
+send logs the error's NAME: its message can quote the secret ntfy URL.
 
 **Answer short. Put what he has to do at the end.**
 

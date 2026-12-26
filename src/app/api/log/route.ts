@@ -47,13 +47,20 @@ const MAX_DATA_CHARS = 400;
  */
 export async function POST(request: Request) {
   try {
-    const { page, msg, data } = BodySchema.parse(await request.json());
-
+    // Who, BEFORE the body is parsed (sec-02): a forged cookie gets no JSON read.
     const user = await currentAccount();
     // Signed out, so there is nobody to attribute it to and no closet it could
     // be about. Accepted and dropped: diagnostics must never be the reason the
     // thing being diagnosed fails.
     if (!user) return ok({ logged: false });
+
+    const body = BodySchema.parse(await request.json());
+    // One entry, one line: a newline in `page` or `msg` could otherwise forge
+    // a second, official-looking log line (sec-02).
+    const oneLine = (v: string) => v.replace(/[\r\n]+/g, " ");
+    const page = oneLine(body.page);
+    const msg = oneLine(body.msg);
+    const { data } = body;
 
     /*
      * Bounded, because the client fires several entries per photo and

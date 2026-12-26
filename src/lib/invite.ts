@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 /**
  * The invite code on signup.
@@ -45,9 +45,17 @@ export function inviteMatches(supplied: string): boolean {
   const expected = inviteCode();
   if (!expected) return false;
 
-  const a = Buffer.from(supplied.trim());
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
+  return sameSecret(supplied.trim(), expected);
+}
+
+/**
+ * Compares two secrets in constant time, length included (sec-02): both sides
+ * are hashed first, so they are always 32 bytes and the early length check —
+ * which answered "how long is the code?" in timing — is gone.
+ */
+export function sameSecret(given: string, want: string): boolean {
+  const a = createHash("sha256").update(given).digest();
+  const b = createHash("sha256").update(want).digest();
   return timingSafeEqual(a, b);
 }
 
@@ -69,8 +77,22 @@ export function guesserKey(req: Request): string {
   return `invite:${clientAddress(req)}`;
 }
 
+/**
+ * Whether a trusted proxy wrote `x-forwarded-for`. On Railway one always does;
+ * anywhere else the header is whatever the client sent, and trusting it would
+ * hand every request a fresh rate-limit bucket (sec-02). `TRUST_PROXY=1` says
+ * there is one (a self-host behind nginx, and the test servers).
+ */
+export function behindTrustedProxy(): boolean {
+  return (
+    process.env.TRUST_PROXY === "1" ||
+    Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PUBLIC_DOMAIN)
+  );
+}
+
 /** The rightmost x-forwarded-for entry, or "local" — see `guesserKey`. */
 export function clientAddress(req: Request): string {
+  if (!behindTrustedProxy()) return "local";
   const forwarded = req.headers.get("x-forwarded-for");
   const hops = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
   return hops.at(-1) ?? "local";
