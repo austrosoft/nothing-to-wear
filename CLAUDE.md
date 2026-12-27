@@ -1103,6 +1103,24 @@ than 0.02$ savings"* — this is measurement, not a reason to downgrade a model.
 npx tsx testing/cost.mts   # priced when read, "?" not $0, failures counted, windows
 ```
 
+**Two Gemini keys, spent in order** (`lib/ai/gemini-keys.ts`). *"We just use
+that for any image stuff until it runs out, and then you let me know. And then
+we go back to the original Gemini key."* `GEMINI_API_KEY_PRIMARY` is prepaid
+credit bought on the wrong project. While it lasts, try-on uses it before
+`GEMINI_API_KEY`, and labels run on Gemini Helium instead of Claude. Labels
+never touch the original key: without primary credit they are Claude's.
+
+- **Out of credit is Google's word**: a 402, or the 429 that says the
+  prepayment credits are depleted. A plain 429 is a rate limit, not empty.
+- The request that finds out carries on with the fallback, so she never sees it.
+  One alert, remembered in `label_alerts` under a fingerprint of the key, and
+  asked again once a day in case Google was wrong or it was topped up.
+- A label Gemini fails for any reason is read by Claude in the same job.
+
+```bash
+npx tsx testing/gemini-keys.mts   # both APIs stubbed: order, fallback, one alert, recheck
+```
+
 **Every API route validates its input with Zod** and returns
 `{ ok: true, data }` or `{ ok: false, error }` with a proper status code.
 

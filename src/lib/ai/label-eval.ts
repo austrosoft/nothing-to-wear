@@ -18,7 +18,6 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { asc, desc, inArray, isNotNull } from "drizzle-orm";
 import { DATA_DIR, getDb } from "@/lib/db";
 import * as t from "@/lib/db/schema";
@@ -26,8 +25,10 @@ import { guardCategory } from "@/lib/items/category-check";
 import { fitForCategory } from "@/lib/taxonomy";
 import { priceOf } from "./client";
 import { measure, sanitiseBox, type FaceBox } from "./face-box";
-import { GarmentAnalysisSchema, type GarmentAnalysis } from "./schemas";
-import { labelWithClaude, prepareLabel, SYSTEM_PROMPT, type LabelInput } from "./tagging";
+import { withGeminiKey } from "./gemini-keys";
+import { labelWithGemini, type LabelAnswer } from "./gemini-label";
+import type { GarmentAnalysis } from "./schemas";
+import { labelWithClaude, prepareLabel, type LabelInput } from "./tagging";
 import { metered } from "./usage";
 
 const CAP_USD = 1;
@@ -143,66 +144,8 @@ export async function pickCases(): Promise<Case[]> {
   return out;
 }
 
-interface Answer {
-  analysis: GarmentAnalysis;
-  usage: {
-    input_tokens: number;
-    output_tokens: number;
-    cache_read_input_tokens?: number | null;
-    cache_creation_input_tokens?: number | null;
-  };
-}
-
-/** The same prompt, photos and schema as Claude gets, at the same low effort. */
-async function labelWithGemini(model: string, input: LabelInput): Promise<Answer> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new Error("no GEMINI_API_KEY");
-  const base = (process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
-  const res = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [
-        {
-          role: "user",
-          parts: [
-            ...input.sources.map((s) => ({ inlineData: { mimeType: s.media_type, data: s.data } })),
-            { text: input.text },
-          ],
-        },
-      ],
-      generationConfig: {
-        maxOutputTokens: 4000,
-        thinkingConfig: { thinkingLevel: "low" },
-        responseFormat: {
-          text: { mimeType: "APPLICATION_JSON", schema: zodOutputFormat(GarmentAnalysisSchema).schema },
-        },
-      },
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  const raw = (await res.json().catch(() => null)) as {
-    candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
-    error?: { status?: string; message?: string };
-  } | null;
-  if (!res.ok) throw new Error(`${res.status} ${raw?.error?.status ?? ""} ${raw?.error?.message ?? ""}`.slice(0, 300));
-  const text = (raw?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("");
-  const parsed = GarmentAnalysisSchema.safeParse(json<unknown>(text, null));
-  if (!parsed.success) throw new Error(`unusable answer (${raw?.candidates?.[0]?.finishReason ?? "no answer"})`);
-  const u = raw?.usageMetadata;
-  return {
-    analysis: parsed.data,
-    usage: {
-      input_tokens: u?.promptTokenCount ?? 0,
-      output_tokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
-    },
-  };
-}
-
-async function ask(model: string, input: LabelInput): Promise<Answer> {
-  if (model.startsWith("gemini-")) return labelWithGemini(model, input);
+async function ask(model: string, input: LabelInput): Promise<LabelAnswer> {
+  if (model.startsWith("gemini-")) return withGeminiKey((key) => labelWithGemini(model, input, key));
   const r = await labelWithClaude(model, input);
   if (!r.parsed_output) throw new Error(`no structured answer (${r.stop_reason})`);
   return { analysis: r.parsed_output, usage: r.usage };

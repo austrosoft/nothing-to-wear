@@ -1,6 +1,7 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { metered, type ModelFeature } from "./usage";
 import { getClient, MODEL } from "./client";
+import { usablePrimaryKey, withPrimaryKey } from "./gemini-keys";
 import { GarmentAnalysisSchema, type GarmentAnalysis } from "./schemas";
 import { hasVariant, readVariant, toClaudeImageSource } from "@/lib/storage/images";
 import { extractPalette, type PaletteEntry } from "@/lib/vision/palette";
@@ -161,6 +162,38 @@ export function labelWithClaude(model: string, input: LabelInput) {
   });
 }
 
+async function readWithClaude(input: LabelInput, options: AnalyzeOptions) {
+  const call = () => labelWithClaude(MODEL, input);
+  const response = options.accountId
+    ? await metered(options.accountId, options.feature ?? "label", MODEL, call)
+    : await call();
+  if (!response.parsed_output) {
+    throw new Error("Claude returned no structured analysis for this garment");
+  }
+  return { analysis: response.parsed_output, model: MODEL };
+}
+
+/**
+ * Labels run on Gemini while the primary key has credit (see gemini-keys.ts).
+ * Null means Claude reads this one: no such key, its credit is gone, or this
+ * read failed for any reason. A label must never be lost to saving a cent.
+ */
+async function readWithPrimaryCredit(input: LabelInput, options: AnalyzeOptions) {
+  const key = await usablePrimaryKey();
+  if (!key) return null;
+  const { GEMINI_LABEL_MODEL: model, labelWithGemini } = await import("./gemini-label");
+  const call = () => withPrimaryKey(key, (k) => labelWithGemini(model, input, k));
+  try {
+    const { analysis } = options.accountId
+      ? await metered(options.accountId, options.feature ?? "label", model, call)
+      : await call();
+    return { analysis, model };
+  } catch (err) {
+    console.warn("[label] Gemini could not read it, Claude will:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 export async function analyzeGarment(
   imageIds: string[],
   options: AnalyzeOptions = {},
@@ -169,22 +202,15 @@ export async function analyzeGarment(
   getClient();
   const input = await prepareLabel(imageIds, options.hint);
 
-  const call = () => labelWithClaude(MODEL, input);
-  const response = options.accountId
-    ? await metered(options.accountId, options.feature ?? "label", MODEL, call)
-    : await call();
-
-  if (!response.parsed_output) {
-    throw new Error("Claude returned no structured analysis for this garment");
-  }
+  const { analysis, model } = (await readWithPrimaryCredit(input, options)) ?? (await readWithClaude(input, options));
   // The schema closes the vocabulary but cannot stop two photos of one garment
   // yielding "navy" twice. Collapse here, so nothing downstream has to.
   return {
     analysis: {
-      ...response.parsed_output,
-      colors: dedupeColors(response.parsed_output.colors).slice(0, 6),
+      ...analysis,
+      colors: dedupeColors(analysis.colors).slice(0, 6),
     },
-    model: MODEL,
+    model,
     variant: input.variant,
   };
 }
