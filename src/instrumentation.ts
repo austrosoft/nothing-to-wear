@@ -13,4 +13,12 @@ export async function register() {
     void import("@/lib/ai/retry-labels").then((m) => m.startDrain("boot"));
   }, 15_000);
   timer.unref?.();
+
+  // Off unless CLOTHER_LABEL_EVAL names a run, and once per name. It spends money.
+  if (process.env.CLOTHER_LABEL_EVAL?.trim()) {
+    const evalTimer = setTimeout(() => {
+      void import("@/lib/ai/label-eval").then((m) => m.runLabelEval(process.env.CLOTHER_LABEL_EVAL!.trim()));
+    }, 20_000);
+    evalTimer.unref?.();
+  }
 }

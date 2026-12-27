@@ -347,7 +347,7 @@ check(
 // ---- cost-01: every call is a row, and the rows hold no words -----------------
 const calls_ = (await db.execute("select feature, model, ok, input_tokens, output_tokens from model_calls")).rows;
 const byFeature = (f) => calls_.filter((r) => r.feature === f);
-check("the capture's label is a cost row, on the label model", byFeature("label").length >= 1 && byFeature("label").every((r) => r.model === "claude-opus-5-5"));
+check("the capture's label is a cost row, on the label model", byFeature("label").length >= 1 && byFeature("label").every((r) => r.model === "claude-opus-5-6"));
 check("…with the tokens the API reported", byFeature("label").every((r) => Number(r.input_tokens) === 1 && Number(r.output_tokens) === 1));
 const costCols = (await db.execute("pragma table_info(model_calls)")).rows.map((r) => r.name).join(",");
 check("the cost table has no room for a prompt or an answer", costCols === "id,account_id,feature,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,ms,ok,created_at", costCols);

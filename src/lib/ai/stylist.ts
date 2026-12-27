@@ -40,7 +40,7 @@ import {
  * rationale quality is the untested half, and Sonnet holds the slot until
  * somebody measures it with the current schema.
  */
-export const QUICK_MODEL = "claude-sonnet-5-5";
+export const QUICK_MODEL = "claude-sonnet-5-6";
 
 /** How many garments we are willing to put in front of the model at once. */
 export const CATALOGUE_LIMIT = 120;

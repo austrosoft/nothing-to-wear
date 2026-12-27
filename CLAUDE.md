@@ -42,9 +42,15 @@ patterns and outfit slots are defined once there and imported everywhere — UI 
 AI prompts, and validation all read from it. Do not hardcode these lists anywhere else.
 
 **Claude calls go through `src/lib/ai/client.ts`.** It owns model selection
-(`CLOTHER_MODEL`, default `claude-opus-5-5`) and key resolution. Use
+(`CLOTHER_MODEL`, default `claude-opus-5-6`) and key resolution. Use
 `client.messages.parse()` with `zodOutputFormat` for anything structured — never
 parse JSON out of free text.
+
+**`src/lib/ai/label-eval.ts` compares labelling models on real corrections.** It
+runs once per run id, on the server that holds the photos, when
+`CLOTHER_LABEL_EVAL` is set, and stops at $1. Only counts reach the log, never a
+garment. Read "corrected" and "left alone" separately: a field she left alone
+still holds the first model's answer, so that half favours Claude.
 
 **There is one stylist, and the model is not the lever.** It is
 `src/lib/ai/stylist-alpha.ts` behind `/api/stylist-alpha`, drawn by

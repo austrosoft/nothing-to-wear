@@ -47,7 +47,7 @@ function fitVocabularyForPrompt(): string {
   return lines.join("; ");
 }
 
-const SYSTEM_PROMPT = `You catalogue garments for a personal wardrobe app. Given photos of a single item of clothing, you record what it is with the precision of someone who will later have to build outfits from your notes alone.
+export const SYSTEM_PROMPT = `You catalogue garments for a personal wardrobe app. Given photos of a single item of clothing, you record what it is with the precision of someone who will later have to build outfits from your notes alone.
 
 Controlled vocabularies — use these exact values:
 - category: ${CATEGORIES.join(", ")}
@@ -108,13 +108,9 @@ export interface AnalysisResult {
   variant: string;
 }
 
-export async function analyzeGarment(
-  imageIds: string[],
-  options: AnalyzeOptions = {},
-): Promise<AnalysisResult> {
-  if (!imageIds.length) throw new Error("analyzeGarment requires at least one image");
-
-  const client = getClient();
+/** The photos and words one label request is made of, whichever model reads it. */
+export async function prepareLabel(imageIds: string[], hint?: string) {
+  if (!imageIds.length) throw new Error("labelling requires at least one image");
   const ids = imageIds.slice(0, 3);
 
   const sources = await Promise.all(
@@ -125,17 +121,26 @@ export async function analyzeGarment(
   );
 
   // Palette comes from the cutout when available so we measure fabric, not floor.
-  const primaryVariant = (await hasVariant(ids[0], "cutout")) ? "cutout" : "full";
-  const primaryBuffer = await readVariant(ids[0], primaryVariant);
+  const variant = (await hasVariant(ids[0], "cutout")) ? "cutout" : "full";
+  const primaryBuffer = await readVariant(ids[0], variant);
   const palette = primaryBuffer ? await extractPalette(primaryBuffer) : [];
 
   const instruction =
     ids.length > 1
       ? `These ${ids.length} photos are all of the same garment from different angles. Catalogue it.`
       : "Catalogue this garment.";
+  const text = instruction + paletteHint(palette) + (hint ? `\n\nThe owner adds: ${hint}` : "");
+  // Every photo in a pass gets the same treatment, so the primary's variant
+  // describes the request.
+  return { sources, text, variant };
+}
 
-  const call = () => client.messages.parse({
-    model: MODEL,
+export type LabelInput = Awaited<ReturnType<typeof prepareLabel>>;
+
+/** The labelling request itself, shared with the model comparison so both ask the same thing. */
+export function labelWithClaude(model: string, input: LabelInput) {
+  return getClient().messages.parse({
+    model,
     max_tokens: 4000,
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
     output_config: {
@@ -148,18 +153,23 @@ export async function analyzeGarment(
       {
         role: "user",
         content: [
-          ...sources.map((source) => ({ type: "image" as const, source })),
-          {
-            type: "text" as const,
-            text:
-              instruction +
-              paletteHint(palette) +
-              (options.hint ? `\n\nThe owner adds: ${options.hint}` : ""),
-          },
+          ...input.sources.map((source) => ({ type: "image" as const, source })),
+          { type: "text" as const, text: input.text },
         ],
       },
     ],
   });
+}
+
+export async function analyzeGarment(
+  imageIds: string[],
+  options: AnalyzeOptions = {},
+): Promise<AnalysisResult> {
+  // Before the photos are read off disk: no key means no point.
+  getClient();
+  const input = await prepareLabel(imageIds, options.hint);
+
+  const call = () => labelWithClaude(MODEL, input);
   const response = options.accountId
     ? await metered(options.accountId, options.feature ?? "label", MODEL, call)
     : await call();
@@ -175,8 +185,6 @@ export async function analyzeGarment(
       colors: dedupeColors(response.parsed_output.colors).slice(0, 6),
     },
     model: MODEL,
-    // Every photo in a pass gets the same treatment, so the primary's variant
-    // describes the request.
-    variant: primaryVariant,
+    variant: input.variant,
   };
 }
