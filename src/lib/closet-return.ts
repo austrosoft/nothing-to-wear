@@ -1,7 +1,7 @@
 /**
  * The way back to the closet as she left it: search, category, filter.
  *
- * The item page's back chevron was a hard `/closet`, so a search for "Zadig"
+ * The item page's back chevron was a hard `/closet`, so a search for a brand
  * was gone the moment she opened a result and came back — "which is useless".
  * The closet hands its own query to each card as `?from=`, and the item page
  * turns it back into a closet URL. Only the closet's own keys survive, so

@@ -69,12 +69,12 @@ check("and the two are not the same instruction", men !== women);
 
 const both = serialiseProfile({
   styleFor: "men",
-  aboutMe: "I like preppy things, nothing fussy",
-  dislikes: [{ id: "a", text: "green and blue together" }, { id: "b", text: "skinny jeans" }],
+  aboutMe: "Bold colours, nothing too formal",
+  dislikes: [{ id: "a", text: "orange with purple" }, { id: "b", text: "cargo shorts" }],
 });
 
 // THE assertion. Two blocks, two headings, two kinds of instruction.
-check("the steer is labelled as a steer", /Steer towards: I like preppy/.test(both));
+check("the steer is labelled as a steer", /Steer towards: Bold colours/.test(both));
 check(
   "the constraints are labelled as constraints",
   /Never do these\. These are not preferences:/.test(both),
@@ -82,18 +82,18 @@ check(
 check(
   "and they are separate blocks, not one paragraph",
   both.indexOf("Steer towards") < both.indexOf("Never do these") &&
-    /I like preppy things, nothing fussy\n\nNever do these/.test(both),
+    /Bold colours, nothing too formal\n\nNever do these/.test(both),
   "a blank line between them",
 );
 check(
   "each rule is its own line",
-  /- green and blue together\n- skinny jeans/.test(both),
+  /- orange with purple\n- cargo shorts/.test(both),
   "one per row, the way they were added",
 );
 check(
   "a steer with no rules does not print an empty rule block",
   !/Never do these/.test(
-    serialiseProfile({ styleFor: null, aboutMe: "preppy", dislikes: [] }),
+    serialiseProfile({ styleFor: null, aboutMe: "bold colours", dislikes: [] }),
   ),
 );
 check(
@@ -242,13 +242,13 @@ check(
 const added = await api("/api/dislikes", {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ text: "green and blue together" }),
+  body: JSON.stringify({ text: "orange with purple" }),
 });
 check("a rule is added one at a time", added.body?.data?.dislikes?.length === 1, `status ${added.status}`);
 const second = await api("/api/dislikes", {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ text: "skinny jeans" }),
+  body: JSON.stringify({ text: "cargo shorts" }),
 });
 check("and the second does not replace the first", second.body?.data?.dislikes?.length === 2);
 
@@ -276,7 +276,7 @@ const theirs = await stranger.evaluate(async () => {
   return (await r.json()).data;
 });
 check("a second closet starts with no rules of its own", theirs.dislikes.length === 1, `${theirs.dislikes.length}`);
-check("and does not see the first's", !theirs.dislikes.some((d) => /skinny jeans/.test(d.text)));
+check("and does not see the first's", !theirs.dislikes.some((d) => /cargo shorts/.test(d.text)));
 
 const stolen = await stranger.evaluate(
   async (victim) => {
@@ -297,7 +297,7 @@ const mineStill = await api("/api/dislikes", {
 });
 check(
   "and A still has the rule B tried to delete",
-  mineStill.body?.data?.dislikes?.some((d) => /skinny jeans|green and blue/.test(d.text)),
+  mineStill.body?.data?.dislikes?.some((d) => /cargo shorts|green and blue/.test(d.text)),
 );
 
 check("no uncaught page errors", errors.length === 0, errors.join(" | "));

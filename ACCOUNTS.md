@@ -251,7 +251,7 @@ threat model from a personal password.
 > The corrections are authorised as golden/reference data for evaluation and
 > training... That authorisation covers that use and no other.
 
-That authorisation is his, about his household's judgements about their own
+That authorisation is his, about its users' judgements about their own
 clothes. **It does not extend to other people's.** The moment a stranger
 corrects a label, the table holds a third party's personal data collected
 without their knowledge, for a purpose they were never told about.

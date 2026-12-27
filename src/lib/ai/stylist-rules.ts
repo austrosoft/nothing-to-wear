@@ -17,8 +17,8 @@ import {
  *
  * The filter is the stylist's first HARD filter, and that does not contradict
  * "weights, never filters" in `selectCandidates`: that rule is about what the
- * app INFERS from a request. This is a rule she STATES — "use Zadig and
- * Voltaire only, that is my work clothes" — and a work outfit with a non-work
+ * app INFERS from a request. This is a rule she STATES — "only use
+ * <brand>, that is my work clothes" — and a work outfit with a non-work
  * piece in it is wrong. Work admits work + anytime, Non-work admits non_work +
  * anytime. An untouched garment is the app's Anytime (migration 019), so it is
  * in every look until she says otherwise.

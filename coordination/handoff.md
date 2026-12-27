@@ -15,12 +15,10 @@ name the bug. This file is only what CLAUDE.md does not already carry.
 - **Branch: `claude/epic-bell-s9yydk`. Never push anywhere else without Dominik
   saying so.** Every push auto-deploys to production, so an unchecked push is a
   production push. `npm run check` before every one.
-- Production: Railway project `d20d51fc-d4d0-44b6-b344-be80767a3767`, service
-  `f723bcc4-d4a1-4810-9e4d-aa6e822f41de` (`clother`), environment
-  `12df1314-f876-417c-aae9-6bf1afa485f2`. Healthcheck is `/api/health`.
-- **The app is in real use by two people**: Dominik and the primary user, who
-  is cataloguing her wardrobe right now. Her closet is account `main`. Nothing
-  you do may cost her a photograph or overwrite a label she typed.
+- Production runs on Railway. Its project, service and environment IDs are
+  kept outside this repository; never write them here.
+- **The app is in real use, with real wardrobes in it.** Nothing you do may
+  cost anyone a photograph or overwrite a label they typed.
 - The container cannot reach the public URL — the egress proxy answers 403 on
   CONNECT. Railway's MCP tools are the only window onto production. `get-logs`
   is the single most useful debugging tool available here.
@@ -31,7 +29,7 @@ name the bug. This file is only what CLAUDE.md does not already carry.
   the repo, a commit message, a fixture or a log line. His words: *"I want to
   make sure this key doesn't make its way to my repo because I get fucked."*
 - The owner's password never enters the repository.
-- `item_analyses` holds a real person's corrections about her own clothes. It is
+- `item_analyses` holds users' corrections about their own clothes. It is
   authorised as golden/reference data for evaluation and training **in this
   deployment only**. Sharing it, exporting it, or keeping it under a different
   retention rule is a new decision and needs asking first.

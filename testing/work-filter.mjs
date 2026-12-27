@@ -3,7 +3,7 @@
  *
  * Dominik, 28 Sep: "she has clothes for specific occasions, and when she later
  * looks for work — there is strict restriction on what she can wear." She had
- * been typing "use Zadig and Voltaire only, that is my work clothes" into the
+ * been typing "only use <brand>, that is my work clothes" into the
  * stylist prompt, because nothing else could say it.
  *
  * wear-01    what a garment is FOR: capture and the labeller never GUESS it;
@@ -167,10 +167,10 @@ const api = async (path, data, method = "POST") => {
 // ---- the closet --------------------------------------------------------------
 
 const make = async (name, category) => (await api("/api/items", { name, category })).id;
-const W1 = await make("Zadig silk shirt", "top");
-const W3 = await make("Zadig fine knit", "top");
-const W2 = await make("Zadig trousers", "bottom");
-const W4 = await make("Zadig pencil skirt", "bottom");
+const W1 = await make("Marlow silk shirt", "top");
+const W3 = await make("Marlow fine knit", "top");
+const W2 = await make("Marlow trousers", "bottom");
+const W4 = await make("Marlow pencil skirt", "bottom");
 const A1 = await make("Black loafers", "shoes");
 const A2 = await make("Nude pumps", "shoes");
 const N1 = await make("Band tee", "top");
@@ -217,8 +217,8 @@ await page.getByTestId("wear-for").first().waitFor({ state: "attached", timeout:
   check("…whose link is a real tap target", (await hint.evaluate((e) => e.getBoundingClientRect().height)) >= 44);
 }
 
-// Select mode is a HEADER action, driven through the screen: "Zadig" → Select → Select all → Work only.
-await page.goto(`${BASE}/closet?q=Zadig`);
+// Select mode is a HEADER action, driven through the screen: "Marlow" → Select → Select all → Work only.
+await page.goto(`${BASE}/closet?q=Marlow`);
 const toggle = page.getByTestId("select-toggle");
 check("Select is the header's action", (await toggle.innerText()).trim() === "Select" && (await page.locator("header [data-testid=select-toggle]").count()) === 1);
 check("…and the account moved to the subtitle", (await page.locator('header a[href="/account"]').count()) === 1);
@@ -232,7 +232,7 @@ check("the header counts what is picked", /4 selected/.test(await page.getByTest
 await shot("1-select-mode");
 await page.getByTestId("select-bar").getByRole("button", { name: "Work only", exact: true }).click();
 const said = await until(async () => (/4 set to Work only/.test(await page.getByTestId("select-bar").innerText()) ? true : null), 10000);
-check("Select mode: search Zadig → Select all → Work only says what it did", Boolean(said));
+check("Select mode: search Marlow → Select all → Work only says what it did", Boolean(said));
 check(
   "…and all four are Work in the database",
   (await Promise.all([W1, W3, W2, W4].map(wearOf))).every((w) => w === "work"),
