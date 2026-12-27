@@ -20,11 +20,11 @@ import { getClient, isAIConfigured } from "./client";
 import { metered } from "./usage";
 
 /**
- * Cheapest vision model: this is a bounding box, not judgement. Still Haiku 4.5
- * on purpose: 5.5 put the box somewhere else on a real photo (overlap 0.32), and
- * label-eval.ts is what says which of them is right.
+ * Cheapest vision model: this is a bounding box, not judgement. On a real photo
+ * (27 Dec 2026, label-eval.ts) 5.5 drew the box Opus drew, overlap 0.83 and 0.84,
+ * and 4.5 did not, 0.25 and 0.22.
  */
-export const FACE_MODEL = "claude-haiku-4-5";
+export const FACE_MODEL = "claude-haiku-5-5";
 
 export interface FaceBox {
   /** Fractions 0..1 of the upright image: left, top, width, height. */
@@ -37,6 +37,8 @@ export interface FaceBox {
 interface Stored {
   photoId: string;
   box: FaceBox | null;
+  /** Who measured it. A box from any model but FACE_MODEL is measured again. */
+  model?: string;
 }
 
 const Frac = z.number().describe("A fraction of the image's width or height, from 0 to 1.");
@@ -72,7 +74,7 @@ function parseStored(raw: string | null | undefined): Stored | null {
   try {
     const v = JSON.parse(raw) as Stored;
     if (typeof v?.photoId !== "string") return null;
-    return { photoId: v.photoId, box: v.box ? sanitiseBox(v.box) : null };
+    return { photoId: v.photoId, box: v.box ? sanitiseBox(v.box) : null, model: v.model };
   } catch {
     return null;
   }
@@ -137,8 +139,10 @@ export async function measure(accountId: string, photoId: string, model = FACE_M
 export async function ensureFaceBox(accountId: string, photoId: string): Promise<FaceBox | null> {
   try {
     const stored = await readStored(accountId);
-    if (stored?.photoId === photoId) return stored.box;
-    if (!isAIConfigured()) return null;
+    const same = stored?.photoId === photoId ? stored : null;
+    if (same?.model === FACE_MODEL) return same.box;
+    // An older model's box still beats none when it cannot be measured again.
+    if (!isAIConfigured()) return same?.box ?? null;
 
     const key = `${accountId}:${photoId}`;
     let pending = inflight.get(key);
@@ -146,7 +150,7 @@ export async function ensureFaceBox(accountId: string, photoId: string): Promise
       pending = (async () => {
         try {
           const box = await measure(accountId, photoId);
-          await writeStored(accountId, { photoId, box });
+          await writeStored(accountId, { photoId, box, model: FACE_MODEL });
           console.warn(`[tryon] face box account=${accountId} photo=${photoId} ${box ? "found" : "none"}`);
           return box;
         } catch (err) {
@@ -154,7 +158,7 @@ export async function ensureFaceBox(accountId: string, photoId: string): Promise
             `[tryon] face box failed account=${accountId} photo=${photoId}:`,
             err instanceof Error ? err.message : err,
           );
-          return null;
+          return same?.box ?? null;
         } finally {
           inflight.delete(key);
         }
