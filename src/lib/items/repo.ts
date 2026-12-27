@@ -383,7 +383,7 @@ export async function categoryCounts(): Promise<Record<string, number>> {
 
 /**
  * Sets (or clears) the wear type on many garments at once — the closet's
- * Select mode. "Zadig" → select all → Work, in one request.
+ * Select mode. A brand search → select all → Work, in one request.
  *
  * NOT a review. It says nothing about whether the labels are right, so
  * `reviewed_at`/`reviewed_via` are left alone: tagging forty garments as work

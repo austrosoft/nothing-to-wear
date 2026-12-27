@@ -4,7 +4,7 @@
 -- specific occasions, and when she later looks for work — there is strict
 -- restriction on what she can wear. Conversely during normal times she may not
 -- want to wear work clothes… and then there is anytime which is either time
--- goes." She had been typing "use Zadig and Voltaire only, that is my work
+-- goes." She had been typing "only use <brand>, that is my work
 -- clothes" into the stylist prompt, because nothing else could say it.
 --
 -- NULLABLE WITH NO DEFAULT, on purpose. Null means "she has not said", and it

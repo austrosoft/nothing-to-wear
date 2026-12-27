@@ -11,7 +11,7 @@ import type { Item } from "@/lib/items/repo";
  * The closet in Select mode: tap garments, then say what they are for.
  *
  * "Tagging 172 garments one at a time is the feature failing." Search still
- * works, so "Zadig" → Select all → Work only is three taps for her whole work
+ * works, so "Marlow" (a brand) → Select all → Work only is three taps for her whole work
  * wardrobe. One request however many are picked.
  *
  * wear-02: Select is a header action now (the iOS Photos convention), not a

@@ -797,10 +797,10 @@ node testing/isolation.mjs   # two accounts, and every "B cannot" paired with an
   passes just as well against an app that is entirely broken.
 
 **What a garment is FOR — Work / Non-work / Anytime — is hers, and the stylist
-obeys it.** Dominik, from watching her: *"she has clothes for specific occasions,
-and when she later looks for work — there is strict restriction on what she can
-wear."* She had been typing "use Zadig and Voltaire only, that is my work
-clothes" into the prompt, because nothing else could say it.
+obeys it.** Some clothes are for specific occasions, and work often comes with
+strict rules about what can be worn. Before this, the only way to say so was to
+type "only use <brand>, that is my work clothes" into the prompt, because
+nothing else could say it.
 
 - **Every garment has a wear type — Anytime by default — and
   `wear_type_source` says who chose it** (015, then 019). It was nullable with
@@ -1901,8 +1901,8 @@ corrections are authorised as golden/reference data for evaluation and
 training — deliberately, not as an incidental side-effect of storing a row.
 That authorisation covers that use and no other. Sharing the pairs outside this
 deployment, or keeping them under a different retention rule, is a *new*
-decision and needs asking first: the rows are a record of one person's
-judgement about her own clothes, and consent to measure a model against them is
+decision and needs asking first: the rows are a record of people's
+judgement about their own clothes, and consent to measure a model against them is
 not consent to publish them. There is no export endpoint, no sync and no
 third-party call anywhere in this feature, and adding one is the moment to
 stop and ask rather than the moment to be clever.
