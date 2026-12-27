@@ -52,7 +52,7 @@ export const PRICES: Record<
    * 1K picture is ~1120-1290 of them. Rates from ai.google.dev pricing, 2 Oct
    * 2026 (gemini-2.5-flash-image was shut down that day). No caching used.
    */
-  /* Text models, only in the label comparison (label-eval.ts). Output includes thinking. */
+  /* Text models. Helium labels garments while the primary key has credit; Hydrogen is only in label-eval.ts. Output includes thinking. */
   "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0 },
   "gemini-helium": { input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0 },
   "gemini-3.1-flash-lite-image": { input: 0.25, output: 30, cacheRead: 0, cacheWrite: 0 },

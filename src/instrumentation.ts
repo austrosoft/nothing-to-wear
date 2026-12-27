@@ -11,6 +11,7 @@ export async function register() {
   // After the server is listening and healthy, never in front of it.
   const timer = setTimeout(() => {
     void import("@/lib/ai/retry-labels").then((m) => m.startDrain("boot"));
+    void import("@/lib/ai/gemini-keys").then((m) => m.logGeminiKeys());
   }, 15_000);
   timer.unref?.();
 

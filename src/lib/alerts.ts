@@ -241,3 +241,40 @@ export async function noteDailySpend(dollars: number, line: number): Promise<voi
 export async function noteSignup(accounts: number): Promise<void> {
   await send("signup", `Nothing to Wear: a new account signed up. ${accounts} accounts now.`);
 }
+
+/**
+ * The primary Gemini key's credit is gone (lib/ai/gemini-keys.ts). The row is
+ * also how the app remembers not to use it: `sent_at` moves on each daily
+ * recheck, and only a NEW row is news.
+ */
+export async function noteGeminiPrimarySpent(cause: string): Promise<void> {
+  try {
+    await getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const r = await sqlClient.execute({
+      sql: `INSERT INTO label_alerts (cause, sent_at, since, open, detail)
+            VALUES (?, ?, ?, 0, NULL)
+            ON CONFLICT(cause) DO NOTHING
+            RETURNING cause`,
+      args: [cause, now, now],
+    });
+    if (!r.rows.length) {
+      await sqlClient.execute({ sql: "UPDATE label_alerts SET sent_at = ? WHERE cause = ?", args: [now, cause] });
+      return;
+    }
+    await send(
+      "gemini-primary",
+      "Nothing to Wear: the primary Gemini credit has run out. Try-on is back on the original key and labels are back on Claude. Nothing to fix.",
+    );
+  } catch (err) {
+    console.warn("[alert] failed cause=gemini-primary:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** A mistyped or disabled primary key: once a day, because the credit sits unused. */
+export async function noteGeminiKeyRejected(): Promise<void> {
+  await once(
+    `gemini-rejected:${today()}`,
+    "Nothing to Wear: Google rejected GEMINI_API_KEY_PRIMARY, so its credit is not being used. The original key and Claude are covering. Check the key in Railway.",
+  );
+}

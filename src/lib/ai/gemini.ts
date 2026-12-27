@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/errors";
+import { geminiKeyError, withGeminiKey } from "./gemini-keys";
 
 /**
  * Google Gemini, for image generation (tryon-01). SERVER ONLY.
@@ -8,7 +9,7 @@ import { AppError } from "@/lib/errors";
  * stub so no test ever spends money or needs a key.
  *
  *   POST {base}/v1beta/models/{model}:generateContent
- *   x-goog-api-key: GEMINI_API_KEY
+ *   x-goog-api-key: GEMINI_API_KEY_PRIMARY, then GEMINI_API_KEY
  *
  * Request and response field names are the camelCase forms from the
  * GenerateContent reference (ai.google.dev/api/generate-content): `contents[]
@@ -19,7 +20,7 @@ import { AppError } from "@/lib/errors";
  * The parser also accepts snake_case `inline_data`, which the REST surface
  * has been seen to echo.
  *
- * The key is read here and only here, and never appears in an error.
+ * Which key pays is gemini-keys.ts's business; it never appears in an error.
  */
 
 /**
@@ -37,15 +38,7 @@ export type GeminiImageModel = (typeof GEMINI_IMAGE_MODELS)[number];
 /** Cheapest by default: this is an experiment in whether it is good enough. */
 export const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-3.1-flash-lite-image";
 
-export function isGeminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
-}
-
-export class GeminiNotConfiguredError extends AppError {
-  constructor() {
-    super("Gemini key not set — add GEMINI_API_KEY to the server's environment to try this.", 503);
-  }
-}
+export { GeminiNotConfiguredError, isGeminiConfigured } from "./gemini-keys";
 
 /** Gemini answered, but with no picture in it (a safety block, usually). */
 export class GeminiNoImageError extends AppError {
@@ -102,21 +95,22 @@ interface RawResponse {
  * a call Google billed for even when the answer was a refusal. Throws an
  * AppError for transport and HTTP failures.
  */
-export async function generateImage({
-  prompt,
-  images,
-  model = GEMINI_IMAGE_MODEL,
-  aspectRatio,
-}: {
+export async function generateImage(request: ImageRequest): Promise<GeminiImageResponse> {
+  return withGeminiKey((key) => generateWith(key, request));
+}
+
+interface ImageRequest {
   prompt: string;
   images: GeminiImage[];
   model?: string;
   /** e.g. "3:4" — sent as `generationConfig.imageConfig.aspectRatio`. */
   aspectRatio?: string;
-}): Promise<GeminiImageResponse> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new GeminiNotConfiguredError();
+}
 
+async function generateWith(
+  key: string,
+  { prompt, images, model = GEMINI_IMAGE_MODEL, aspectRatio }: ImageRequest,
+): Promise<GeminiImageResponse> {
   const base = (process.env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
   const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
@@ -157,12 +151,8 @@ export async function generateImage({
   if (!res.ok) {
     // Google's own sentence goes to `detail` only; the person reads ours.
     const detail = `${res.status} ${raw?.error?.status ?? ""} ${raw?.error?.message ?? ""}`.trim();
-    if (res.status === 400 && /api key/i.test(raw?.error?.message ?? "")) {
-      throw new AppError("The Gemini key was rejected — check GEMINI_API_KEY.", 503, detail);
-    }
-    if (res.status === 401 || res.status === 403) {
-      throw new AppError("The Gemini key was rejected — check GEMINI_API_KEY.", 503, detail);
-    }
+    const aboutTheKey = geminiKeyError(res.status, raw?.error?.message, detail);
+    if (aboutTheKey) throw aboutTheKey;
     if (res.status === 429) throw new AppError("Gemini is rate-limiting us. Give it a minute.", 429, detail);
     if (res.status === 404) throw new AppError(`Gemini does not know the model "${model}" — check GEMINI_IMAGE_MODEL.`, 502, detail);
     throw new AppError("Gemini could not make that picture. Try again.", 502, detail);
