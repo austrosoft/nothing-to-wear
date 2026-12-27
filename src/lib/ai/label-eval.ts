@@ -25,7 +25,7 @@ import * as t from "@/lib/db/schema";
 import { guardCategory } from "@/lib/items/category-check";
 import { fitForCategory } from "@/lib/taxonomy";
 import { priceOf } from "./client";
-import { FACE_MODEL, measure, sanitiseBox, type FaceBox } from "./face-box";
+import { measure, sanitiseBox, type FaceBox } from "./face-box";
 import { GarmentAnalysisSchema, type GarmentAnalysis } from "./schemas";
 import { labelWithClaude, prepareLabel, SYSTEM_PROMPT, type LabelInput } from "./tagging";
 import { metered } from "./usage";
@@ -103,16 +103,19 @@ export async function pickCases(): Promise<Case[]> {
   const analyses = await db
     .select()
     .from(t.itemAnalyses)
-    .where(isNotNull(t.itemAnalyses.itemId))
     .orderBy(desc(t.itemAnalyses.createdAt));
-  const latest = new Map<string, (typeof analyses)[number]>();
-  for (const a of analyses) if (!latest.has(a.itemId!)) latest.set(a.itemId!, a);
   const photos = await db.select().from(t.itemImages).orderBy(asc(t.itemImages.sortOrder));
 
   const cases: Case[] = [];
   for (const item of items) {
-    const said = json<GarmentAnalysis | null>(latest.get(item.id)?.analysis ?? null, null);
     const imageIds = photos.filter((p) => p.itemId === item.id).map((p) => p.imageId);
+    // By photo, not by item_id: an answer from the capture path never gets one.
+    const answer = analyses.find((a) => {
+      if (a.accountId !== item.accountId) return false;
+      const ids = json<string[]>(a.imageIds, []);
+      return ids.length > 0 && ids.every((id) => imageIds.includes(id));
+    });
+    const said = json<GarmentAnalysis | null>(answer?.analysis ?? null, null);
     if (!said || !imageIds.length) continue;
     const truth = comparable({ ...item, colors: json(item.colors, []), seasons: json(item.seasons, []) });
     const before = comparable(said);
@@ -134,7 +137,7 @@ export async function pickCases(): Promise<Case[]> {
   const nEasy = Math.min(easy.length, Math.max(GARMENTS - CORRECTED, GARMENTS - hard.length));
   const a = hard.slice(0, GARMENTS - nEasy);
   const b = easy.slice(0, nEasy);
-  console.warn(`[label-eval] closet endorsed=${closet.length} corrected=${hard.length} using=${a.length}+${b.length}`);
+  console.warn(`[label-eval] reviewed=${items.length} answers=${analyses.length} closet=${closet.length} corrected=${hard.length} using=${a.length}+${b.length}`);
   const out: Case[] = [];
   while (a.length || b.length) out.push(...a.splice(0, 2), ...b.splice(0, 1));
   return out;
@@ -259,7 +262,7 @@ function overlap(a: FaceBox, b: FaceBox): number {
   return (w * h) / (a.w * a.h + b.w * b.h - w * h);
 }
 
-/** Does the new face-box model still find the head where the old one did? Fractions of a cent. */
+/** Which Haiku finds the head? Each twice, against Opus and against the box in use. Under 2 cents. */
 async function checkFaceBox() {
   const db = await getDb();
   const rows = await db
@@ -269,13 +272,21 @@ async function checkFaceBox() {
   for (const row of rows.slice(0, 3)) {
     const stored = json<{ photoId?: string; box?: FaceBox | null } | null>(row.raw, null);
     const old = stored?.box ? sanitiseBox(stored.box) : null;
-    if (!stored?.photoId || !old) continue;
-    try {
-      const now = await measure(row.id, stored.photoId);
-      console.warn(`[label-eval] face-box model=${FACE_MODEL} overlap=${now ? overlap(old, now).toFixed(2) : "not found"}`);
-    } catch (err) {
-      console.warn("[label-eval] face-box failed:", err instanceof Error ? err.message.slice(0, 200) : err);
-    }
+    const photoId = stored?.photoId;
+    if (!photoId || !old) continue;
+    const models = ["claude-opus-5-6", "claude-haiku-4-5", "claude-haiku-4-5", "claude-haiku-5-5", "claude-haiku-5-5"];
+    const boxes = await Promise.all(
+      models.map((model) =>
+        measure(row.id, photoId, model).catch((err) => {
+          console.warn(`[label-eval] face-box ${model} failed:`, err instanceof Error ? err.message.slice(0, 200) : err);
+          return null;
+        }),
+      ),
+    );
+    const vs = (a: FaceBox | null, b: FaceBox | null) => (a && b ? overlap(a, b).toFixed(2) : "none");
+    models.forEach((model, i) =>
+      console.warn(`[label-eval] face-box model=${model} vsOpus=${vs(boxes[i], boxes[0])} vsStored=${vs(boxes[i], old)}`),
+    );
   }
 }
 
