@@ -88,7 +88,8 @@ async function garment(i: number, patch: Record<string, unknown> | null, via: st
   const image = (await saveImage(photo)) as { id: string };
   await recordAnalysis({ accountId: "main", model: "stub", variant: "full", imageIds: [image.id] } as never, ANSWER as never);
   const item = await createItemFromAnalysis(ANSWER as never, [image.id]);
-  await linkAnalysesToItem(item.id, [image.id]);
+  // Half are linked, half are as the capture path leaves them: item_id null.
+  if (i % 2) await linkAnalysesToItem(item.id, [image.id]);
   if (patch) await updateItem(item.id, patch as never);
   await db.update(t.items).set({ reviewedVia: via }).where(eq(t.items.id, item.id));
   return item.id;
