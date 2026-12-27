@@ -20,7 +20,7 @@ import { getClient, isAIConfigured } from "./client";
 import { metered } from "./usage";
 
 /** Cheapest vision model: this is a bounding box, not judgement. */
-export const FACE_MODEL = "claude-haiku-4-5";
+export const FACE_MODEL = "claude-haiku-5-5";
 
 export interface FaceBox {
   /** Fractions 0..1 of the upright image: left, top, width, height. */
@@ -95,15 +95,17 @@ async function writeStored(accountId: string, value: Stored | null) {
 /** One measurement per photo at a time: the upload kicks it off, the try-on awaits the same one. */
 const inflight = new Map<string, Promise<FaceBox | null>>();
 
-async function measure(accountId: string, photoId: string): Promise<FaceBox | null> {
+export async function measure(accountId: string, photoId: string): Promise<FaceBox | null> {
   const client = getClient();
   const source = await toClaudeImageSource(photoId, "full");
   const call = () =>
     client.messages.parse(
       {
         model: FACE_MODEL,
-        max_tokens: 300,
-        output_config: { format: zodOutputFormat(FaceBoxSchema) },
+        // Haiku 5.5 thinks by default and thinking counts against the cap: at the
+        // old 300 it could be spent before the box was written.
+        max_tokens: 2000,
+        output_config: { effort: "low", format: zodOutputFormat(FaceBoxSchema) },
         messages: [
           {
             role: "user",

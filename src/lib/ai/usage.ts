@@ -15,6 +15,8 @@ import { sql } from "drizzle-orm";
 export type ModelFeature =
   | "label"
   | "label_retry"
+  /** The one-off model comparison (label-eval.ts). Not her label budget. */
+  | "label_eval"
   | "style_quick"
   | "style_deep"
   | "style_alpha"

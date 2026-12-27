@@ -15,10 +15,10 @@ import Anthropic, {
  * Every Claude call in the app goes through here so model choice and key
  * resolution live in one place.
  *
- * `CLOTHER_MODEL` overrides the model — set it to `claude-sonnet-5-5` to cut the
+ * `CLOTHER_MODEL` overrides the model — set it to `claude-sonnet-5-6` to cut the
  * per-photo cost of bulk closet tagging.
  */
-export const MODEL = process.env.CLOTHER_MODEL ?? "claude-opus-5-5";
+export const MODEL = process.env.CLOTHER_MODEL ?? "claude-opus-5-6";
 
 /**
  * $ per 1M tokens, by model id — the ONLY place a price lives (cost-01).
@@ -29,18 +29,21 @@ export const MODEL = process.env.CLOTHER_MODEL ?? "claude-opus-5-5";
  * this app asks for. A model missing from this table prices as unknown ("?"),
  * never as $0 — a silent zero is how a bill stops matching its report.
  *
- * Checked against the published rates on 28 Sep 2026. If the /admin total
+ * Checked against the published rates on 27 Dec 2026. If the /admin total
  * and the Anthropic bill disagree by more than ~15%, suspect this table first.
  */
 export const PRICES: Record<
   string,
   { input: number; output: number; cacheRead: number; cacheWrite: number }
 > = {
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   /* The try-on face box (preview-01): one small vision call per kept photo. */
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
   "claude-haiku-4-5-20251001": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
   /*
@@ -49,6 +52,9 @@ export const PRICES: Record<
    * 1K picture is ~1120-1290 of them. Rates from ai.google.dev pricing, 2 Oct
    * 2026 (gemini-2.5-flash-image was shut down that day). No caching used.
    */
+  /* Text models, only in the label comparison (label-eval.ts). Output includes thinking. */
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0 },
+  "gemini-helium": { input: 1.5, output: 7.5, cacheRead: 0, cacheWrite: 0 },
   "gemini-3.1-flash-lite-image": { input: 0.25, output: 30, cacheRead: 0, cacheWrite: 0 },
   "gemini-3.1-flash-image": { input: 0.5, output: 60, cacheRead: 0, cacheWrite: 0 },
   "gemini-3-pro-image": { input: 2, output: 120, cacheRead: 0, cacheWrite: 0 },
